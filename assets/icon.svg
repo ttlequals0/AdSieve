@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 160" width="200" height="160" role="img" aria-label="AdSieve: mixed audio bars enter a filter funnel and only the content bars come out">
+  <title>AdSieve</title>
+  <defs><mask id="m"><rect width="200" height="160" fill="#fff"/>
+<path d="M40 70 L160 70" fill="none" stroke="#000" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="0.1 10.9"/>
+<path d="M56 82 L144 82" fill="none" stroke="#000" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="0.1 10.9"/>
+  </mask></defs>
+  <rect x="26.5" y="34" width="7" height="16" rx="3.5" fill="#6C63FF"/>
+  <rect x="40.5" y="24" width="7" height="26" rx="3.5" fill="#00C9A7"/>
+  <rect x="54.5" y="28" width="7" height="22" rx="3.5" fill="#FF6B6B"/>
+  <rect x="68.5" y="16" width="7" height="34" rx="3.5" fill="#6C63FF"/>
+  <rect x="82.5" y="10" width="7" height="40" rx="3.5" fill="#00C9A7"/>
+  <rect x="96.5" y="20" width="7" height="30" rx="3.5" fill="#00C9A7"/>
+  <rect x="110.5" y="14" width="7" height="36" rx="3.5" fill="#FF6B6B"/>
+  <rect x="124.5" y="26" width="7" height="24" rx="3.5" fill="#6C63FF"/>
+  <rect x="138.5" y="18" width="7" height="32" rx="3.5" fill="#00C9A7"/>
+  <rect x="152.5" y="30" width="7" height="20" rx="3.5" fill="#FF6B6B"/>
+  <rect x="166.5" y="36" width="7" height="14" rx="3.5" fill="#6C63FF"/>
+  <path d="M20 60 L180 60 L120 108 L120 124 L80 124 L80 108 Z" fill="#1C1C2E" stroke="#1C1C2E" stroke-width="8" stroke-linejoin="round" mask="url(#m)"/>
+  <rect x="84" y="132" width="7" height="16" rx="3.5" fill="#6C63FF"/>
+  <rect x="96.5" y="132" width="7" height="24" rx="3.5" fill="#00C9A7"/>
+  <rect x="109" y="132" width="7" height="18" rx="3.5" fill="#00C9A7"/>
+</svg>
