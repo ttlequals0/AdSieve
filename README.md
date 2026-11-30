@@ -101,3 +101,7 @@ Setup instructions will be added when there is something to run.
 
 A contact address for takedown requests will be listed here before the server
 accepts submissions.
+
+## License
+
+[MIT](LICENSE).
