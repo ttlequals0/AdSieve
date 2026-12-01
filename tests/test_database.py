@@ -45,3 +45,13 @@ async def test_counting_wrapper_counts_queries_and_statements(db: SqliteDatabase
     await counted.batch([("INSERT INTO t VALUES (1)", []), ("INSERT INTO t VALUES (2)", [])])
     await counted.fetch_one("SELECT 1")
     assert (counted.queries, counted.statements) == (3, 4)
+
+
+async def test_more_than_100_bound_parameters_are_refused_like_d1(db: SqliteDatabase) -> None:
+    marks = ",".join("?" * 101)
+    with pytest.raises(ValueError, match="100"):
+        await db.fetch_all(f"SELECT 1 WHERE 1 IN ({marks})", list(range(101)))
+    ok = ",".join("?" * 100)
+    assert await db.fetch_one(f"SELECT 1 AS n WHERE 1 IN ({ok})", list(range(100))) == {"n": 1}
+    with pytest.raises(ValueError, match="100"):
+        await db.batch([(f"SELECT 1 WHERE 1 IN ({marks})", list(range(101)))])

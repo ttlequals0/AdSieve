@@ -20,6 +20,8 @@ from typing import Any, Protocol
 
 from fastapi import Request
 
+MAX_BOUND_PARAMETERS = 100  # D1 refuses a statement with more ("too many SQL variables")
+
 Row = dict[str, Any]
 Params = Sequence[Any]
 Statement = tuple[str, Params]
@@ -118,6 +120,8 @@ class SqliteDatabase:
         self._connection.execute("PRAGMA foreign_keys = ON")
 
     def _run(self, sql: str, params: Params) -> Result:
+        if len(params) > MAX_BOUND_PARAMETERS:
+            raise ValueError(f"a statement binds at most {MAX_BOUND_PARAMETERS} parameters on D1")
         try:
             cursor = self._connection.execute(sql, tuple(params))
             return Result([dict(row) for row in cursor.fetchall()], max(cursor.rowcount, 0))

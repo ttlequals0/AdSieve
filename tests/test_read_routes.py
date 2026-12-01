@@ -254,3 +254,34 @@ async def test_negative_cursor_is_422_on_every_spelling_the_app_routes(
     assert slash.status_code == 307 and slash.headers["location"].endswith("/v1/changes?since=-1")
     missing = await migrated_client.get("//v1/changes?since=-1")
     assert missing.status_code == 404 and missing.content == b'{"detail":"Not found"}'
+
+
+def test_a_whole_number_duration_stays_a_float_whatever_the_driver_returns() -> None:
+    # D1 hands back 30.0 as the integer 30; the response must still carry a float.
+    row = {**load("get_changes/200_full_page.response.json")["body"]["changes"][0]["pattern"]}
+    for stored in (30, 30.0):
+        shaped = catalog.pattern_dict(
+            {
+                **row,
+                "intro_variants": "[]",
+                "outro_variants": "[]",
+                "sponsor_aliases": "[]",
+                "sponsor_tags": "[]",
+                "avg_duration": stored,
+            }
+        )
+        assert (
+            isinstance(shaped["avg_duration"], float)
+            and json.dumps(shaped["avg_duration"]) == "30.0"
+        )
+    nothing = catalog.pattern_dict(
+        {
+            **row,
+            "intro_variants": "[]",
+            "outro_variants": "[]",
+            "sponsor_aliases": "[]",
+            "sponsor_tags": "[]",
+            "avg_duration": None,
+        }
+    )
+    assert nothing["avg_duration"] is None

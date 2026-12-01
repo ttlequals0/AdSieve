@@ -68,7 +68,8 @@ def pattern_dict(row: Row) -> dict[str, Any]:
         "text_template": row["text_template"],
         "intro_variants": json.loads(row["intro_variants"]),
         "outro_variants": json.loads(row["outro_variants"]),
-        "avg_duration": row["avg_duration"],
+        # D1 returns a whole-number REAL as an int.
+        "avg_duration": None if row["avg_duration"] is None else float(row["avg_duration"]),
         "category": row["category"],
         "sponsor": row["sponsor"],
         "sponsor_aliases": json.loads(row["sponsor_aliases"]),
