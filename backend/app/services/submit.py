@@ -29,21 +29,22 @@ WRITER_STATE_SQL = (
     "OR EXISTS (SELECT 1 FROM ip_bans WHERE ip_hash = ?2)) AS banned, "
     "EXISTS (SELECT 1 FROM patterns WHERE submitter_id = ?1 AND status <> 'hidden') AS published"
 )
-# ?1 canonical hash, ?2 language, ?3 sponsor key, ?4 writer, ?5 writer is banned.
+# ?1 canonical hash, ?2 language, ?3 sponsor key, ?4 writer, ?5 writer is banned, ?6 the hash
+# under the other stopword mode.
 # Taken-down and removed text is refused on the hash alone; a banned writer's own hidden copy
 # answers as the published copy would for anyone else.
 HASH_SQL = (
-    "SELECT 'takedown' AS kind, canonical_hash AS id, 'removed' AS status "
-    "FROM takedown_hashes WHERE canonical_hash = ?1 "
-    "UNION ALL SELECT 'removed', community_id, status FROM patterns "
-    "WHERE canonical_hash = ?1 AND status = 'removed' "
-    "UNION ALL SELECT 'duplicate', community_id, status FROM patterns "
+    "SELECT 'takedown' AS kind, canonical_hash AS id, 'removed' AS status, '' AS created_at "
+    "FROM takedown_hashes WHERE canonical_hash IN (?1, ?6) "
+    "UNION ALL SELECT 'removed', community_id, status, created_at FROM patterns "
+    "WHERE canonical_hash IN (?1, ?6) AND status = 'removed' AND removal_reason <> 'withdrawn' "
+    "UNION ALL SELECT 'duplicate', community_id, status, created_at FROM patterns "
     "WHERE canonical_hash = ?1 AND source_language = ?2 AND sponsor_key = ?3 "
     "AND status IN ('active', 'archived') "
-    "UNION ALL SELECT 'own_hidden', community_id, "
-    "CASE WHEN removal_reason = 'withdrawn' THEN 'removed' ELSE 'hidden' END FROM patterns "
+    "UNION ALL SELECT 'own_hidden', community_id, status, created_at FROM patterns "
     "WHERE canonical_hash = ?1 AND source_language = ?2 AND sponsor_key = ?3 "
-    "AND status = 'hidden' AND submitter_id = ?4 AND ?5 = 1"
+    "AND status = 'hidden' AND COALESCE(removal_reason, '') <> 'withdrawn' "
+    "AND submitter_id = ?4 AND ?5 = 1"
 )
 VARIANT_SQL = (
     "SELECT 1 AS found FROM patterns WHERE community_id = ?1 AND status = 'active' "
@@ -108,6 +109,7 @@ async def _db_gates(
             prepared.sponsor_key,
             writer.public_id,
             int(banned),
+            prepared.other_hash,
         ],
     )
     kinds = {r["kind"] for r in rows}
@@ -124,9 +126,10 @@ async def _db_gates(
             )
         ], None
     reasons: list[GateReason] = []
-    duplicate = next((r for k in ("duplicate", "own_hidden") for r in rows if r["kind"] == k), None)
-    if duplicate:
-        return [], duplicate
+    # The older row is the one an unbanned writer would have owned or duplicated.
+    found = [r for r in rows if r["kind"] in ("duplicate", "own_hidden")]
+    if found:
+        return [], min(found, key=lambda r: (r["created_at"], r["kind"] != "own_hidden"))
     if sub.variant_of and not await db.fetch_one(
         VARIANT_SQL, [sub.variant_of, prepared.sponsor_key, prepared.language]
     ):
@@ -296,7 +299,14 @@ async def submit_pattern(
         # A twin submission committed first; answer as its duplicate.
         rows = await db.fetch_all(
             HASH_SQL,
-            [prepared.canonical_hash, prepared.language, prepared.sponsor_key, writer.public_id, 0],
+            [
+                prepared.canonical_hash,
+                prepared.language,
+                prepared.sponsor_key,
+                writer.public_id,
+                0,
+                prepared.other_hash,
+            ],
         )
         twin = next((r for r in rows if r["kind"] == "duplicate"), None)
         if twin is None:

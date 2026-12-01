@@ -37,6 +37,9 @@ class Prepared:
     language: str
     sponsor_key: str
     canonical_hash: str
+    other_hash: (
+        str  # the hash under the other stopword mode, so a language tag cannot dodge a refusal
+    )
     tags: list[str]
     sponsor_match: SponsorMatch
 
@@ -184,6 +187,7 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
         language=language,
         sponsor_key=sponsor_key,
         canonical_hash=digest,
+        other_hash=rules.canonical_hash(sub.text_template, "xx" if language == "en" else "en"),
         tags=list(dict.fromkeys(sub.sponsor_tags)),
         sponsor_match=classify_sponsor(sub.sponsor),
     )

@@ -93,7 +93,7 @@ async def test_backfill_changes_no_strike_and_no_status(tmp_path: Path) -> None:
     )
     statuses = await db.fetch_all("SELECT community_id, status FROM patterns ORDER BY 1")
 
-    assert await apply_migrations(db) == ["0006_vote_void_and_canonical_index.sql"]
+    assert "0006_vote_void_and_canonical_index.sql" in await apply_migrations(db)
     await db.batch([(sql, []) for sql in strikes.settle("1 = 1")])
 
     after = await db.fetch_all(

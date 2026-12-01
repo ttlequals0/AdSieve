@@ -6,6 +6,7 @@ database, and the two transcripts must be equal.
 
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -149,6 +150,28 @@ async def s_withdraw_earlier_pattern(c: AsyncClient, db: SqliteDatabase, log: li
     note(log, "resubmit", await post(c, body(text_template=text(0)), *ACTOR))
 
 
+async def at(moment: Any) -> None:
+    app.dependency_overrides[get_now] = lambda: moment
+
+
+async def s_own_text_before_anothers(c: AsyncClient, db: SqliteDatabase, log: list[Any]) -> None:
+    await at(NOW + timedelta(minutes=1))
+    note(log, "mine first", await post(c, body(text_template=text(30)), *ACTOR))
+    await at(NOW + timedelta(minutes=2))
+    await post(c, body(text_template=text(30)), *OTHER)  # their answer is theirs, not the actor's
+    await at(NOW + timedelta(minutes=3))
+    note(log, "mine again", await post(c, body(text_template=text(30)), *ACTOR))
+
+
+async def s_anothers_text_before_mine(c: AsyncClient, db: SqliteDatabase, log: list[Any]) -> None:
+    await at(NOW + timedelta(minutes=1))
+    note(log, "theirs first", await post(c, body(text_template=text(31)), *OTHER))
+    await at(NOW + timedelta(minutes=2))
+    note(log, "mine", await post(c, body(text_template=text(31)), *ACTOR))
+    await at(NOW + timedelta(minutes=3))
+    note(log, "mine again", await post(c, body(text_template=text(31)), *ACTOR))
+
+
 async def s_votes_on_published(c: AsyncClient, db: SqliteDatabase, log: list[Any]) -> None:
     cid = await published(c)
     for value in ("up", "down", "up", "undo", "down"):
@@ -202,6 +225,8 @@ SCENARIOS: dict[str, Scenario] = {
     "static_gates": s_static_gates,
     "withdraw_then_resubmit": s_withdraw_then_resubmit,
     "withdraw_earlier_pattern": s_withdraw_earlier_pattern,
+    "own_text_before_anothers": s_own_text_before_anothers,
+    "anothers_text_before_mine": s_anothers_text_before_mine,
     "votes_on_published": s_votes_on_published,
     "votes_on_removed": s_votes_on_removed,
     "vote_on_someone_elses_hidden": s_vote_on_someone_elses_hidden,

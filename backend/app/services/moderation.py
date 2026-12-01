@@ -6,7 +6,7 @@ See docs/design.md, "Decision: moderation". Each write is one batch.
 from typing import Any
 
 from app.api.errors import invalid_state, not_found
-from app.core.database import Database, Row
+from app.core.database import Database, Row, Statement
 from app.models.admin import LinkRequest, RemoveRequest
 from app.models.common import PatternStatus, RemovalReason, SponsorMatch
 from app.services import catalog, strikes
@@ -22,16 +22,32 @@ LIST_SQL = (
 )
 REMOVE_SQL = (
     "UPDATE patterns SET status = 'removed', removal_reason = ?2, removed_at = ?3, removal_note = ?4 "
-    "WHERE community_id = ?1 AND status <> 'removed' RETURNING community_id"
+    "WHERE community_id = ?1 AND status = 'active' RETURNING community_id"
 )
-TAKEDOWN_TEXT_SQL = (
-    "UPDATE patterns SET text_template = '', intro_variants = '[]', outro_variants = '[]' "
-    "WHERE community_id = ?1 AND removal_reason = 'takedown'"
-)
+# A takedown reaches every row with the hash, any sponsor, language or status. A hidden row
+# stays hidden; the rest become removed and get a fresh change row so clients learn the reason.
+SAME_HASH = "canonical_hash = (SELECT canonical_hash FROM patterns WHERE community_id = ?1)"
 TAKEDOWN_HASH_SQL = (
     "INSERT OR IGNORE INTO takedown_hashes (canonical_hash, taken_down_at) "
-    "SELECT canonical_hash, ?2 FROM patterns WHERE community_id = ?1 AND removal_reason = 'takedown'"
+    "SELECT canonical_hash, ?2 FROM patterns WHERE community_id = ?1"
 )
+TAKEDOWN_ROWS_SQL = (
+    "UPDATE patterns SET status = CASE WHEN status = 'hidden' THEN 'hidden' ELSE 'removed' END, "
+    "removal_reason = 'takedown', removed_at = ?2, removal_note = ?3, text_template = '', "
+    "intro_variants = '[]', outro_variants = '[]' WHERE " + SAME_HASH
+)
+TAKEDOWN_LOG_SQL = (
+    "INSERT OR REPLACE INTO changes (op, community_id, changed_at) "
+    "SELECT 'remove', community_id, ?2 FROM patterns WHERE status = 'removed' "
+    "AND tier <> 'show' AND " + SAME_HASH
+)
+# A hidden pattern stays hidden: it is already unpublished, and a status of removed could
+# collide with a published copy of the same text.
+HIDDEN_REMOVE_SQL = (
+    "UPDATE patterns SET removal_reason = ?2, removed_at = ?3, removal_note = ?4 "
+    "WHERE community_id = ?1 AND status = 'hidden'"
+)
+TAKEDOWN_HASH_CHECK = "SELECT 1 AS found FROM takedown_hashes WHERE canonical_hash = ?1"
 LOG_REMOVAL_SQL = strikes.LOG_REMOVAL.replace("?6", "?2")
 RESTORE_SQL = (
     "UPDATE patterns SET status = 'active', removal_reason = NULL, removed_at = NULL, "
@@ -107,15 +123,22 @@ async def remove_pattern(
     db: Database, community_id: str, request: RemoveRequest, now: str
 ) -> dict[str, Any]:
     row = await get_pattern(db, community_id)
-    if row["status"] == "removed":
+    takedown = request.reason == RemovalReason.takedown
+    if row["status"] == "removed" and not takedown:
         raise invalid_state("The pattern is already removed.")
     params = [community_id, request.reason.value, now, request.note]
-    statements = [strikes.numbered(REMOVE_SQL, params), (LOG_REMOVAL_SQL, [community_id, now])]
-    if request.reason == RemovalReason.takedown:
-        statements += [
-            strikes.numbered(TAKEDOWN_HASH_SQL, [community_id, now]),
-            (TAKEDOWN_TEXT_SQL, [community_id]),
+    statements: list[Statement]
+    if takedown:
+        note = [community_id, now, request.note]
+        statements = [
+            strikes.numbered(TAKEDOWN_HASH_SQL, note),
+            strikes.numbered(TAKEDOWN_ROWS_SQL, note),
+            strikes.numbered(TAKEDOWN_LOG_SQL, note),
         ]
+    elif row["status"] == "hidden":
+        statements = [strikes.numbered(HIDDEN_REMOVE_SQL, params)]
+    else:
+        statements = [strikes.numbered(REMOVE_SQL, params), (LOG_REMOVAL_SQL, [community_id, now])]
     await db.batch(statements)
     return admin_pattern(await get_pattern(db, community_id))
 
@@ -126,6 +149,8 @@ async def restore_pattern(db: Database, community_id: str, now: str) -> dict[str
         raise invalid_state("Only a removed pattern can be restored.")
     if row["removal_reason"] == "takedown":
         raise invalid_state("A taken-down pattern cannot be restored; its text is gone.")
+    if await db.fetch_one(TAKEDOWN_HASH_CHECK, [row["canonical_hash"]]):
+        raise invalid_state("This text was taken down and cannot be restored.")
     await db.batch(
         [
             (RESTORE_SQL, [community_id]),
