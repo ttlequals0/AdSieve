@@ -211,11 +211,11 @@ written to D1:
 | Language | `source_language` present and a valid ISO 639-1 code |
 | Category | One of the seven segment categories, or absent |
 | Tags | Every tag in the vocabulary. At least one tag, or `universal`, for the all tier |
-| Sponsor name | Passes the sponsor name rule in the sanitization section. A name or alias made only of common words (stopwords and generic podcast words such as show, episode, today) is refused, unless it is on the seed list |
+| Sponsor name | Passes the sponsor name rule in the sanitization section. A name or alias made only of common words is refused, also once a domain suffix is removed ("show.com"), unless it is on the seed list. An alias has at least 3 characters |
 | Category rules | `sponsor`: sponsor required and named in the text. `cross_promo`, `self_promo`: a name required and named, not checked against the sponsor list. `intro`, `outro`, `recap`, `interaction`: no sponsor, show tier only |
 | PII | Consumer-domain email or non-toll-free phone number rejects the pattern |
 | Exact duplicate | Hash of the canonical text is not already published for that sponsor and language. Removed and taken-down text is refused on the hash alone, whatever the sponsor or language, under both stopword modes |
-| Variants | Each intro and outro variant has at least 20 characters after trimming and at least 3 distinct canonical words (6 distinct character chunks for scripts written without spaces). It must also tie to the text, by any one of: 60 percent of its distinct words in a window at the start (intro) or end (outro), the window being its length plus 4 words (or 8 chunks); the sponsor or an alias named in it; 30 percent of its distinct words anywhere in the text. The server cannot tell generic speech from ad speech in a variant that is part of the template. The defences are strikes, the client's own check before it cuts, and the admin lock |
+| Variants | Each intro and outro variant has at least 20 characters after trimming and at least 3 distinct canonical words (6 distinct character chunks for scripts written without spaces). At least 30 percent of its distinct words must occur in the text, wherever they sit. MinusPod merges variants from several episodes into one pattern, so they differ in wording from the template and position says little. The server cannot tell generic speech from ad speech in a variant that is part of the template. The defences are strikes, the client's own check before it cuts, and the admin lock |
 | Variant link | A claimed `variant_of` is an active pattern with the same sponsor and language |
 | Tier | All, network, ad platform or show. A network or ad platform ID must be a published, non-retired ad scope |
 
@@ -317,8 +317,9 @@ Sponsor name and alias rule:
 - Letters, marks and digits from any script, spaces, and a small punctuation
   set (`& . ' - + ! / , ( )`).
 - At most 60 characters and 6 words. At most 10 aliases.
-- Not only common words. The list is one place in the server: the shared
-  stopwords plus generic podcast words.
+- Not only common words: English stopwords in every language, the stopwords
+  of the declared language where the server has a list, and generic podcast
+  words such as show, episode and today. The list is in one place in the server.
 
 Per destination:
 
