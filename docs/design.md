@@ -170,7 +170,7 @@ the standard library only and exports:
   at the edge of a name in an unspaced script.
 
 The module is vendored into MinusPod as a byte-identical copy. It carries
-`SHARED_RULES_VERSION` (now `1.1.0`), and any change to it bumps that
+`SHARED_RULES_VERSION` (`1.1.0`), and any change to it bumps that
 constant. The test vectors in `tests/vectors/` are recorded from MinusPod's own
 functions by `scripts/generate_shared_rules_vectors.py`, carry the version they
 were recorded at, and a test fails when it differs from the constant. The
@@ -1234,8 +1234,9 @@ submission opens.
   - a show-tier submission names the show
   - what is kept and for how long
   - what a takedown deletes
-  - the 30-day backup window The current text says no IP or podcast is shared, which stops
-  being true.
+  - the 30-day backup window
+
+  The current text says no IP or podcast is shared, which stops being true.
 - `docs/pattern-cleanup.md`: the submit dialog step.
 - `docs/configuration.md`: the new settings.
 - `docs/api-and-webhooks.md`: the vote route and the status block.
