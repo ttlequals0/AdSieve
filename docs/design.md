@@ -211,11 +211,11 @@ written to D1:
 | Language | `source_language` present and a valid ISO 639-1 code |
 | Category | One of the seven segment categories, or absent |
 | Tags | Every tag in the vocabulary. At least one tag, or `universal`, for the all tier |
-| Sponsor name | Passes the sponsor name rule in the sanitization section |
+| Sponsor name | Passes the sponsor name rule in the sanitization section. A name or alias made only of common words (stopwords and generic podcast words such as show, episode, today) is refused, unless it is on the seed list |
 | Category rules | `sponsor`: sponsor required and named in the text. `cross_promo`, `self_promo`: a name required and named, not checked against the sponsor list. `intro`, `outro`, `recap`, `interaction`: no sponsor, show tier only |
 | PII | Consumer-domain email or non-toll-free phone number rejects the pattern |
 | Exact duplicate | Hash of the canonical text is not already published for that sponsor and language. Removed and taken-down text is refused on the hash alone, whatever the sponsor or language, under both stopword modes |
-| Variants | Each intro and outro variant is at least 20 characters after trimming, has at least 4 distinct canonical words (8 distinct character chunks for scripts written without spaces), and at least 60 percent of those distinct words appear in a window at the start (intro) or end (outro) of the text. The window is the variant's length plus 4 words, or 8 chunks. For `sponsor`, `cross_promo` and `self_promo`, every variant must also name the sponsor or one of its aliases |
+| Variants | Each intro and outro variant has at least 20 characters after trimming and at least 3 distinct canonical words (6 distinct character chunks for scripts written without spaces). It must also tie to the text, by any one of: 60 percent of its distinct words in a window at the start (intro) or end (outro), the window being its length plus 4 words (or 8 chunks); the sponsor or an alias named in it; 30 percent of its distinct words anywhere in the text. The server cannot tell generic speech from ad speech in a variant that is part of the template. The defences are strikes, the client's own check before it cuts, and the admin lock |
 | Variant link | A claimed `variant_of` is an active pattern with the same sponsor and language |
 | Tier | All, network, ad platform or show. A network or ad platform ID must be a published, non-retired ad scope |
 
@@ -317,6 +317,8 @@ Sponsor name and alias rule:
 - Letters, marks and digits from any script, spaces, and a small punctuation
   set (`& . ' - + ! / , ( )`).
 - At most 60 characters and 6 words. At most 10 aliases.
+- Not only common words. The list is one place in the server: the shared
+  stopwords plus generic podcast words.
 
 Per destination:
 
@@ -684,7 +686,7 @@ Pruning:
 
 - A pattern removed by strikes or by an admin is kept, text included, so it can
   be restored and so the same text cannot be resubmitted. A withdrawn pattern is
-  kept too, but its text can be submitted again unless the withdrawal was struck.
+  kept too, and its text can be submitted again.
 - A takedown deletes the text at once and keeps only the canonical-text hash,
   so the content is gone and the same text is still refused. Cached sync pages
   can keep serving it for up to the cache lifetime: 300 s for a full sync, shows
@@ -720,6 +722,7 @@ Upvotes do not cancel strikes.
 A downvote is a counted strike when all of these hold:
 
 - The submitter is not shadowbanned.
+- It is not the pattern owner's own vote.
 - Among the eligible downvotes from one network, it has the lowest submitter ID.
 
 Counting is derived. Every vote, ban, unban and restore recomputes which
@@ -734,13 +737,18 @@ At 3 counted strikes the pattern's status becomes `removed` with reason
   restores, so patterns do not flap in and out of every instance.
 - Strikes never expire.
 - A downvote from the pattern's own submitter removes it at once with reason
-  `withdrawn`, and the text can be submitted again. A struck withdrawal is the
-  exception. If counted strikes from other networks already stood at one fewer
-  than the strike threshold (and at least one), the text stays refused, so an
-  owner cannot dodge an imminent removal. Those strikes are recorded at the
-  moment of withdrawal and later votes change nothing. Banning a striker or its
-  network frees the text; lifting the ban blocks it again. Clients see
-  `withdrawn` either way. Open: this rule is a proposal, not yet agreed.
+  `withdrawn`, and the text can be submitted again. One case differs. When
+  counted strikes from other networks (not the network recorded on the owner's
+  submission) number at least one and at least the strike threshold minus one,
+  the vote does not withdraw. It is stored as an ordinary vote that never
+  counts as a strike, and the pattern waits for removal or an admin. Open:
+  this guard against an owner dodging an imminent removal is proposed, not
+  agreed. It keeps no state, so nothing depends on the threshold setting
+  later, and no text is ever made unsubmittable. It has two costs. An owner
+  cannot pull a pattern that is one strike from removal without the admin. And
+  the vote response (`withdrawn: false`) tells the owner the pattern is near
+  removal; hiding that would need the same answer either way, which would hide
+  a real withdrawal from the owner's client too.
 - A locked pattern records downvotes and they never count.
 
 How votes are cast on an instance:
@@ -836,7 +844,12 @@ Unban:
 - New submissions and votes count again.
 - Earlier downvotes count as strikes again.
 - `restore: true` publishes what was stored hidden during the ban and restores
-  purged patterns.
+  purged patterns. No restore publishes text a fresh submission would be
+  refused for, whether it is this one, the undo of a strike removal when a ban
+  lands, or an admin restore. That means removed or taken-down text, in either
+  stopword mode. A row whose other-mode hash is not filled in yet is not
+  republished. A restored variant whose parent is not published loses its link.
+  An admin who wants an exception clears the blocking row first.
 
 Hidden items are deleted after 90 days.
 

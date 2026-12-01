@@ -67,8 +67,8 @@ accounts, so this is what it keeps:
   processes it. One show is not sensitive; a list of shows tied to one ID is a
   listening profile.
 - A pattern removed by votes or an admin is kept, text included, so the same
-  known-bad pattern cannot be resubmitted. A withdrawn pattern is kept too, but
-  its text can be submitted again unless the withdrawal was struck.
+  known-bad pattern cannot be resubmitted. A withdrawn pattern is kept too, and
+  its text can be submitted again.
 - A takedown deletes the text at once and keeps only a hash of it, so the same
   text is still refused. Cached sync pages can keep serving it for up to the
   cache lifetime: 300 s for a full sync, shows and ad scopes, 60 s for a delta.
@@ -85,11 +85,13 @@ No submission waits for approval. Bad patterns are removed afterwards.
 
 - Three counted downvotes remove a pattern. One instance counts once, and
   instances behind one network count once.
-- A submitter can withdraw their own pattern with a single downvote. The text
-  can be submitted again, unless strikes from other networks were within one of
-  removing the pattern at that moment.
+- A submitter can withdraw their own pattern with a single downvote, and the
+  text can be submitted again. While other networks' strikes are one short of
+  removing it, the vote does not withdraw, and the pattern waits for removal
+  or the operator.
 - A restored pattern is locked, so the same votes cannot remove it again until
-  the operator unlocks it.
+  the operator unlocks it. A restore never publishes text a new submission
+  would be refused for.
 - The operator of the server can remove, restore and lock patterns, and can
   shadowban an instance ID or an IP hash. A shadowban is reversible.
 

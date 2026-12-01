@@ -100,10 +100,9 @@ RECOUNT = recount(
     "community_id = ?1",
     ", last_confirmed_at = CASE WHEN " + STALE_CONFIRM + " THEN ?6 ELSE last_confirmed_at END",
 )
-# The owner's downvote withdraws the pattern, and a withdrawal always frees the text. It does not
-# while counted strikes from other networks are within one of the removal threshold (at least
-# one): the vote is then stored as an ordinary vote and the pattern waits for removal.
-# open: this guard against an owner dodging an imminent removal is a proposal, not yet agreed.
+# The owner's downvote withdraws the pattern, and a withdrawal frees the text. While counted
+# strikes from other networks are one short of removal (at least one) it is only an ordinary vote.
+# open: this guard against an owner dodging an imminent removal is proposed, not yet agreed.
 WITHDRAW = (
     "UPDATE patterns SET status = 'removed', removal_reason = 'withdrawn', removed_at = ?6 "  # noqa: S608 - interpolates fixed constants only, never input
     "WHERE community_id = ?1 AND submitter_id = ?2 AND status = 'active' AND "
