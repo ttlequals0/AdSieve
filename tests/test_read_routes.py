@@ -241,3 +241,16 @@ async def test_query_plans_use_an_index(migrated_db: SqliteDatabase, name: str) 
     print(name, "::", plan)
     assert expected in plan
     assert "SCAN" not in plan.replace("SCAN CONSTANT ROW", "")  # no full table scans
+
+
+async def test_negative_cursor_is_422_on_every_spelling_the_app_routes(
+    migrated_client: AsyncClient,
+) -> None:
+    for url in ("/v1/changes?since=-1", "/v1/changes?since=-1&r=1", "/v1/changes?since=-1&limit=5"):
+        response = await migrated_client.get(url)
+        assert response.status_code == 422
+    # A trailing slash redirects, it never answers 404; the app's own 404 body is 22 bytes.
+    slash = await migrated_client.get("/v1/changes/?since=-1")
+    assert slash.status_code == 307 and slash.headers["location"].endswith("/v1/changes?since=-1")
+    missing = await migrated_client.get("//v1/changes?since=-1")
+    assert missing.status_code == 404 and missing.content == b'{"detail":"Not found"}'
