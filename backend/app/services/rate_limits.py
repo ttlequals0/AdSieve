@@ -1,9 +1,8 @@
 """
 Daily caps per submitter and per IP hash. See docs/design.md, "Decision: abuse limits".
 
-Each cap is one conditional upsert on `rate_counters` that returns a row only
-when it counted, so the database enforces the cap even under concurrency.
-A refused request can leave the first scope charged when the second is over.
+Both counters charge in one statement, so a write counts against both scopes or
+neither, and the database enforces the caps even under concurrency.
 """
 
 from dataclasses import dataclass
@@ -13,11 +12,18 @@ from app.core.database import Database
 from app.models.common import RateKind, RateScope
 from app.services.limits import Limits
 
+# ?1 submitter key, ?2 IP key, ?3 window, ?4 submitter cap, ?5 IP cap. The WHERE
+# runs once before any row is written, so one over-cap scope charges neither.
 CHARGE_SQL = (
-    "INSERT INTO rate_counters (key, window, count) SELECT ?1, ?2, 1 WHERE ?3 > 0 "
-    "ON CONFLICT (key, window) DO UPDATE SET count = count + 1 WHERE count < ?3 "
+    "INSERT INTO rate_counters (key, window, count) "
+    "SELECT k, ?3, 1 FROM (SELECT ?1 AS k UNION ALL SELECT ?2) "
+    "WHERE ?4 > 0 AND ?5 > 0 AND NOT EXISTS ("
+    "SELECT 1 FROM rate_counters WHERE window = ?3 AND "
+    "((key = ?1 AND count >= ?4) OR (key = ?2 AND count >= ?5))) "
+    "ON CONFLICT (key, window) DO UPDATE SET count = count + 1 "
     "RETURNING count"
 )
+COUNTS_SQL = "SELECT key, count FROM rate_counters WHERE window = ?1 AND key IN (?2, ?3)"
 
 
 @dataclass(frozen=True)
@@ -43,19 +49,25 @@ def caps(limits: Limits, kind: RateKind) -> tuple[int, int]:
 async def charge(
     db: Database, kind: RateKind, public_id: str, ip_hash: str, now: datetime, limits: Limits
 ) -> Refusal | None:
-    """Count one write against both scopes; return the refusal for the first scope over its cap."""
+    """Count one write against both scopes; return the refusal naming the scope that is over."""
     window = window_of(now)
+    submitter_cap, ip_cap = caps(limits, kind)
+    submitter_key, ip_key = (
+        f"{kind}:{RateScope.submitter}:{public_id}",
+        f"{kind}:{RateScope.ip_hash}:{ip_hash}",
+    )
+    rows = await db.fetch_all(CHARGE_SQL, [submitter_key, ip_key, window, submitter_cap, ip_cap])
+    if rows:
+        return None
+    counts = {
+        r["key"]: r["count"]
+        for r in await db.fetch_all(COUNTS_SQL, [window, submitter_key, ip_key])
+    }
+    over_submitter = submitter_cap <= 0 or counts.get(submitter_key, 0) >= submitter_cap
+    scope, cap = (
+        (RateScope.submitter, submitter_cap) if over_submitter else (RateScope.ip_hash, ip_cap)
+    )
     midnight = (now.astimezone(UTC) + timedelta(days=1)).replace(
         hour=0, minute=0, second=0, microsecond=0
     )
-    submitter_cap, ip_cap = caps(limits, kind)
-    for scope, ident, cap in (
-        (RateScope.submitter, public_id, submitter_cap),
-        (RateScope.ip_hash, ip_hash, ip_cap),
-    ):
-        rows = await db.fetch_all(CHARGE_SQL, [f"{kind}:{scope}:{ident}", window, cap])
-        if not rows:
-            return Refusal(
-                kind, scope, cap, midnight, max(1, int((midnight - now).total_seconds()))
-            )
-    return None
+    return Refusal(kind, scope, cap, midnight, max(1, int((midnight - now).total_seconds())))
