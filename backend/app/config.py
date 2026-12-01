@@ -34,14 +34,19 @@ class Settings(BaseModel):
 
     @classmethod
     def from_env(cls, env: Any = None) -> "Settings":
-        """Build settings from a mapping or a Worker env object, ignoring unknown and empty keys."""
+        """
+        Build settings from a mapping or a Worker env object, ignoring unknown and empty keys.
+        A Worker env with no ENVIRONMENT counts as production, so a missing var hides the docs.
+        """
         if env is None:
             return cls()
         known = {
             name: env.get(name) if isinstance(env, Mapping) else getattr(env, name, None)
             for name in cls.model_fields
         }
-        return cls(**{name: value for name, value in known.items() if value not in (None, "")})
+        values = {name: value for name, value in known.items() if value not in (None, "")}
+        values.setdefault("ENVIRONMENT", "production")
+        return cls(**values)
 
 
 settings = Settings()
