@@ -32,7 +32,11 @@ async def shadowban_ip_hash(
     db: Annotated[Database, Depends(get_db)],
     now: Annotated[datetime, Depends(get_now)],
 ) -> JSONResponse:
-    """Ban or unban every write from an IP hash."""
+    """Ban or unban every write from an IP hash.
+
+    The hash is of the reduced network (an IPv6 /48 since 0.10.0), and the server cannot tell a
+    hash it has never seen from one made under the old /64 rule: either matches no writes.
+    """
     limits = await load_limits(db)
     result = await shadowban.apply(db, "ip_hash", hash, body, iso(now), limits.strike_threshold)
     return JSONResponse(

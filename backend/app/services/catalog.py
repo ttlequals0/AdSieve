@@ -30,7 +30,7 @@ _CHANGE_JSON = (
     "CASE WHEN c.op = 'upsert' THEN json_object('seq', c.seq, 'op', c.op, "
     "'community_id', c.community_id, 'pattern', json(" + _PATTERN_JSON + ")) "
     "ELSE json_object('seq', c.seq, 'op', c.op, 'community_id', c.community_id, "
-    "'reason', COALESCE(p.removal_reason, 'other')) END"
+    "'reason', CASE WHEN p.status = 'hidden' THEN 'other' ELSE COALESCE(p.removal_reason, 'other') END) END"
 )
 
 

@@ -1,0 +1,7 @@
+{
+  "status": 409,
+  "body": {
+    "code": "invalid_state",
+    "message": "Another pattern holds this text; restore is not possible."
+  }
+}

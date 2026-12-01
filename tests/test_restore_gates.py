@@ -109,3 +109,19 @@ async def test_a_takedown_between_the_gates_and_the_insert_refuses_the_submissio
     stored = await migrated_db.fetch_one("SELECT COUNT(*) AS n FROM patterns")
     assert stored == {"n": 1}
     assert await migrated_db.fetch_all("SELECT 1 FROM changes WHERE op = 'upsert'") == []
+
+
+async def test_a_purged_pattern_reaches_clients_with_a_neutral_reason(
+    migrated_client: AsyncClient,
+) -> None:
+    await publish(migrated_client)
+    await ban(migrated_client, INSTANCE_B, purge=True)
+    delta = (await migrated_client.get("/v1/changes", params={"since": 1})).json()["changes"]
+    assert [(c["op"], c["reason"]) for c in delta] == [("remove", "other")]
+
+
+async def test_an_admin_removal_for_abuse_keeps_its_reason(migrated_client: AsyncClient) -> None:
+    cid = await publish(migrated_client)
+    await admin(migrated_client, "POST", f"/admin/patterns/{cid}/remove", {"reason": "abuse"})
+    delta = (await migrated_client.get("/v1/changes", params={"since": 1})).json()["changes"]
+    assert [(c["op"], c["reason"]) for c in delta] == [("remove", "abuse")]

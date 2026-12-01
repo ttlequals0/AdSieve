@@ -107,9 +107,13 @@ async def seed_state(db: SqliteDatabase, entry: dict[str, Any]) -> None:
         state = {"status": "removed", "removal_reason": "strikes", "counted_strikes": 3}
     if op == "admin_restore_pattern" and name == "not_removed":
         state = {}
+    if op == "admin_restore_pattern" and name == "text_in_use":
+        state = {"status": "removed", "removal_reason": "withdrawn"}
     if op == "admin_remove_pattern" and name == "already_removed":
         state = {"status": "removed", "removal_reason": "other"}
     await seed.put_admin_pattern(db, pattern, **state)
+    if op == "admin_restore_pattern" and name == "text_in_use":
+        await seed.put_admin_pattern(db, pattern, community_id=OTHER)
     if op == "admin_link_pattern":
         if name == "variant":
             await seed.put_admin_pattern(
