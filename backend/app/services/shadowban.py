@@ -9,7 +9,8 @@ from typing import Literal
 from app.api.errors import not_found
 from app.core.database import Database, Statement
 from app.models.admin import ShadowbanRequest, ShadowbanResponse
-from app.services import strikes
+from app.services import refusals, strikes
+from app.services.gates import other_hash
 
 Actor = Literal["submitter_id", "ip_hash"]
 
@@ -19,25 +20,31 @@ SETTLE_SCOPE = "votes.community_id IN " + THEIR_PATTERNS
 RECOUNT = strikes.recount("patterns.community_id IN " + THEIR_PATTERNS, "?3")
 # A removal made only of the banned actor's strikes is undone once they stop counting.
 UNDO_STRIKE_PREDICATE = (
-    "status = 'removed' AND removal_reason = 'strikes' AND counted_strikes < ?3 "
+    "status = 'removed' AND removal_reason = 'strikes' AND counted_strikes < ?3 "  # noqa: S608 - interpolates fixed constants only, never input
+    "AND NOT EXISTS (SELECT 1 FROM submitters o WHERE o.public_id = patterns.submitter_id AND o.shadowbanned = 1) "
+    "AND NOT EXISTS (SELECT 1 FROM ip_bans n WHERE n.ip_hash = patterns.ip_hash) "
     "AND community_id IN " + THEIR_PATTERNS
 )
 LOG_UPSERT_WHERE = (
     "INSERT OR REPLACE INTO changes (op, community_id, changed_at) "
     "SELECT 'upsert', community_id, ?2 FROM patterns WHERE tier <> 'show' AND "
 )
-# Published again where no other published pattern holds the same text; one per text.
+# Published again where a fresh submission of the same text would be accepted; one per text.
 RESTORABLE = (
-    "{col} = ?1 AND status = 'hidden' AND community_id = ("
+    "{col} = ?1 AND status = 'hidden' AND community_id = ("  # noqa: S608 - interpolates fixed constants only, never input
     "SELECT MIN(r.community_id) FROM patterns r WHERE r.{col} = ?1 AND r.status = 'hidden' "
     "AND r.canonical_hash = patterns.canonical_hash AND r.source_language = patterns.source_language "
     "AND r.sponsor_key = patterns.sponsor_key) "
-    "AND NOT EXISTS (SELECT 1 FROM patterns q WHERE q.canonical_hash = patterns.canonical_hash "
-    "AND q.source_language = patterns.source_language AND q.sponsor_key = patterns.sponsor_key "
-    "AND q.status <> 'hidden') "
-    "AND NOT EXISTS (SELECT 1 FROM submitters s WHERE s.public_id = patterns.submitter_id AND s.shadowbanned = 1) "
+    "AND NOT EXISTS (SELECT 1 FROM patterns d WHERE "
+    + refusals.duplicate(
+        "patterns.canonical_hash", "patterns.source_language", "patterns.sponsor_key"
+    )
+    + ") AND NOT EXISTS (SELECT 1 FROM takedown_hashes t WHERE "
+    + refusals.taken_down("patterns.canonical_hash", "patterns.other_hash")
+    + ") AND NOT EXISTS (SELECT 1 FROM patterns r WHERE "
+    + refusals.removed("patterns.canonical_hash", "patterns.other_hash")
+    + ") AND NOT EXISTS (SELECT 1 FROM submitters s WHERE s.public_id = patterns.submitter_id AND s.shadowbanned = 1) "
     "AND NOT EXISTS (SELECT 1 FROM ip_bans b WHERE b.ip_hash = patterns.ip_hash) "
-    "AND NOT EXISTS (SELECT 1 FROM takedown_hashes t WHERE t.canonical_hash = patterns.canonical_hash) "
     "AND patterns.removed_at IS NULL"
 )
 STRIKE_REMOVAL = (
@@ -160,6 +167,23 @@ def _unban(
     return statements, positions
 
 
+async def _fill_other_hashes(db: Database, col: Actor, ident: str) -> None:
+    """Rows stored before the other-mode hash existed get it from their text."""
+    rows = await db.fetch_all(
+        _sql(
+            "SELECT community_id, text_template, source_language FROM patterns "  # noqa: S608 - interpolates fixed constants only, never input
+            "WHERE {col} = ?1 AND status = 'hidden' AND other_hash IS NULL",
+            col,
+        ),
+        [ident],
+    )
+    for r in rows:
+        await db.execute(
+            "UPDATE patterns SET other_hash = ?2 WHERE community_id = ?1",
+            [r["community_id"], other_hash(r["text_template"], r["source_language"])],
+        )
+
+
 async def apply(
     db: Database,
     col: Actor,
@@ -168,6 +192,8 @@ async def apply(
     now: str,
     threshold: int,
 ) -> ShadowbanResponse:
+    if not request.banned and request.restore:
+        await _fill_other_hashes(db, col, ident)
     if request.banned:
         statements, positions = _ban(col, ident, now, threshold, request.purge)
     else:

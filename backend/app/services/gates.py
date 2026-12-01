@@ -121,6 +121,11 @@ def _reason(code: ErrorCode, field: str, message: str) -> GateReason:
     return GateReason(code=code, field=field, message=message)
 
 
+def other_hash(text: str, language: str) -> str:
+    """The text's hash under the stopword mode the language does not use."""
+    return rules.canonical_hash(text, "xx" if language == "en" else "en")
+
+
 def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | None]:
     """Run every database-free gate. Returns all failures in gate order, or the prepared record."""
     reasons: list[GateReason] = []
@@ -236,7 +241,7 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
         sponsor_key=sponsor_key,
         canonical_hash=digest,
         canonical_text=canonical,
-        other_hash=rules.canonical_hash(sub.text_template, "xx" if language == "en" else "en"),
+        other_hash=other_hash(sub.text_template, language),
         tags=list(dict.fromkeys(sub.sponsor_tags)),
         sponsor_match=classify_sponsor(sub.sponsor),
     )

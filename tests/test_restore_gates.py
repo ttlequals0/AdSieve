@@ -1,0 +1,111 @@
+"""
+An unban restore, a ban-time strike undo and an admin restore never publish text a fresh
+submission would be refused for: removed or taken-down text, in both stopword modes.
+"""
+
+from httpx import AsyncClient
+
+from app.core.database import SqliteDatabase
+from tests.test_admin_routes import admin, ban
+from tests.test_submit_route import TEXT, body, post
+from tests.test_vote_route import pattern, publish, vote
+from tests.write_helpers import INSTANCE_A, INSTANCE_B, INSTANCE_C, IP_A, IP_B, IP_C, iph, pub
+
+
+async def hidden_copy(client: AsyncClient, **change: object) -> str:
+    """INSTANCE_C publishes once, is banned, then submits the text (stored hidden)."""
+    await post(client, body(text_template=TEXT + " Zero."), INSTANCE_C, IP_C)
+    await ban(client, INSTANCE_C)
+    made = await post(client, body(**change), INSTANCE_C, IP_C)
+    assert made.status_code == 201
+    return str(made.json()["community_id"])
+
+
+async def unban(client: AsyncClient) -> None:
+    path = f"/admin/submitters/{pub(INSTANCE_C)}/shadowban"
+    await admin(client, "POST", path, {"banned": False, "restore": True})
+
+
+async def test_unban_restore_keeps_text_removed_under_another_language_hidden(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    hidden = await hidden_copy(migrated_client)
+    other = await post(migrated_client, body(source_language="de"), INSTANCE_B, IP_B)
+    await admin(
+        migrated_client,
+        "POST",
+        f"/admin/patterns/{other.json()['community_id']}/remove",
+        {"reason": "other"},
+    )
+    await unban(migrated_client)
+    assert (await pattern(migrated_db, hidden))["status"] == "hidden"
+
+
+async def test_unban_restore_keeps_taken_down_text_hidden_in_both_hash_modes(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    hidden = await hidden_copy(migrated_client, source_language="de")
+    other = await post(migrated_client, body(), INSTANCE_B, IP_B)
+    await admin(
+        migrated_client,
+        "POST",
+        f"/admin/patterns/{other.json()['community_id']}/remove",
+        {"reason": "takedown"},
+    )
+    await unban(migrated_client)
+    assert (await pattern(migrated_db, hidden))["status"] == "hidden"
+
+
+async def test_unban_restore_still_publishes_clean_text(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    hidden = await hidden_copy(migrated_client)
+    await unban(migrated_client)
+    assert (await pattern(migrated_db, hidden))["status"] == "active"
+
+
+async def test_a_ban_does_not_republish_a_banned_owners_strike_removed_pattern(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    owner = ("d" * 64, "192.0.2.200")
+    cid = (await post(migrated_client, body(), *owner)).json()["community_id"]
+    voters = [("1" * 64, "198.51.100.1"), ("2" * 64, "198.51.100.2"), ("3" * 64, "198.51.100.3")]
+    for who in voters:
+        await vote(migrated_client, cid, "down", who)
+    assert (await pattern(migrated_db, cid))["status"] == "removed"
+    await ban(migrated_client, owner[0], purge=True)
+    path = f"/admin/ip-hashes/{iph(voters[0][1])}/shadowban"
+    await admin(migrated_client, "POST", path, {"banned": True})
+    assert (await pattern(migrated_db, cid))["status"] == "removed"
+
+
+async def test_admin_restore_of_a_withdrawn_pattern_after_its_text_was_resubmitted_is_409(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    cid = await publish(migrated_client)
+    await vote(migrated_client, cid, "down", (INSTANCE_B, IP_B))
+    assert (await post(migrated_client, body(), INSTANCE_A, IP_A)).status_code == 201
+    done = await admin(migrated_client, "POST", f"/admin/patterns/{cid}/restore")
+    assert done.status_code == 409 and done.json()["code"] == "invalid_state"
+    assert (await pattern(migrated_db, cid))["status"] == "removed"
+
+
+async def test_a_takedown_between_the_gates_and_the_insert_refuses_the_submission(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    from tests.test_vote_route import armed
+
+    cid = await publish(migrated_client)
+    wrapper = await armed(migrated_db)
+
+    async def takedown() -> None:
+        await admin(
+            migrated_client, "POST", f"/admin/patterns/{cid}/remove", {"reason": "takedown"}
+        )
+
+    wrapper.arm(takedown)
+    late = await post(migrated_client, body(source_language="de"), INSTANCE_C, IP_C)
+    assert late.status_code == 422 and late.json()["reasons"][0]["code"] == "taken_down"
+    stored = await migrated_db.fetch_one("SELECT COUNT(*) AS n FROM patterns")
+    assert stored == {"n": 1}
+    assert await migrated_db.fetch_all("SELECT 1 FROM changes WHERE op = 'upsert'") == []

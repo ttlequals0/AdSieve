@@ -14,7 +14,7 @@ from app.core.database import Database, IntegrityViolation, Statement
 from app.models.common import ErrorCode, GateReason, RateKind, Tier
 from app.models.patterns import PatternSubmission, SubmitResponse, SubmitResult
 from app.services import notifications as events
-from app.services import rate_limits, similarity, strikes
+from app.services import rate_limits, refusals, similarity, strikes
 from app.services.gates import Prepared, static_gates
 from app.services.limits import LIMIT_COLUMNS, limits_from_row
 from app.services.notifications import Notifier
@@ -30,13 +30,14 @@ WRITER_STATE_SQL = (
 # Taken-down and removed text is refused on the hash alone; a banned writer's own hidden copy
 # answers as the published copy would for anyone else.
 HASH_SQL = (
-    "SELECT 'takedown' AS kind, canonical_hash AS id, 'removed' AS status, '' AS created_at "
-    "FROM takedown_hashes WHERE canonical_hash IN (?1, ?6) "
-    "UNION ALL SELECT 'removed', community_id, status, created_at FROM patterns "
-    "WHERE canonical_hash IN (?1, ?6) AND status = 'removed' AND (removal_reason <> 'withdrawn' OR withdrawn_struck = 1) "
-    "UNION ALL SELECT 'duplicate', community_id, status, created_at FROM patterns "
-    "WHERE canonical_hash = ?1 AND source_language = ?2 AND sponsor_key = ?3 "
-    "AND status IN ('active', 'archived') "
+    "SELECT 'takedown' AS kind, t.canonical_hash AS id, 'removed' AS status, '' AS created_at "  # noqa: S608 - interpolates fixed constants only, never input
+    "FROM takedown_hashes t WHERE "
+    + refusals.taken_down("?1", "?6")
+    + " UNION ALL SELECT 'removed', r.community_id, r.status, r.created_at FROM patterns r WHERE "
+    + refusals.removed("?1", "?6")
+    + " UNION ALL SELECT 'duplicate', d.community_id, d.status, d.created_at FROM patterns d WHERE "
+    + refusals.duplicate("?1", "?2", "?3")
+    + " "
     "UNION ALL SELECT 'own_hidden', community_id, "
     "CASE WHEN removal_reason IS NULL THEN 'hidden' ELSE 'removed' END, created_at FROM patterns "
     "WHERE canonical_hash = ?1 AND source_language = ?2 AND sponsor_key = ?3 "
@@ -54,19 +55,32 @@ SCOPE_SQL = {
     "network": "SELECT 1 AS found FROM ad_scope_networks WHERE id = ?1 AND status = 'published' AND retired = 0",
     "ad_platform": "SELECT 1 AS found FROM ad_scope_platforms WHERE id = ?1 AND status = 'published' AND retired = 0",
 }
+# Numbered like the columns; ?16 is the canonical hash and ?27 the other-mode hash. The insert
+# itself refuses text taken down or removed after the gates read, so no later batch can race it.
+_COLUMNS = (
+    "community_id, text_template, intro_variants, outro_variants, avg_duration, category, sponsor, "
+    "sponsor_key, sponsor_aliases, sponsor_tags, source_language, tier, network_id, ad_platform_id, "
+    "show_hash, canonical_hash, variant_of, submitter_id, sponsor_match, submitted_app_version, "
+    "status, created_at, last_confirmed_at, hidden_at, ip_hash, canonical_text, other_hash"
+)
 INSERT_PATTERN = (
-    "INSERT INTO patterns (community_id, text_template, intro_variants, outro_variants, "
-    "avg_duration, category, sponsor, sponsor_key, sponsor_aliases, sponsor_tags, "
-    "source_language, tier, network_id, ad_platform_id, show_hash, canonical_hash, variant_of, "
-    "submitter_id, sponsor_match, submitted_app_version, status, created_at, last_confirmed_at, "
-    "hidden_at, ip_hash, canonical_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    f"INSERT INTO patterns ({_COLUMNS}) SELECT "  # noqa: S608 - interpolates fixed constants only, never input
+    + ", ".join(f"?{i}" for i in range(1, 28))
+    + " WHERE NOT EXISTS (SELECT 1 FROM takedown_hashes t WHERE "
+    + refusals.taken_down("?16", "?27")
+    + ") AND NOT EXISTS (SELECT 1 FROM patterns r WHERE "
+    + refusals.removed("?16", "?27")
+    + ") RETURNING community_id"
 )
 # One counter per event and hour, kept in rate_counters (the cleanup task clears old windows).
 NOTIFY_SQL = (
     "INSERT INTO rate_counters (key, window, count) VALUES (?1, ?2, 1) "
     "ON CONFLICT (key, window) DO UPDATE SET count = count + 1 RETURNING count"
 )
-LOG_UPSERT = "INSERT OR REPLACE INTO changes (op, community_id, changed_at) VALUES ('upsert', ?, ?)"
+LOG_UPSERT = (
+    "INSERT OR REPLACE INTO changes (op, community_id, changed_at) "
+    "SELECT 'upsert', community_id, ?2 FROM patterns WHERE community_id = ?1"
+)
 SIMILAR_SQL = (
     "SELECT community_id, text_template, canonical_text FROM patterns WHERE sponsor_key = ?1 "
     "AND source_language = ?2 AND status IN ('active', 'removed') AND community_id <> ?3 "
@@ -208,6 +222,7 @@ def _create_statements(
                 now if banned else None,
                 writer.ip_hash,
                 prepared.canonical_text,
+                prepared.other_hash,
             ],
         )
     )
@@ -310,8 +325,21 @@ async def submit_pattern(
         return await _confirm_existing(
             db, duplicate["id"], prepared, writer, stamp, limits.strike_threshold
         )
+    statements = _create_statements(sub, prepared, writer, new_id, stamp, banned)
     try:
-        await db.batch(_create_statements(sub, prepared, writer, new_id, stamp, banned))
+        results = await db.batch(statements)
+        if not results[[sql for sql, _ in statements].index(INSERT_PATTERN)].rows:
+            # A takedown or removal landed after the gates read; refuse as they now do.
+            late, _ = await _db_gates(db, sub, prepared, writer, banned)
+            raise rejected(
+                late
+                or [
+                    _refusal(
+                        ErrorCode.previously_removed,
+                        "this text was removed and cannot be submitted again",
+                    )
+                ]
+            )
     except IntegrityViolation:
         # A twin submission committed first; answer as its duplicate.
         rows = await db.fetch_all(

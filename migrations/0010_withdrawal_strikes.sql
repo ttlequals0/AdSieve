@@ -19,3 +19,7 @@ WHERE p.status = 'removed' AND p.removal_reason = 'withdrawn' AND p.withdrawn_st
 UPDATE patterns SET withdrawn_struck = 0
 WHERE withdrawn_struck = 1 AND (SELECT COUNT(*) FROM withdrawal_strikes w WHERE w.community_id = patterns.community_id)
     < MAX(1, COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'strike_threshold'), 3) - 1);
+
+-- The hash of the text under the other stopword mode, so a restore applies the same refusals as a
+-- submission. NULL on earlier rows; an unban restore fills them in from the stored text first.
+ALTER TABLE patterns ADD COLUMN other_hash TEXT;

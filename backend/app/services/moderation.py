@@ -6,11 +6,11 @@ See docs/design.md, "Decision: moderation". Each write is one batch.
 from typing import Any
 
 from app.api.errors import invalid_state, not_found
-from app.core.database import Database, Row, Statement
+from app.core.database import Database, IntegrityViolation, Row, Statement
 from app.models.admin import LinkRequest, RemoveRequest
 from app.models.common import PatternStatus, RemovalReason, SponsorMatch
-from app.services import catalog, strikes
-from app.utils import shared_rules as rules
+from app.services import catalog, refusals, strikes
+from app.services.gates import other_hash
 
 GET_SQL = "SELECT * FROM patterns WHERE community_id = ?1"
 LIST_SQL = (
@@ -50,7 +50,15 @@ HIDDEN_REMOVE_SQL = (
     "UPDATE patterns SET removal_reason = ?2, removed_at = ?3, removal_note = ?4 "
     "WHERE community_id = ?1 AND status = 'hidden'"
 )
-TAKEDOWN_HASH_CHECK = "SELECT 1 AS found FROM takedown_hashes WHERE canonical_hash = ?1"
+TAKEDOWN_HASH_CHECK = "SELECT 1 AS found FROM takedown_hashes t WHERE " + refusals.taken_down(
+    "?1", "?2"
+)  # noqa: S608 - interpolates fixed constants only, never input  # noqa: S608 - interpolates fixed constants only, never input
+# A row the unique duplicate index would collide with on restore.
+PUBLISHED_COPY_CHECK = (
+    "SELECT 1 AS found FROM patterns WHERE community_id <> ?4 AND canonical_hash = ?1 "
+    "AND source_language = ?2 AND sponsor_key = ?3 AND status <> 'hidden' "
+    "AND NOT (status = 'removed' AND removal_reason = 'withdrawn' AND withdrawn_struck = 0)"
+)
 LOG_REMOVAL_SQL = strikes.LOG_REMOVAL.replace("?6", "?2")
 RESTORE_SQL = (
     "UPDATE patterns SET status = 'active', removal_reason = NULL, removed_at = NULL, "
@@ -127,8 +135,7 @@ def _both_hashes(row: Row) -> tuple[str, str]:
     stored = str(row["canonical_hash"])
     if not row["text_template"]:
         return stored, stored
-    other = "xx" if row["source_language"] == "en" else "en"
-    return stored, rules.canonical_hash(row["text_template"], other)
+    return stored, other_hash(row["text_template"], row["source_language"])
 
 
 async def remove_pattern(
@@ -161,8 +168,19 @@ async def restore_pattern(db: Database, community_id: str, now: str) -> dict[str
         raise invalid_state("Only a removed pattern can be restored.")
     if row["removal_reason"] == "takedown":
         raise invalid_state("A taken-down pattern cannot be restored; its text is gone.")
-    if await db.fetch_one(TAKEDOWN_HASH_CHECK, [row["canonical_hash"]]):
+    if await db.fetch_one(TAKEDOWN_HASH_CHECK, list(_both_hashes(row))):
         raise invalid_state("This text was taken down and cannot be restored.")
+    holder = [row["canonical_hash"], row["source_language"], row["sponsor_key"], community_id]
+    if await db.fetch_one(PUBLISHED_COPY_CHECK, holder):
+        raise invalid_state("Another pattern holds this text; restore is not possible.")
+    try:
+        await _restore(db, community_id, now)
+    except IntegrityViolation:
+        raise invalid_state("Another pattern holds this text; restore is not possible.") from None
+    return admin_pattern(await get_pattern(db, community_id))
+
+
+async def _restore(db: Database, community_id: str, now: str) -> None:
     await db.batch(
         [
             (RESTORE_SQL, [community_id]),
@@ -174,7 +192,6 @@ async def restore_pattern(db: Database, community_id: str, now: str) -> dict[str
             (LOG_UPSERT_SQL, [community_id, now]),
         ]
     )
-    return admin_pattern(await get_pattern(db, community_id))
 
 
 async def set_lock(db: Database, community_id: str, locked: bool) -> dict[str, Any]:
