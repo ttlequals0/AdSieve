@@ -9,7 +9,7 @@ Python (tests, local tools) the defaults apply.
 from collections.abc import Mapping
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 
 
 class Settings(BaseModel):
@@ -22,6 +22,9 @@ class Settings(BaseModel):
         description="Application description",
     )
     ENVIRONMENT: str = Field(default="development", description="Environment name")
+    # No defaults: a missing secret must fail closed, in every environment.
+    IP_HASH_SECRET: SecretStr | None = Field(default=None, description="HMAC key for IP hashes")
+    ADMIN_TOKEN: SecretStr | None = Field(default=None, description="Admin bearer token")
 
     @property
     def production(self) -> bool:
