@@ -26,6 +26,7 @@ node_modules/
 
 # Agent scratch and local instructions
 CLAUDE.md
+AGENTS.md
 .superpowers/
 superpowers/
 
