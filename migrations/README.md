@@ -2,8 +2,8 @@
 
 Plain SQL files for D1, applied in name order: `0001_identity_and_scopes.sql`,
 `0002_patterns_and_changes.sql`, `0003_votes_and_rate_limits.sql`,
-`0004_seed_ad_scopes.sql`, `0005_writer_hash_and_removal_note.sql`, then `0006` to `0009` for
-vote voiding, withdrawn rows, the attempt cap and the stored canonical text.
+`0004_seed_ad_scopes.sql`, `0005_writer_hash_and_removal_note.sql`, then `0006` to `0010` for
+vote voiding, withdrawn rows, the attempt cap, the stored canonical text, and the withdrawal snapshot with the other-mode hash.
 
 D1 is SQLite, so the same files run against the in-memory database the tests
 use (`app.core.migrations.apply_migrations`). Apply them to D1 with:
@@ -45,3 +45,15 @@ All 197 are English and carry no `source_language`. `--fill-language en` sets it
 Without the flag the script skips every pattern that has no language and says
 so. The first command writes SQL and contacts nothing. The second runs against
 the local database unless `--remote` is added.
+
+## IPv6 hashes
+
+Contract 0.10.0 hashes an IPv6 address by its /48 (the earlier code used the /64). A stored
+`ip_hash` or `ip_bans` row made under the /64 rule no longer matches any request. No deployed
+database has such rows (the deployed one has no votes and no bans), and raw addresses are never
+stored, so no data migration can recompute them. A local database with /64 rows must have its
+bans made again.
+
+Migrations 0006 to 0009 were not edited. Fixes to their data (banned voters' downvotes on locked or
+inactive patterns, the legacy `withdrawn_struck` flag) are in 0010, so a database already at 0009
+ends in the same state as a fresh one.

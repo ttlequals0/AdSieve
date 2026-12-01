@@ -214,8 +214,8 @@ written to D1:
 | Sponsor name | Passes the sponsor name rule in the sanitization section |
 | Category rules | `sponsor`: sponsor required and named in the text. `cross_promo`, `self_promo`: a name required and named, not checked against the sponsor list. `intro`, `outro`, `recap`, `interaction`: no sponsor, show tier only |
 | PII | Consumer-domain email or non-toll-free phone number rejects the pattern |
-| Exact duplicate | Hash of the canonical text is not already published for that sponsor and language |
-| Variants | Each intro and outro variant is at least 20 characters after trimming, and at least 60 percent of its canonical words appear in a window at the start (intro) or end (outro) of the text. The window is the variant's length plus 4 words, or 8 character chunks for scripts written without spaces |
+| Exact duplicate | Hash of the canonical text is not already published for that sponsor and language. Removed and taken-down text is refused on the hash alone, whatever the sponsor or language, under both stopword modes |
+| Variants | Each intro and outro variant is at least 20 characters after trimming, has at least 4 distinct canonical words (8 distinct character chunks for scripts written without spaces), and at least 60 percent of those distinct words appear in a window at the start (intro) or end (outro) of the text. The window is the variant's length plus 4 words, or 8 chunks. For `sponsor`, `cross_promo` and `self_promo`, every variant must also name the sponsor or one of its aliases |
 | Variant link | A claimed `variant_of` is an active pattern with the same sponsor and language |
 | Tier | All, network, ad platform or show. A network or ad platform ID must be a published, non-retired ad scope |
 
@@ -682,11 +682,15 @@ Pruning:
 
 ## Decision: retention and transparency
 
-- A pattern removed by strikes or withdrawn by its submitter is kept, text
-  included, so it can be restored and so the same text cannot be resubmitted.
+- A pattern removed by strikes or by an admin is kept, text included, so it can
+  be restored and so the same text cannot be resubmitted. A withdrawn pattern is
+  kept too, but its text can be submitted again unless the withdrawal was struck.
 - A takedown deletes the text at once and keeps only the canonical-text hash,
-  so the content is gone and the same text is still refused. The text leaves
-  the public mirror on the next export and the private backups within 30 days.
+  so the content is gone and the same text is still refused. Cached sync pages
+  can keep serving it for up to the cache lifetime: 300 s for a full sync, shows
+  and ad scopes, 60 s for a delta. An instance that already synced it keeps it
+  until its next sync. The text leaves the public mirror on the next export
+  and the private backups within 30 days.
 - Submissions and votes stored hidden under a shadowban are deleted after 90
   days, by a cleanup task on a Worker cron trigger that also clears old rate
   counters.
@@ -716,11 +720,11 @@ Upvotes do not cancel strikes.
 A downvote is a counted strike when all of these hold:
 
 - The submitter is not shadowbanned.
-- That submitter has no other counted downvote on the pattern.
-- That IP hash has no other counted downvote on the pattern.
+- Among the eligible downvotes from one network, it has the lowest submitter ID.
 
-Whether a downvote counted is decided and stored when it arrives. The response
-is the same either way.
+Counting is derived. Every vote, ban, unban and restore recomputes which
+downvotes count, so one network gives one counted strike whatever order the
+votes arrived in. The response is the same either way.
 
 At 3 counted strikes the pattern's status becomes `removed` with reason
 `strikes`, and a removal is written to the change log.
@@ -730,7 +734,13 @@ At 3 counted strikes the pattern's status becomes `removed` with reason
   restores, so patterns do not flap in and out of every instance.
 - Strikes never expire.
 - A downvote from the pattern's own submitter removes it at once with reason
-  `withdrawn`.
+  `withdrawn`, and the text can be submitted again. A struck withdrawal is the
+  exception. If counted strikes from other networks already stood at one fewer
+  than the strike threshold (and at least one), the text stays refused, so an
+  owner cannot dodge an imminent removal. Those strikes are recorded at the
+  moment of withdrawal and later votes change nothing. Banning a striker or its
+  network frees the text; lifting the ban blocks it again. Clients see
+  `withdrawn` either way. Open: this rule is a proposal, not yet agreed.
 - A locked pattern records downvotes and they never count.
 
 How votes are cast on an instance:
@@ -815,6 +825,9 @@ Shadowban:
 - The banned user's writes return success. They are stored hidden, not
   published and not counted.
 - `purge: true` on a ban also removes everything the user already published.
+  A purge is visible to the banned instance: its patterns leave sync as removals
+  with the neutral reason `other`, and its own earlier text is refused as
+  removed. Only a ban without a purge is indistinguishable.
 - When a ban lands, the user's earlier downvotes stop counting as strikes, and
   a pattern removed only because of those strikes is restored.
 
@@ -882,11 +895,16 @@ blocks episode processing. This is a hard rule with a test behind it.
 Other limits:
 
 - One pattern per request.
-- 16 KB per request body, provisional. See the maintainer to-do. Over the
-  limit is rejected before parsing.
+- 16 KB per request body, provisional. See the maintainer to-do. A request
+  with a body needs a valid Content-Length, for every method. One over the
+  limit, or without a length, is rejected before the body is read.
+- 1000 attempts per network per day, counted before any check, so refused
+  requests count too. One user behind a shared address can use up the network's
+  attempts for the day, and everyone on it is then refused.
 - A write without a well-formed 64-character hex ID is refused.
 - Unknown fields are refused, not ignored.
-- Read routes need no ID, are public, and are cacheable at the edge.
+- Read routes need no ID, are public, and are cacheable at the edge: 300 s for
+  a full sync, shows and ad scopes, 60 s for a delta.
 
 ## Decision: data model
 

@@ -66,10 +66,13 @@ accounts, so this is what it keeps:
 - A show-tier submission names the show, so the server knows that instance
   processes it. One show is not sensitive; a list of shows tied to one ID is a
   listening profile.
-- A pattern removed by votes or withdrawn by its submitter is kept, text
-  included, so the same known-bad pattern cannot be resubmitted.
+- A pattern removed by votes or an admin is kept, text included, so the same
+  known-bad pattern cannot be resubmitted. A withdrawn pattern is kept too, but
+  its text can be submitted again unless the withdrawal was struck.
 - A takedown deletes the text at once and keeps only a hash of it, so the same
-  text is still refused.
+  text is still refused. Cached sync pages can keep serving it for up to the
+  cache lifetime: 300 s for a full sync, shows and ad scopes, 60 s for a delta.
+  An instance that already synced it keeps it until its next sync.
 - Backups are kept for 30 days. Deleted content, taken-down text included, is
   gone from them within that time.
 - The public mirror has no history. Active patterns are published on the
@@ -82,7 +85,9 @@ No submission waits for approval. Bad patterns are removed afterwards.
 
 - Three counted downvotes remove a pattern. One instance counts once, and
   instances behind one network count once.
-- A submitter can withdraw their own pattern with a single downvote.
+- A submitter can withdraw their own pattern with a single downvote. The text
+  can be submitted again, unless strikes from other networks were within one of
+  removing the pattern at that moment.
 - A restored pattern is locked, so the same votes cannot remove it again until
   the operator unlocks it.
 - The operator of the server can remove, restore and lock patterns, and can
@@ -141,7 +146,9 @@ in `backend/app/services/maintenance.py`.
 
 The three public read routes use the Workers Cache API through a runtime seam.
 Cloudflare documents the Cache API as functional on custom domains only, so
-expect every read to reach D1 on `workers.dev`.
+expect every read to reach D1 on `workers.dev`. Each network may make 1000
+write attempts a day, refused ones included, so one user behind a shared
+address can use up the attempts of everyone on it.
 
 To deploy, create the database with `uv run pywrangler d1 create adsieve`,
 put its ID in `wrangler.toml`, and run `uv run pywrangler deploy`.
