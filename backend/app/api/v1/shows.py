@@ -8,8 +8,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Path
 from fastapi.responses import Response
 
+from app.api.deps import get_settings
 from app.api.edge import Produced, cached
 from app.api.errors import error_responses
+from app.config import Settings
 from app.core.database import Database, get_db
 from app.models.common import HashPrefix
 from app.models.shows import ShowsResponse
@@ -27,7 +29,9 @@ SHOWS_MAX_AGE_S = 300  # open: the design says edge-cached and sets no lifetime
     responses=error_responses(422),
 )
 async def get_shows(
-    prefix: Annotated[HashPrefix, Path()], db: Annotated[Database, Depends(get_db)]
+    prefix: Annotated[HashPrefix, Path()],
+    db: Annotated[Database, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> Response:
     """Every show in the bucket with its patterns. Public and cacheable; no instance ID."""
 
@@ -37,4 +41,4 @@ async def get_shows(
         )
         return 200, body, f"public, max-age={SHOWS_MAX_AGE_S}", True
 
-    return await cached(f"shows:{prefix}", SHOWS_MAX_AGE_S, produce)
+    return await cached(f"shows:{prefix}", SHOWS_MAX_AGE_S, produce, settings.EDGE_CACHE != "off")

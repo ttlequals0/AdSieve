@@ -124,7 +124,8 @@ If the dev server cannot bind `localhost`, add `--ip 127.0.0.1`. With the
 server running, `uv run python scripts/replay_fixtures.py http://127.0.0.1:8787`
 sends every contract fixture to it and compares the answers, and
 `scripts/replay_races.py` fires concurrent writes and checks the database
-afterwards. Both write to the local D1 only.
+afterwards. Both write to the local D1 only. Set `EDGE_CACHE=off` in `.dev.vars` for
+the replay, or cached reads hide the state each fixture sets up.
 
 The app serves `/health`, `/health/ready`, the `/v1` routes and the `/admin`
 routes. Secrets for local runs go in `.dev.vars`: `IP_HASH_SECRET` and

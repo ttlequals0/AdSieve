@@ -22,6 +22,7 @@ class Settings(BaseModel):
     # No defaults: a missing secret must fail closed, in every environment.
     IP_HASH_SECRET: SecretStr | None = Field(default=None, description="HMAC key for IP hashes")
     ADMIN_TOKEN: SecretStr | None = Field(default=None, description="Admin bearer token")
+    EDGE_CACHE: str = Field(default="on", description="`off` skips the edge cache, for replay runs")
     WEBHOOK_URL: str | None = Field(default=None, description="Maintainer notification webhook")
     WEBHOOK_SECRET: SecretStr | None = Field(default=None, description="Webhook HMAC key")
 

@@ -184,3 +184,18 @@ async def test_a_failing_cache_is_a_miss_not_a_failed_request(migrated_client: A
         assert (await migrated_client.get("/v1/changes", params={"since": 0})).status_code == 200
     finally:
         runtime.cache = previous
+
+
+async def test_the_cache_can_be_switched_off_for_replay_runs(
+    migrated_client: AsyncClient, counting: CountingDatabase, clock: Clock
+) -> None:
+    from app.api.deps import get_settings
+    from app.config import Settings
+    from tests.write_helpers import SETTINGS
+
+    app.dependency_overrides[get_settings] = lambda: Settings(
+        IP_HASH_SECRET=SETTINGS.IP_HASH_SECRET, EDGE_CACHE="off"
+    )
+    for _ in range(3):
+        await migrated_client.get("/v1/ad-scopes")
+    assert counting.queries == 3

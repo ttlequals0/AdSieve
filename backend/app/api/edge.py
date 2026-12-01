@@ -13,7 +13,12 @@ from app.core.runtime import runtime
 Produced = tuple[int, str, str, bool]  # status, body, Cache-Control, may be stored
 
 
-async def cached(key: str, ttl: int, produce: Callable[[], Awaitable[Produced]]) -> Response:
+async def cached(
+    key: str, ttl: int, produce: Callable[[], Awaitable[Produced]], enabled: bool = True
+) -> Response:
+    if not enabled:
+        status, body, control, _ = await produce()
+        return _response(status, body, control)
     try:
         hit = await runtime.cache.get(key)
     except Exception:  # noqa: BLE001 - a broken cache is a miss, never a failed request

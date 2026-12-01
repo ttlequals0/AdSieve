@@ -7,8 +7,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 
+from app.api.deps import get_settings
 from app.api.edge import Produced, cached
 from app.api.errors import error_responses
+from app.config import Settings
 from app.core.database import Database, get_db
 from app.models.common import ErrorCode, ErrorResponse
 from app.models.sync import ChangesResponse
@@ -36,6 +38,7 @@ async def get_changes(
         int, Query(ge=0, description="Cursor. 0 returns every active pattern, paged.")
     ],
     db: Annotated[Database, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
 ) -> Response:
     """Changes after `since`, in sequence order. Public and cacheable; no instance ID."""
@@ -53,4 +56,4 @@ async def get_changes(
         return 200, page.body, f"public, max-age={max_age}", True
 
     # A cursor past the head must not create entries: the key space stays the real cursors.
-    return await cached(f"changes:{since}:{limit}", max_age, produce)
+    return await cached(f"changes:{since}:{limit}", max_age, produce, settings.EDGE_CACHE != "off")
