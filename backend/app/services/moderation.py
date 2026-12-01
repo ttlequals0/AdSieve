@@ -54,6 +54,17 @@ TAKEDOWN_HASH_CHECK = (
     "SELECT 1 AS found FROM takedown_hashes t WHERE "  # noqa: S608 - interpolates fixed constants only, never input
     + refusals.taken_down("?1", "?2")
 )
+# Removed text elsewhere (any sponsor or language), as a fresh submission would be refused for.
+REMOVED_ELSEWHERE_CHECK = (
+    "SELECT 1 AS found FROM patterns r WHERE "  # noqa: S608 - interpolates fixed constants only, never input
+    + refusals.removed("?1", "?2", "?3")
+)
+# A restored variant keeps its link only when the parent is published.
+UNLINK_ORPHAN_SQL = (
+    "UPDATE patterns SET variant_of = NULL WHERE community_id = ?1 AND variant_of IS NOT NULL "
+    "AND NOT EXISTS (SELECT 1 FROM patterns v WHERE v.community_id = patterns.variant_of "
+    "AND v.status = 'active')"
+)
 # A row the unique duplicate index would collide with on restore.
 PUBLISHED_COPY_CHECK = (
     "SELECT 1 AS found FROM patterns WHERE community_id <> ?4 AND canonical_hash = ?1 "
@@ -171,6 +182,8 @@ async def restore_pattern(db: Database, community_id: str, now: str) -> dict[str
         raise invalid_state("A taken-down pattern cannot be restored; its text is gone.")
     if await db.fetch_one(TAKEDOWN_HASH_CHECK, list(_both_hashes(row))):
         raise invalid_state("This text was taken down and cannot be restored.")
+    if await db.fetch_one(REMOVED_ELSEWHERE_CHECK, [*_both_hashes(row), community_id]):
+        raise invalid_state("The same text is removed under another pattern; clear that one first.")
     holder = [row["canonical_hash"], row["source_language"], row["sponsor_key"], community_id]
     if await db.fetch_one(PUBLISHED_COPY_CHECK, holder):
         raise invalid_state("Another pattern holds this text; restore is not possible.")
@@ -186,6 +199,7 @@ async def _restore(db: Database, community_id: str, now: str) -> None:
         [
             (RESTORE_SQL, [community_id]),
             (CLEAR_STRIKES_SQL, [community_id]),
+            (UNLINK_ORPHAN_SQL, [community_id]),
             (LOG_UPSERT_SQL, [community_id, now]),
         ]
     )

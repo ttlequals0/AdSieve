@@ -8,7 +8,7 @@ from httpx import AsyncClient
 from app.core.database import SqliteDatabase
 from tests.test_admin_routes import admin, ban
 from tests.test_submit_route import TEXT, body, post
-from tests.test_vote_route import pattern, publish, vote
+from tests.test_vote_route import D, E, pattern, publish, vote
 from tests.write_helpers import INSTANCE_A, INSTANCE_B, INSTANCE_C, IP_A, IP_B, IP_C, iph, pub
 
 
@@ -125,3 +125,114 @@ async def test_an_admin_removal_for_abuse_keeps_its_reason(migrated_client: Asyn
     await admin(migrated_client, "POST", f"/admin/patterns/{cid}/remove", {"reason": "abuse"})
     delta = (await migrated_client.get("/v1/changes", params={"since": 1})).json()["changes"]
     assert [(c["op"], c["reason"]) for c in delta] == [("remove", "abuse")]
+
+
+async def strike_removed_with_a_removed_copy_elsewhere(client: AsyncClient) -> tuple[str, str]:
+    """A pattern removed by strikes, and the same text under another sponsor removed by an admin."""
+    p = await publish(client)
+    other = await post(
+        client, body(sponsor="Beta Corp", sponsor_aliases=["Acme"]), INSTANCE_C, IP_C
+    )
+    q = str(other.json()["community_id"])
+    for who in ((INSTANCE_A, IP_A), D, E):
+        await vote(client, p, "down", who)
+    await admin(client, "POST", f"/admin/patterns/{q}/remove", {"reason": "abuse"})
+    return p, q
+
+
+async def test_a_ban_does_not_undo_a_strike_removal_when_the_text_was_removed_elsewhere(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    p, _ = await strike_removed_with_a_removed_copy_elsewhere(migrated_client)
+    assert (await pattern(migrated_db, p))["status"] == "removed"
+    await ban(migrated_client, INSTANCE_A)
+    assert (await pattern(migrated_db, p))["status"] == "removed"
+
+
+async def test_a_ban_undoes_a_strike_removal_only_when_the_other_hash_is_known(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    p = await publish(migrated_client)
+    for who in ((INSTANCE_A, IP_A), D, E):
+        await vote(migrated_client, p, "down", who)
+    await migrated_db.execute("UPDATE patterns SET other_hash = NULL")
+    await ban(migrated_client, INSTANCE_A)
+    assert (await pattern(migrated_db, p))["status"] == "removed"
+    filled = await admin(migrated_client, "POST", "/admin/maintenance/other-hashes")
+    assert filled.json() == {"filled": 1, "remaining": 0}
+    assert (await pattern(migrated_db, p))["other_hash"] is not None
+    await admin(
+        migrated_client, "POST", f"/admin/submitters/{pub(D[0])}/shadowban", {"banned": True}
+    )
+    assert (await pattern(migrated_db, p))["status"] == "active"
+
+
+async def test_the_fill_is_idempotent_and_runs_on_the_schedule(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    from datetime import timedelta
+
+    from app.services import maintenance
+    from tests.write_helpers import NOW
+
+    await publish(migrated_client)
+    await migrated_db.execute("UPDATE patterns SET other_hash = NULL")
+    again = [
+        await admin(migrated_client, "POST", "/admin/maintenance/other-hashes") for _ in range(2)
+    ]
+    assert [r.json() for r in again] == [
+        {"filled": 1, "remaining": 0},
+        {"filled": 0, "remaining": 0},
+    ]
+    await migrated_db.execute("UPDATE patterns SET other_hash = NULL")
+    await maintenance.run_scheduled(
+        migrated_db, maintenance.RETENTION_CRON, NOW + timedelta(days=1)
+    )
+    left = await migrated_db.fetch_one(
+        "SELECT COUNT(*) AS n FROM patterns WHERE other_hash IS NULL"
+    )
+    assert left == {"n": 0}
+
+
+async def test_an_admin_restore_does_not_publish_text_removed_elsewhere(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    p, q = await strike_removed_with_a_removed_copy_elsewhere(migrated_client)
+    refused = await admin(migrated_client, "POST", f"/admin/patterns/{p}/restore")
+    assert refused.status_code == 409 and refused.json()["code"] == "invalid_state"
+    assert (await pattern(migrated_db, p))["status"] == "removed"
+    # The admin clears the blocking row first, as the rule says.
+    await migrated_db.execute(
+        "UPDATE patterns SET removal_reason = 'withdrawn' WHERE community_id = ?", [q]
+    )
+    done = await admin(migrated_client, "POST", f"/admin/patterns/{p}/restore")
+    assert done.status_code == 200
+
+
+async def test_a_restored_variant_whose_parent_stays_unpublished_loses_its_link(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    await post(migrated_client, body(text_template=TEXT + " Seed row."), INSTANCE_C, IP_C)
+    await ban(migrated_client, INSTANCE_C)
+    parent = (await post(migrated_client, body(), INSTANCE_C, IP_C)).json()["community_id"]
+    child = await post(
+        migrated_client,
+        body(text_template=TEXT + " Use code PODCAST for more.", variant_of=parent),
+        INSTANCE_C,
+        IP_C,
+    )
+    assert child.json()["result"] == "variant"
+    other = await post(
+        migrated_client, body(sponsor="Beta Corp", sponsor_aliases=["Acme"]), INSTANCE_B, IP_B
+    )
+    await admin(
+        migrated_client,
+        "POST",
+        f"/admin/patterns/{other.json()['community_id']}/remove",
+        {"reason": "abuse"},
+    )
+    await unban(migrated_client)
+    assert (await pattern(migrated_db, parent))["status"] == "hidden"
+    feed = (await migrated_client.get("/v1/changes", params={"since": 0})).json()["changes"]
+    linked = {c["community_id"]: c["pattern"]["variant_of"] for c in feed}
+    assert linked[child.json()["community_id"]] is None

@@ -672,6 +672,29 @@
         "title": "ErrorResponse",
         "type": "object"
       },
+      "FillResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "filled": {
+            "description": "Rows given their other-mode hash by this call.",
+            "minimum": 0.0,
+            "title": "Filled",
+            "type": "integer"
+          },
+          "remaining": {
+            "description": "Rows still without one; call again until 0.",
+            "minimum": 0.0,
+            "title": "Remaining",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "filled",
+          "remaining"
+        ],
+        "title": "FillResponse",
+        "type": "object"
+      },
       "GateReason": {
         "additionalProperties": false,
         "properties": {
@@ -1835,6 +1858,43 @@
           }
         ],
         "summary": "Shadowban Ip Hash",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/maintenance/other-hashes": {
+      "post": {
+        "description": "Fill in a batch of missing other-mode hashes. Repeat until `remaining` is 0; safe to repeat.",
+        "operationId": "admin_fill_other_hashes",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FillResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or wrong admin token."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Fill Other Hashes",
         "tags": [
           "admin"
         ]

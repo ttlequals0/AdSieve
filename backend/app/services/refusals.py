@@ -10,9 +10,16 @@ def taken_down(h: str, o: str) -> str:
     return f"t.canonical_hash IN ({h}, {o})"
 
 
-def removed(h: str, o: str) -> str:
-    """Condition on `patterns r`: removed text, except a withdrawal, which frees it."""
-    return f"r.canonical_hash IN ({h}, {o}) AND r.status = 'removed' AND r.removal_reason <> 'withdrawn'"
+def removed(h: str, o: str, exclude: str = "NULL") -> str:
+    """Condition on `patterns r`: removed text, except a withdrawal, which frees it.
+
+    `exclude` is an expression for a community ID the row must not be, so a restore does not
+    refuse itself.
+    """
+    return (
+        f"r.canonical_hash IN ({h}, {o}) AND r.status = 'removed' "
+        f"AND r.removal_reason <> 'withdrawn' AND r.community_id IS NOT {exclude}"
+    )
 
 
 def duplicate(h: str, language: str, sponsor: str, alias: str = "d") -> str:

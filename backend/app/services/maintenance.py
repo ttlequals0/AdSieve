@@ -9,11 +9,13 @@ from datetime import UTC, datetime, timedelta
 
 from app.core.database import Database
 from app.services import strikes
+from app.services.gates import other_hash
 from app.services.limits import load_limits
 
 RETENTION_CRON = "7 * * * *"
 RATE_COUNTERS_CRON = "37 * * * *"
 PATTERN_BATCH = 100
+FILL_BATCH = 100
 VOTE_BATCH = 500
 RATE_COUNTER_BATCH = 1000
 
@@ -45,6 +47,20 @@ PURGE_RATE_COUNTERS = (
 )
 
 
+FILL_CANDIDATES = (
+    "SELECT community_id, text_template, canonical_hash, source_language FROM patterns "
+    "WHERE other_hash IS NULL ORDER BY community_id LIMIT ?1"
+)
+FILL_REMAINING = "SELECT COUNT(*) AS n FROM patterns WHERE other_hash IS NULL"
+FILL_ROW = "UPDATE patterns SET other_hash = ?2 WHERE community_id = ?1 AND other_hash IS NULL"
+
+
+@dataclass(frozen=True)
+class FillResult:
+    filled: int
+    remaining: int
+
+
 @dataclass(frozen=True)
 class PurgeResult:
     patterns: int
@@ -69,6 +85,31 @@ async def purge_hidden(
     return PurgeResult(patterns=results[5].changes, votes=results[2].changes + results[6].changes)
 
 
+async def fill_other_hashes(db: Database, *, limit: int = FILL_BATCH) -> FillResult:
+    """Fill the other-mode hash of rows written before it existed; safe to repeat."""
+    rows = await db.fetch_all(FILL_CANDIDATES, [limit])
+    if rows:
+        await db.batch(
+            [
+                (
+                    FILL_ROW,
+                    [
+                        r["community_id"],
+                        # A taken-down row has no text; its stored hash is all there is.
+                        (
+                            other_hash(r["text_template"], r["source_language"])
+                            if r["text_template"]
+                            else r["canonical_hash"]
+                        ),
+                    ],
+                )
+                for r in rows
+            ]
+        )
+    left = await db.fetch_one(FILL_REMAINING)
+    return FillResult(filled=len(rows), remaining=int(left["n"]) if left else 0)
+
+
 async def purge_rate_counters(
     db: Database, now: datetime, *, limit: int = RATE_COUNTER_BATCH
 ) -> int:
@@ -78,8 +119,14 @@ async def purge_rate_counters(
     return results[0].changes
 
 
+async def retention(db: Database, now: datetime) -> None:
+    """The hourly task: delete expired hidden rows, then fill in a batch of missing hashes."""
+    await purge_hidden(db, now)
+    await fill_other_hashes(db)
+
+
 TASKS: dict[str, Callable[[Database, datetime], Awaitable[object]]] = {
-    RETENTION_CRON: purge_hidden,
+    RETENTION_CRON: retention,
     RATE_COUNTERS_CRON: purge_rate_counters,
 }
 
