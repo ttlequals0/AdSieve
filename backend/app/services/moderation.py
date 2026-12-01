@@ -167,6 +167,10 @@ async def restore_pattern(db: Database, community_id: str, now: str) -> dict[str
         [
             (RESTORE_SQL, [community_id]),
             (CLEAR_STRIKES_SQL, [community_id]),
+            (
+                "DELETE FROM withdrawal_strikes WHERE community_id = ?1 AND (SELECT status FROM patterns WHERE community_id = ?1) = 'active'",
+                [community_id],
+            ),
             (LOG_UPSERT_SQL, [community_id, now]),
         ]
     )

@@ -122,7 +122,9 @@ async def test_a_sockpuppet_on_the_owners_network_cannot_make_the_text_unsubmitt
     migrated_client: AsyncClient, migrated_db: SqliteDatabase
 ) -> None:
     # Two instance IDs on one network; the voter has the lower public ID and so is the counted one.
-    owner, voter = (INSTANCE_B, INSTANCE_C) if pub(INSTANCE_C) < pub(INSTANCE_B) else (INSTANCE_C, INSTANCE_B)
+    owner, voter = (
+        (INSTANCE_B, INSTANCE_C) if pub(INSTANCE_C) < pub(INSTANCE_B) else (INSTANCE_C, INSTANCE_B)
+    )
     cid = (await post(migrated_client, body(), owner, IP_B)).json()["community_id"]
     await vote(migrated_client, cid, "down", (voter, IP_B))
     await vote(migrated_client, cid, "down", (owner, IP_B))
