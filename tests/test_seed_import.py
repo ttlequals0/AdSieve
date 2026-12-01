@@ -1,0 +1,142 @@
+"""
+The seed import script against SQLite: counts, skipped patterns, and a full sync of the result.
+"""
+
+import importlib.util
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+import pytest
+from httpx import AsyncClient
+
+from app.core.database import SqliteDatabase
+from app.models.patterns import PublicPattern
+
+ROOT = Path(__file__).resolve().parent.parent
+MINUSPOD = Path(os.environ.get("MINUSPOD_DIR", "/home/dkrachtus/repos/MinusPod"))
+
+spec = importlib.util.spec_from_file_location(
+    "import_seed", ROOT / "scripts" / "import_seed_patterns.py"
+)
+assert spec and spec.loader
+seed = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(seed)
+
+TEXT = (
+    "This episode is brought to you by Acme. Acme makes office supplies simple: order online and "
+    "get free delivery. Go to acme.example and use code SHOW at checkout."
+)
+
+
+def pattern(n: int, **overrides: Any) -> dict[str, Any]:
+    base = {
+        "scope": "global",
+        "category": "sponsor",
+        "text_template": f"{TEXT} Offer number {n}.",
+        "intro_variants": [TEXT[:60]],
+        "outro_variants": [],
+        "avg_duration": 30.0,
+        "sponsor": "Acme",
+        "sponsor_aliases": ["acme.example"],
+        "sponsor_tags": ["business"],
+        "source_language": None,
+        "community_id": f"00000000-0000-4000-8000-{n:012d}",
+        "submitted_at": "2026-06-19T02:23:13.711516+00:00",
+        "sponsor_match": "exact",
+    }
+    return {**base, **overrides}
+
+
+def write_corpus(root: Path, patterns: list[dict[str, Any]]) -> Path:
+    folder = root / "patterns" / "community"
+    folder.mkdir(parents=True)
+    seeds = root / "src" / "seed_data"
+    seeds.mkdir(parents=True)
+    (seeds / "tag_vocabulary.csv").write_text(
+        "category,tag,description\nsponsor_industry,business,x\n"
+    )
+    for p in patterns:
+        (folder / f"{p['community_id']}.json").write_text(json.dumps(p), encoding="utf-8")
+    (folder / "index.json").write_text("{}")
+    return root
+
+
+def test_report_and_skips(tmp_path: Path) -> None:
+    corpus = write_corpus(
+        tmp_path,
+        [
+            pattern(1),
+            pattern(2, sponsor_tags=[]),
+            pattern(3, sponsor="Acme <b>"),
+            pattern(4, sponsor_tags=["made_up"]),
+            pattern(5, text_template=pattern(1)["text_template"]),
+            pattern(6, text_template="too short"),
+        ],
+    )
+    rows, report = seed.build_rows(corpus, None)
+    assert rows == [] and report["no_language"] and len(report["no_language"]) == 6
+    rows, report = seed.build_rows(corpus, "en")
+    ids = {r["community_id"][-1] for r in rows}
+    assert ids == {"1", "2", "4"}
+    assert report["read"] == 6 and report["no_tags"] == [pattern(2)["community_id"]]
+    assert set(report["rule_failures"]) == {pattern(3)["community_id"], pattern(6)["community_id"]}
+    assert report["duplicates"] == [[pattern(5)["community_id"], pattern(1)["community_id"]]]
+    assert report["unknown_tags"] == {pattern(4)["community_id"]: ["made_up"]}
+
+
+def test_quote_escapes_and_refuses_nul() -> None:
+    assert (
+        seed.quote("it's") == "'it''s'" and seed.quote(None) == "NULL" and seed.quote(2.5) == "2.5"
+    )
+    with pytest.raises(ValueError):
+        seed.quote("a\x00b")
+
+
+async def page_all(client: AsyncClient, limit: int) -> list[dict[str, Any]]:
+    changes: list[dict[str, Any]] = []
+    since = 0
+    while True:
+        body = (await client.get("/v1/changes", params={"since": since, "limit": limit})).json()
+        changes += body["changes"]
+        since = body["next"]
+        if not body["has_more"]:
+            return changes
+
+
+async def import_and_page(
+    db: SqliteDatabase, client: AsyncClient, corpus: Path, expected: int
+) -> None:
+    rows, report = seed.build_rows(corpus, "en")
+    assert len(rows) == expected
+    db.execute_script(seed.render_sql(rows))
+    assert (await db.fetch_one("SELECT count(*) AS n FROM patterns"))["n"] == expected  # type: ignore[index]
+    assert (await db.fetch_one("SELECT count(*) AS n FROM changes"))["n"] == expected  # type: ignore[index]
+    for limit in (7, 100, 500):
+        changes = await page_all(client, limit)
+        assert len(changes) == expected
+        assert [c["seq"] for c in changes] == list(range(1, expected + 1))
+        assert len({c["community_id"] for c in changes}) == expected
+        for change in changes:
+            assert change["op"] == "upsert"
+            PublicPattern.model_validate(change["pattern"])
+            assert (
+                change["pattern"]["tier"] == "all" and change["pattern"]["source_language"] == "en"
+            )
+
+
+async def test_small_corpus_round_trip(
+    migrated_db: SqliteDatabase, migrated_client: AsyncClient, tmp_path: Path
+) -> None:
+    corpus = write_corpus(tmp_path, [pattern(n) for n in range(1, 21)])
+    await import_and_page(migrated_db, migrated_client, corpus, 20)
+
+
+@pytest.mark.skipif(
+    not (MINUSPOD / "patterns" / "community").is_dir(), reason="MinusPod checkout not found"
+)
+async def test_bundled_catalog_round_trip(
+    migrated_db: SqliteDatabase, migrated_client: AsyncClient
+) -> None:
+    await import_and_page(migrated_db, migrated_client, MINUSPOD, 197)
