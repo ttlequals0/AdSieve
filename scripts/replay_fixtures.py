@@ -125,20 +125,17 @@ async def build_state(
 
 
 def d1_execute(name: str, sql: str) -> None:
-    with tempfile.NamedTemporaryFile("w", suffix=".sql", dir=ROOT, delete=False) as handle:
-        handle.write(sql)
-        path = handle.name
-    try:
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "replay.sql"
+        path.write_text(sql)
         done = subprocess.run(
-            ["uv", "run", "pywrangler", "d1", "execute", name, "--local", "--file", path],
+            ["uv", "run", "pywrangler", "d1", "execute", name, "--local", "--file", str(path)],
             capture_output=True,
             text=True,
             cwd=ROOT,
         )
-        if done.returncode:
-            sys.exit(f"d1 execute failed:\n{(done.stdout + done.stderr)[-1500:]}")
-    finally:
-        Path(path).unlink()
+    if done.returncode:
+        sys.exit(f"d1 execute failed:\n{(done.stdout + done.stderr)[-1500:]}")
 
 
 def normalise(entry: dict[str, Any], actual: Any, expected: Any, today: str) -> Any:

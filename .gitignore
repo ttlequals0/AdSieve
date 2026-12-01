@@ -34,3 +34,6 @@ superpowers/
 .idea/
 .vscode/
 .DS_Store
+
+# Scratch files from scripts
+tmp*.sql
