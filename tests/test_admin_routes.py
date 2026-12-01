@@ -81,9 +81,10 @@ async def test_takedown_deletes_text_keeps_hash_and_refuses_resubmission(
         "removed",
     )
     assert stored["canonical_hash"] == digest and stored["removal_note"] == "x"
-    assert await migrated_db.fetch_all("SELECT canonical_hash FROM takedown_hashes") == [
-        {"canonical_hash": digest}
-    ]
+    held = {
+        r["canonical_hash"] for r in await migrated_db.fetch_all("SELECT * FROM takedown_hashes")
+    }
+    assert digest in held and len(held) == 2  # the English and the other-language hash
     again = await post(migrated_client, body(text_template=TEXT + " Offer 0."), INSTANCE_A, IP_A)
     assert codes(again) == ["taken_down"]
     delta = (await migrated_client.get("/v1/changes", params={"since": 1})).json()["changes"]

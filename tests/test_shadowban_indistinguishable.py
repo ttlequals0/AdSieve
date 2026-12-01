@@ -172,6 +172,16 @@ async def s_anothers_text_before_mine(c: AsyncClient, db: SqliteDatabase, log: l
     note(log, "mine again", await post(c, body(text_template=text(31)), *ACTOR))
 
 
+async def s_admin_removed_own_text(c: AsyncClient, db: SqliteDatabase, log: list[Any]) -> None:
+    made = await post(c, body(text_template=text(40)), *ACTOR)
+    note(log, "made", made)
+    done = await admin(
+        c, "POST", f"/admin/patterns/{made.json()['community_id']}/remove", {"reason": "abuse"}
+    )
+    assert done.status_code == 200
+    note(log, "resubmit", await post(c, body(text_template=text(40)), *ACTOR))
+
+
 async def s_votes_on_published(c: AsyncClient, db: SqliteDatabase, log: list[Any]) -> None:
     cid = await published(c)
     for value in ("up", "down", "up", "undo", "down"):
@@ -225,6 +235,7 @@ SCENARIOS: dict[str, Scenario] = {
     "static_gates": s_static_gates,
     "withdraw_then_resubmit": s_withdraw_then_resubmit,
     "withdraw_earlier_pattern": s_withdraw_earlier_pattern,
+    "admin_removed_own_text": s_admin_removed_own_text,
     "own_text_before_anothers": s_own_text_before_anothers,
     "anothers_text_before_mine": s_anothers_text_before_mine,
     "votes_on_published": s_votes_on_published,

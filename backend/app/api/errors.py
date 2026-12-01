@@ -136,6 +136,7 @@ GATE_ORDER = [
     ErrorCode.shape_invalid,
     ErrorCode.characters,
     ErrorCode.text_length,
+    ErrorCode.variants,
     ErrorCode.duration,
     ErrorCode.language,
     ErrorCode.category,

@@ -49,7 +49,7 @@ fields it does not know.
 - A refused submission is 422 `rejected` with one reason per failed gate. Each
   reason has the gate's own code (`characters`, `text_length`, `duration`,
   `language`, `category`, `tags`, `sponsor_name`, `category_rule`, `pii`,
-  `taken_down`, `previously_removed`, `variant_link`, `tier`) or
+  `variants`, `taken_down`, `previously_removed`, `variant_link`, `tier`) or
   `shape_invalid`. Reasons come in the order of the design's gate table.
 - A 429 carries `Retry-After` in seconds and the same value as `retry_after`.
 - `GET /v1/changes` pages hold at most 100 changes, and 100 is the default.

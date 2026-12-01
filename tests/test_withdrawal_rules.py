@@ -9,7 +9,7 @@ from app.core.database import SqliteDatabase
 from tests.test_admin_routes import admin, ban
 from tests.test_submit_route import body, post
 from tests.test_vote_route import D, E, pattern, publish, vote
-from tests.write_helpers import INSTANCE_A, INSTANCE_B, INSTANCE_C, IP_A, IP_B, IP_C
+from tests.write_helpers import INSTANCE_A, INSTANCE_B, INSTANCE_C, IP_A, IP_B, IP_C, pub
 
 
 async def withdraw(client: AsyncClient, cid: str) -> None:
@@ -58,9 +58,24 @@ async def test_withdraw_and_resubmit_starts_a_new_pattern_and_cannot_dodge_strik
     await vote(migrated_client, cid, "down", E)
     await withdraw(migrated_client, cid)
     row = await pattern(migrated_db, cid)
-    assert (row["status"], row["removal_reason"]) == ("removed", "strikes")
+    assert (row["status"], row["removal_reason"], row["withdrawn_struck"]) == (
+        "removed",
+        "withdrawn",
+        1,
+    )
     again = await post(migrated_client, body(), INSTANCE_B, IP_B)
     assert again.status_code == 422 and again.json()["reasons"][0]["code"] == "previously_removed"
+    # Banning and unbanning a striker never restores it; clients see an ordinary removal.
+    await ban(migrated_client, INSTANCE_A)
+    for who in (D, E):
+        path = f"/admin/submitters/{pub(who[0])}/shadowban"
+        await admin(migrated_client, "POST", path, {"banned": True})
+        await admin(migrated_client, "POST", path, {"banned": False})
+    assert (await pattern(migrated_db, cid))["status"] == "removed"
+    delta = (await migrated_client.get("/v1/changes", params={"since": 0})).json()["changes"]
+    assert delta == []
+    delta = (await migrated_client.get("/v1/changes", params={"since": 1})).json()["changes"]
+    assert [(c["op"], c["reason"]) for c in delta] == [("remove", "withdrawn")]
 
 
 async def test_a_plain_withdrawal_keeps_its_votes_on_the_old_row(

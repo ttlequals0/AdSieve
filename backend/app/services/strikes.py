@@ -96,12 +96,13 @@ RECOUNT = recount(
     ", last_confirmed_at = CASE WHEN " + STALE_CONFIRM + " THEN ?6 ELSE last_confirmed_at END",
 )
 # The owner withdraws at once, banned or not; a hidden pattern is marked withdrawn the same way.
-# open: strikes from other networks already counting make the removal a strike removal, so a
-# withdrawal cannot shed them: the text stays refused and the pattern cannot be restarted.
+# open: a withdrawal made while other networks' strikes count keeps the text refused
+# (withdrawn_struck), so it cannot shed them. It stays 'withdrawn' to clients and is never
+# restored by an unban, which only undoes removals the strike rule itself made.
 WITHDRAW = (
-    "UPDATE patterns SET status = 'removed', removed_at = ?6, removal_reason = "
-    "CASE WHEN counted_strikes > (SELECT COUNT(*) FROM votes WHERE community_id = ?1 "
-    "AND submitter_id = ?2 AND counted = 1) THEN 'strikes' ELSE 'withdrawn' END "
+    "UPDATE patterns SET status = 'removed', removal_reason = 'withdrawn', removed_at = ?6, "
+    "withdrawn_struck = counted_strikes > (SELECT COUNT(*) FROM votes WHERE community_id = ?1 "
+    "AND submitter_id = ?2 AND counted = 1) "
     "WHERE community_id = ?1 AND submitter_id = ?2 AND status = 'active' RETURNING community_id"
 )
 WITHDRAW_HIDDEN = (

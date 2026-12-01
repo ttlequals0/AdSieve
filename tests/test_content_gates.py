@@ -1,0 +1,159 @@
+"""
+Gates on what the text says: variants must belong to the text, words must not mix scripts,
+and personal data is found in linear time on normalised text.
+"""
+
+import time
+from typing import Any
+
+import pytest
+from httpx import AsyncClient
+
+from app.services import pii, variants
+from app.services.gates import mixes_scripts
+from tests.test_submit_route import TEXT, body, codes, post
+from tests.write_helpers import INSTANCE_C, IP_C
+
+JA = (
+    "この番組は Acme の提供でお送りします。Acme ならオフィス用品の注文が簡単です。"
+    "オンラインで注文して送料無料、初回は二割引。acme.example をご覧ください。"
+    "お届けは最短で二日、法人のお客様にも対応しています。"
+)
+
+
+def ja(**changes: Any) -> dict[str, Any]:
+    base = {"intro_variants": [], "outro_variants": [], **changes}
+    return body(
+        text_template=JA,
+        source_language="ja",
+        tier="show",
+        show_guid="00000000-0000-4000-8000-0000000000aa",
+        category="self_promo",
+        **base,
+    )
+
+
+async def refused(client: AsyncClient, data: dict[str, Any]) -> list[dict[str, Any]]:
+    response = await post(client, data, INSTANCE_C, IP_C)
+    assert response.status_code == 422, response.text
+    reasons: list[dict[str, Any]] = response.json()["reasons"]
+    return reasons
+
+
+async def test_the_reviewers_attack_variant_is_refused(migrated_client: AsyncClient) -> None:
+    reasons = await refused(
+        migrated_client,
+        body(
+            intro_variants=["thanks so much for listening to the show", ""],
+            sponsor_tags=["universal"],
+        ),
+    )
+    assert [(r["code"], r["field"]) for r in reasons] == [("variants", "intro_variants")]
+    only_empty = await refused(migrated_client, body(intro_variants=[TEXT[:60], ""]))
+    assert "shorter than 20 characters" in only_empty[0]["message"]
+
+
+@pytest.mark.parametrize(
+    ("field", "variant"),
+    [
+        ("intro_variants", ""),
+        ("intro_variants", " " * 30),
+        ("outro_variants", "and now back to the episode we go"),
+        ("intro_variants", "!!!!!!!!!!!!!!!!!!!!!!"),
+        ("intro_variants", TEXT[-60:]),  # the ending offered as an opening
+        ("outro_variants", TEXT[:60]),  # the opening offered as an ending
+    ],
+)
+async def test_variants_that_do_not_belong_are_refused(
+    migrated_client: AsyncClient, field: str, variant: str
+) -> None:
+    reasons = await refused(migrated_client, body(**{field: [variant]}))
+    assert [r["code"] for r in reasons] == ["variants"] and reasons[0]["field"] == field
+
+
+async def test_real_variants_are_accepted(migrated_client: AsyncClient) -> None:
+    data = body(
+        intro_variants=[
+            TEXT[:60],  # equal to the opening
+            "This episode is brought to you by Acme, makers of office supplies.",  # reworded
+        ],
+        outro_variants=[TEXT[-50:], "use code SHOW at checkout on acme.example slash show"],
+    )
+    response = await post(migrated_client, data, INSTANCE_C, IP_C)
+    assert response.status_code == 201, response.text
+
+
+async def test_cjk_variants_follow_the_same_rule(migrated_client: AsyncClient) -> None:
+    good = ja(intro_variants=[JA[:28], "この番組は Acme の提供で、お送りいたします。"])
+    assert (await post(migrated_client, good, INSTANCE_C, IP_C)).status_code == 201
+    bad = ja(intro_variants=["ご視聴いただきありがとうございます、また来週お会いしましょう"])
+    assert [r["code"] for r in await refused(migrated_client, bad)] == ["variants"]
+
+
+def test_the_rule_in_numbers() -> None:
+    assert (variants.MIN_VARIANT_CHARS, variants.MIN_MATCH_PERCENT) == (20, 60)
+    assert (variants.MARGIN_WORDS, variants.MARGIN_CHUNKS) == (4, 8)
+    template = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike"
+    tokens = variants.similarity.tokens(template, "en")
+
+    def check(variant: str, intro: bool = True) -> str | None:
+        return variants.problem(variant, tokens, "en", intro)
+
+    # Length: 19 characters refused, 20 accepted.
+    assert check("alpha bravo charlie")  # 19
+    assert check("alpha bravo charlie ") is not None  # trims to 19
+    assert check("alpha bravo charlie d") is None  # 21
+    # Share: of five words, three found is 60 percent and passes, two does not.
+    assert check("alpha bravo charlie uniform victor") is None
+    assert check("alpha bravo uniform victor whiskey") is not None
+    # Window: five words plus a margin of four reach the ninth template word and no further.
+    assert check("alpha bravo charlie xray yankee", intro=True) is None
+    assert check("golf hotel india xray yankee", intro=True) is None  # up to the ninth word
+    assert check("hotel india juliet kilo yankee", intro=True) is not None  # past it
+    assert check("kilo lima mike xray yankee", intro=False) is None
+    assert check("charlie delta echo xray yankee", intro=False) is not None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        TEXT.replace("save", "sаve"),  # Cyrillic a
+        TEXT.replace("online", "оnline"),  # Cyrillic o
+        TEXT.replace("order", "οrder"),  # Greek omicron
+    ],
+)
+async def test_a_word_mixing_latin_with_cyrillic_or_greek_is_refused(
+    migrated_client: AsyncClient, text: str
+) -> None:
+    response = await post(migrated_client, body(text_template=text), INSTANCE_C, IP_C)
+    assert response.status_code == 422 and "characters" in codes(response)
+
+
+def test_legitimate_mixed_script_text_passes() -> None:
+    assert not mixes_scripts(
+        "Этот выпуск поддерживает Acme. Зайдите на acme.example и введите SHOW."
+    )
+    assert not mixes_scripts("Take 5µg of it and a 10 kΩ resistor, then Αθήνα.")
+    assert mixes_scripts("sаve now")
+    assert mixes_scripts("Αlpha beta")  # Greek capital alpha beside Latin letters
+
+
+async def test_a_fullwidth_at_sign_is_caught(migrated_client: AsyncClient) -> None:
+    text = TEXT + " Write to someone＠gmail.com today."
+    assert codes(await post(migrated_client, body(text_template=text), INSTANCE_C, IP_C)) == ["pii"]
+
+
+def test_pii_time_grows_linearly_with_the_input() -> None:
+    def cost(n: int) -> float:
+        text = "a." * n + "@x " * 3
+        best = 1e9
+        for _ in range(3):
+            start = time.perf_counter()
+            pii.has_pii(text)
+            best = min(best, time.perf_counter() - start)
+        return best
+
+    base, double, quad = cost(1800), cost(3600), cost(7200)
+    assert double < base * 4 and quad < base * 8, (base, double, quad)
+    assert pii.has_pii("write to me@gmail.com") and not pii.has_pii("write to me@corp.example")
+    assert pii.has_pii("x" * 5000 + " some.one@yahoo.com")

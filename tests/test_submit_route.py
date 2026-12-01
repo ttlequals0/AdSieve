@@ -34,10 +34,11 @@ TEXT = (
 
 
 def body(**changes: Any) -> dict[str, Any]:
+    text = changes.get("text_template", TEXT)
     base: dict[str, Any] = {
         "text_template": TEXT,
-        "intro_variants": [TEXT[:60]],
-        "outro_variants": [TEXT[-50:]],
+        "intro_variants": [text[:60]],
+        "outro_variants": [text[-50:]],
         "avg_duration": 38.5,
         "category": "sponsor",
         "sponsor": "Acme",
@@ -128,7 +129,8 @@ async def test_allowed_pii_passes(migrated_client: AsyncClient) -> None:
 async def test_hostile_characters_are_refused_not_cleaned(
     migrated_client: AsyncClient, text: str
 ) -> None:
-    response = await post(migrated_client, body(text_template=text))
+    data = body(text_template=text, intro_variants=[TEXT[:60]], outro_variants=[TEXT[:60]])
+    response = await post(migrated_client, data)
     assert response.status_code == 422 and codes(response) == ["characters"]
 
 
@@ -156,7 +158,12 @@ async def test_text_with_no_letters_or_digits_is_refused(migrated_client: AsyncC
 async def test_all_failures_come_back_in_gate_order(migrated_client: AsyncClient) -> None:
     response = await post(
         migrated_client,
-        body(sponsor="Acme <b>", sponsor_tags=[], text_template=TEXT + " <i>x</i> a@gmail.com"),
+        body(
+            sponsor="Acme <b>",
+            sponsor_tags=[],
+            text_template=TEXT + " <i>x</i> a@gmail.com",
+            outro_variants=[TEXT[:50]],
+        ),
     )
     assert codes(response) == ["characters", "tags", "sponsor_name", "pii"]
 

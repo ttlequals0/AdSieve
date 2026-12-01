@@ -12,7 +12,7 @@ from typing import Annotated
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 # Bump on any change to openapi.json or the fixtures. See contract/README.md.
-CONTRACT_VERSION = "0.6.0"
+CONTRACT_VERSION = "0.7.0"
 
 # Limits from docs/design.md, "Decision: submission" and "Decision: abuse limits".
 TEXT_MIN_CHARS = 50
@@ -168,6 +168,7 @@ class ErrorCode(StrEnum):
     shape_invalid = "shape_invalid"
     characters = "characters"
     text_length = "text_length"
+    variants = "variants"
     duration = "duration"
     language = "language"
     category = "category"

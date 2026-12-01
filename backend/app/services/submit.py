@@ -37,11 +37,12 @@ HASH_SQL = (
     "SELECT 'takedown' AS kind, canonical_hash AS id, 'removed' AS status, '' AS created_at "
     "FROM takedown_hashes WHERE canonical_hash IN (?1, ?6) "
     "UNION ALL SELECT 'removed', community_id, status, created_at FROM patterns "
-    "WHERE canonical_hash IN (?1, ?6) AND status = 'removed' AND removal_reason <> 'withdrawn' "
+    "WHERE canonical_hash IN (?1, ?6) AND status = 'removed' AND (removal_reason <> 'withdrawn' OR withdrawn_struck = 1) "
     "UNION ALL SELECT 'duplicate', community_id, status, created_at FROM patterns "
     "WHERE canonical_hash = ?1 AND source_language = ?2 AND sponsor_key = ?3 "
     "AND status IN ('active', 'archived') "
-    "UNION ALL SELECT 'own_hidden', community_id, status, created_at FROM patterns "
+    "UNION ALL SELECT 'own_hidden', community_id, "
+    "CASE WHEN removal_reason IS NULL THEN 'hidden' ELSE 'removed' END, created_at FROM patterns "
     "WHERE canonical_hash = ?1 AND source_language = ?2 AND sponsor_key = ?3 "
     "AND status = 'hidden' AND COALESCE(removal_reason, '') <> 'withdrawn' "
     "AND submitter_id = ?4 AND ?5 = 1"
@@ -127,7 +128,7 @@ async def _db_gates(
         ], None
     reasons: list[GateReason] = []
     # The older row is the one an unbanned writer would have owned or duplicated.
-    found = [r for r in rows if r["kind"] in ("duplicate", "own_hidden")]
+    found = [r for r in rows if r["kind"] in ("duplicate", "own_hidden")]  # hidden or published
     if found:
         return [], min(found, key=lambda r: (r["created_at"], r["kind"] != "own_hidden"))
     if sub.variant_of and not await db.fetch_one(

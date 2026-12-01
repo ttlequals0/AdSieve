@@ -8,12 +8,14 @@ of the design's gate table. See docs/design.md, "Decision: submission".
 
 import hashlib
 import re
+import unicodedata
 from dataclasses import dataclass
 from functools import cache, lru_cache
 
 from app import seed_data
 from app.models.common import Category, ErrorCode, GateReason, SponsorMatch, Tier
 from app.models.patterns import PatternSubmission
+from app.services import similarity, variants
 from app.services.pii import has_pii
 from app.utils import shared_rules as rules
 
@@ -28,6 +30,28 @@ _UNSPACED_RE = re.compile("[" + _UNSPACED + "]")
 _BEFORE = r"(?<![^\W" + _UNSPACED + "])"
 _AFTER = r"(?![^\W" + _UNSPACED + "])"
 _MIN_FUZZY_CHARS = 3
+_WORD_RE = re.compile(r"\w+")
+_LATIN_RE = re.compile("[A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f\u1e00-\u1eff]")
+_LOOKALIKE_RE = re.compile(
+    "[\u0370-\u03ff\u1f00-\u1fff\u0400-\u052f\u1c80-\u1c8f\u2de0-\u2dff\ua640-\ua69f]"
+)
+# Micro and ohm signs fold to Greek letters under NFKC and sit beside Latin in units.
+_UNIT_LETTERS = str.maketrans("", "", "\u03bc\u03a9")
+
+
+def mixes_scripts(text: str) -> bool:
+    """True when one word mixes Latin letters with Cyrillic or Greek ones, a homoglyph trick.
+
+    Server only: the client may hold older local text with such a word, and a refusal there would
+    hide it; the shared rules stay unchanged.
+    """
+    folded = unicodedata.normalize("NFKC", text)
+    if not _LOOKALIKE_RE.search(folded) or not _LATIN_RE.search(folded):
+        return False
+    return any(
+        _LATIN_RE.search(word) and _LOOKALIKE_RE.search(word.translate(_UNIT_LETTERS))
+        for word in _WORD_RE.findall(folded)
+    )
 
 
 @dataclass(frozen=True)
@@ -112,6 +136,18 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
         field = message.split(" ", 1)[0]
         reasons.append(_reason(ErrorCode.characters, field, message))
 
+    for field, value in (
+        ("text_template", sub.text_template),
+        ("sponsor", sub.sponsor or ""),
+        *(("sponsor_aliases", a) for a in sub.sponsor_aliases),
+        *(("intro_variants", v) for v in sub.intro_variants),
+        *(("outro_variants", v) for v in sub.outro_variants),
+    ):
+        if mixes_scripts(value):
+            message = f"{field} has a word that mixes Latin letters with Cyrillic or Greek"
+            reasons.append(_reason(ErrorCode.characters, field, message))
+            break
+
     # Length: the range is checked by the model; the canonical text must not be empty.
     digest = rules.canonical_hash(sub.text_template, language)
     if digest == EMPTY_HASH:
@@ -120,6 +156,19 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
                 ErrorCode.text_length, "text_template", "text has no letters or digits to compare"
             )
         )
+
+    # Variants
+    if digest != EMPTY_HASH and not any(r.code == ErrorCode.characters for r in reasons):
+        template = similarity.tokens(sub.text_template, language)
+        for field, items, intro in (
+            ("intro_variants", sub.intro_variants, True),
+            ("outro_variants", sub.outro_variants, False),
+        ):
+            for item in items:
+                why = variants.problem(item, template, language, intro)
+                if why:
+                    reasons.append(_reason(ErrorCode.variants, field, f"a variant {why}"))
+                    break
 
     # Tags
     unknown = [t for t in sub.sponsor_tags if t not in vocabulary()]

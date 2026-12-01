@@ -6,6 +6,7 @@ strips these; the server rejects a pattern that still carries one.
 """
 
 import re
+import unicodedata
 
 CONSUMER_EMAIL_DOMAINS = frozenset(
     {
@@ -48,7 +49,10 @@ PHONE_RE = re.compile(r"""(?x)
     )
     (?!\d)
     """)
-EMAIL_RE = re.compile(r"\b([A-Za-z0-9._%+-]+)@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b")
+# Found from each "@": the domain is matched forward, and the local part only has to exist, so
+# no pattern restarts at every character of a long run (the old pattern was quadratic).
+DOMAIN_RE = re.compile(r"[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+_LOCAL_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._%+-")
 
 
 def is_tollfree(phone: str) -> bool:
@@ -65,10 +69,20 @@ def is_tollfree(phone: str) -> bool:
     )
 
 
+def _consumer_email(text: str) -> bool:
+    at = text.find("@")
+    while at != -1:
+        if at > 0 and text[at - 1] in _LOCAL_CHARS:
+            domain = DOMAIN_RE.match(text, at + 1)
+            if domain and domain.group(0).lower() in CONSUMER_EMAIL_DOMAINS:
+                return True
+        at = text.find("@", at + 1)
+    return False
+
+
 def has_pii(text: str) -> bool:
     """True when the text holds a consumer-domain email or a non-toll-free phone number."""
-    if "@" in text and any(
-        m.group(2).lower() in CONSUMER_EMAIL_DOMAINS for m in EMAIL_RE.finditer(text)
-    ):
+    text = unicodedata.normalize("NFKC", text)  # a fullwidth at sign or digit counts too
+    if _consumer_email(text):
         return True
     return any(not is_tollfree(m.group(0)) for m in PHONE_RE.finditer(text))

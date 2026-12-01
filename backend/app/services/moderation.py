@@ -10,6 +10,7 @@ from app.core.database import Database, Row, Statement
 from app.models.admin import LinkRequest, RemoveRequest
 from app.models.common import PatternStatus, RemovalReason, SponsorMatch
 from app.services import catalog, strikes
+from app.utils import shared_rules as rules
 
 GET_SQL = "SELECT * FROM patterns WHERE community_id = ?1"
 LIST_SQL = (
@@ -26,10 +27,12 @@ REMOVE_SQL = (
 )
 # A takedown reaches every row with the hash, any sponsor, language or status. A hidden row
 # stays hidden; the rest become removed and get a fresh change row so clients learn the reason.
-SAME_HASH = "canonical_hash = (SELECT canonical_hash FROM patterns WHERE community_id = ?1)"
+# One text has two hashes: the English path drops stopwords and dates, every other language
+# keeps them. A takedown records and matches both, so no language tag reaches the text again.
+SAME_HASH = "canonical_hash IN (?4, ?5)"
 TAKEDOWN_HASH_SQL = (
     "INSERT OR IGNORE INTO takedown_hashes (canonical_hash, taken_down_at) "
-    "SELECT canonical_hash, ?2 FROM patterns WHERE community_id = ?1"
+    "SELECT ?4, ?2 UNION SELECT ?5, ?2"
 )
 TAKEDOWN_ROWS_SQL = (
     "UPDATE patterns SET status = CASE WHEN status = 'hidden' THEN 'hidden' ELSE 'removed' END, "
@@ -51,7 +54,7 @@ TAKEDOWN_HASH_CHECK = "SELECT 1 AS found FROM takedown_hashes WHERE canonical_ha
 LOG_REMOVAL_SQL = strikes.LOG_REMOVAL.replace("?6", "?2")
 RESTORE_SQL = (
     "UPDATE patterns SET status = 'active', removal_reason = NULL, removed_at = NULL, "
-    "removal_note = NULL, counted_strikes = 0, locked = 1 WHERE community_id = ?1 AND status = 'removed' "
+    "removal_note = NULL, counted_strikes = 0, locked = 1, withdrawn_struck = 0 WHERE community_id = ?1 AND status = 'removed' "
     "AND removal_reason <> 'takedown' RETURNING community_id"
 )
 # A restore clears the strikes for good: earlier downvotes are void and the pattern is locked.
@@ -119,6 +122,15 @@ async def list_patterns(
     }
 
 
+def _both_hashes(row: Row) -> tuple[str, str]:
+    """The stored hash and the text's hash under the other stopword mode (same when blank)."""
+    stored = str(row["canonical_hash"])
+    if not row["text_template"]:
+        return stored, stored
+    other = "xx" if row["source_language"] == "en" else "en"
+    return stored, rules.canonical_hash(row["text_template"], other)
+
+
 async def remove_pattern(
     db: Database, community_id: str, request: RemoveRequest, now: str
 ) -> dict[str, Any]:
@@ -129,7 +141,7 @@ async def remove_pattern(
     params = [community_id, request.reason.value, now, request.note]
     statements: list[Statement]
     if takedown:
-        note = [community_id, now, request.note]
+        note = [community_id, now, request.note, *_both_hashes(row)]
         statements = [
             strikes.numbered(TAKEDOWN_HASH_SQL, note),
             strikes.numbered(TAKEDOWN_ROWS_SQL, note),
