@@ -2,10 +2,14 @@
 
 Plain SQL files for D1, applied in name order: `0001_identity_and_scopes.sql`,
 `0002_patterns_and_changes.sql`, `0003_votes_and_rate_limits.sql`,
-`0004_seed_ad_scopes.sql` and `0005_writer_columns_and_indexes.sql`.
+`0004_seed_ad_scopes.sql`, `0005_writer_columns_and_indexes.sql` and
+`0006_published_duplicate_index.sql`.
 
-The deployed database stopped at 0003 and applies 0004 and 0005 as they are. A local or developer
-database past 0003 must be recreated, because the earlier 0004 to 0010 were replaced by these two.
+The deployed database stopped at 0003 and applies 0004 through 0006. Databases
+using the discarded 0004 to 0010 development sequence must be recreated.
+A database using the current 0004 and 0005 files applies 0006 in place.
+Migration 0006 restricts duplicate uniqueness to active and archived rows, so
+a takedown can erase text that was withdrawn and resubmitted.
 `tests/schema_snapshot.json` pins the schema they produce, for a fresh database and for one at 0003
 holding the seed patterns.
 
@@ -52,6 +56,8 @@ the local database unless `--remote` is added.
 
 ## Deploy order
 
-1. Apply the migrations: `uv run pywrangler d1 migrations apply adsieve`.
-2. Re-run the seed import (the commands above). It is safe to repeat: it fills `canonical_text` and `other_hash` on rows that lack them and leaves every other column alone.
-3. Until step 2 finishes, rows from before 0005 have no `other_hash`: the server never republishes such a row (restore answers 409 and a ban or unban skips it) and leaves it out of the similarity signal. Every new write stores both columns.
+1. Apply all migrations through 0006: `uv run pywrangler d1 migrations apply adsieve --remote`.
+2. Re-run the seed import, then execute its SQL with `uv run pywrangler d1 execute adsieve --remote --file seed.sql`. It is safe to repeat: it fills `canonical_text` and `other_hash` on rows that lack them and leaves every other column alone.
+3. Deploy the Worker after migrations and seed import complete.
+
+Until step 2 finishes, rows from before 0005 have no `other_hash`: the server never republishes such a row (restore answers 409 and a ban or unban skips it) and leaves it out of the similarity signal. Every new write stores both columns.

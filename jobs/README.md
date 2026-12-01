@@ -1,28 +1,108 @@
 # Scheduled jobs
 
-Work that cannot run inside the Worker, because it needs more CPU time or
-memory than a request is allowed. Each runs as a scheduled GitHub Actions
-workflow and talks to the server through its admin API.
+These jobs run outside the Worker. Workflows are restricted to `main` and
+require the repository variable `ADSIEVE_JOBS_ENABLED=true` to run.
+Python 3.14 is required.
 
 | Job | Does |
 |---|---|
-| Backup | Exports the whole database daily to a private Backblaze B2 bucket. Copies are kept 30 days |
-| Mirror export | Publishes active patterns to the `data` branch as a single commit with no history |
-| Dedupe | Compares patterns with the same comparison MinusPod uses and marks late duplicates and variants |
-| Ad scope refresh | Rebuilds the network and ad platform lists from the Podcast Index database |
+| Backup, daily at 03:19 UTC | Exports D1 as compressed SQL to a private B2 bucket; deletes versions at least 30 days old |
+| Mirror, hourly at minute 23 UTC | Publishes `catalog.json` on `data` as a single root commit |
+| Dedupe, daily at 04:43 UTC | Compares active patterns using MinusPod's comparison and thresholds |
+| Refresh, Sundays at 05:13 UTC | Downloads Podcast Index and reports counts; applies changes only when configured |
 
-None is implemented yet. See [docs/design.md](../docs/design.md). What each
-still needs:
+Set these repository variables and secrets before enabling the workflows:
 
-| Job | Needs |
+| Setting | Purpose |
 |---|---|
-| Backup | A B2 bucket with a 30 day lifecycle rule and an application key as a repository secret; a way to read every table (an admin export route, or the D1 export API with an API token); the scheduled workflow |
-| Mirror export | A deploy key or token that can force-push `data`; the catalog file format MinusPod reads; a step that drops taken-down text; the scheduled workflow. The public sync pages or `GET /admin/patterns` can supply the rows |
-| Dedupe | The similarity comparison vendored from MinusPod; an admin read of active patterns by sponsor (`GET /admin/patterns` has the filters); `POST /admin/patterns/{id}/link` marks the result; the admin token as a secret |
-| Ad scope refresh | A download and parser for the Podcast Index database dump, which is too large for a Worker request; `POST /admin/ad-scopes` adds and approves entries; the admin token as a secret |
+| `ADSIEVE_URL` variable | HTTPS address of the deployed Worker |
+| `ADSIEVE_ADMIN_TOKEN` secret | Worker admin token for mirror, dedupe and refresh |
+| `CLOUDFLARE_ACCOUNT_ID`, `D1_DATABASE_ID` variables | Database to back up |
+| `CLOUDFLARE_API_TOKEN` secret | D1 export permission for that account |
+| `B2_BUCKET_ID` variable | Private bucket with an expiry rule covering `adsieve/` |
+| `B2_APPLICATION_KEY_ID`, `B2_APPLICATION_KEY` secrets | Bucket-scoped key with `listBuckets`, `readBucketRetentions`, `listFiles`, `writeFiles` and `deleteFiles` |
+| `SCOPE_MINIMUM` variable | Minimum active shows, chosen after reviewing the first report |
+| `NETWORK_GROUPING` variable | Optional `publisher`, `owner_email_domain`, `feed_domain` or `author` |
+| `REFRESH_APPLY` variable | Set to `true` after reviewing counts and setting `SCOPE_MINIMUM` |
 
-The two housekeeping passes are not here, because each is one small bounded
-delete. The Worker runs them on cron triggers in
+The mirror uses the workflow token with `contents: write`. Other jobs keep
+read-only repository permissions. Branch rules must permit the workflow to
+replace `data`. A lease prevents overwriting a concurrent export.
+
+## Backup and restore
+
+The backup uses [Cloudflare's D1 export API](https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/export/) and streams the download to a
+temporary gzip file. It checks the upload checksum and never publishes the
+database as an Actions artifact. The bucket must be private and have no
+default object lock that prevents expiry.
+
+Configure an upload-age lifecycle rule for `adsieve/`: hide after 29 days
+and delete 1 day after hiding. A rule that only deletes old versions is
+insufficient because each backup has a distinct filename. B2 processes
+lifecycle rules periodically; deletion is not instantaneous at the age
+boundary. The daily job also deletes expired versions explicitly.
+
+Download a backup from the private bucket as `backup.sql.gz`, then restore
+to a new D1 database before changing the Worker's binding:
+
+```bash
+gunzip -c backup.sql.gz > backup.sql
+uv run pywrangler d1 create adsieve-restore
+uv run pywrangler d1 execute adsieve-restore --remote --file backup.sql
+```
+
+Check the restored data and migrations before pointing production at it.
+An interrupted or failed scheduled backup must be investigated; daily
+scheduling alone does not guarantee a recovery point.
+
+## Public mirror
+
+`catalog.json` has `format_version`, `generated_at` and `patterns`. Pattern
+fields match `PublicPattern`; show entries also carry `show_hash`. Hidden,
+removed and archived patterns, writer IDs, IP hashes and moderation details
+are excluded. Failed pagination aborts publication.
+
+A new root commit replaces the current `data` branch on each export. Old
+objects, caches, forks and downloaded copies can remain accessible.
+Replacing branch history does not guarantee their deletion; see
+[GitHub's deletion limits](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository).
+
+## Dedupe and refresh
+
+Dedupe uses MinusPod's `SequenceMatcher` comparison, vendored from commit
+`3cac6ed326b4e8f699b6a487fb0c0bec33e76cf1`, with the existing 0.95 duplicate
+and 0.75 variant thresholds. Canonicalization uses the shared rules. It
+groups by sponsor, language and scope, keeps older survivors, and respects
+locked rows. A length bound skips comparisons that cannot reach the cutoff.
+Duplicate linking and removal use one admin transaction, which rechecks the
+target's active status. Variants remain published.
+
+The first refresh writes a report and makes no changes. Reports include
+available source fields, ranked counts under each grouping, and unmatched
+shows. Source data comes only from
+[Podcast Index](https://github.com/Podcastindex-org/database). An unavailable
+download or incompatible schema fails the job before any writes.
+
+Add reviewed platform objects (`id`, `name`, `signatures`) to
+`jobs/platform-candidates.json`. Once apply mode is enabled, candidates above
+the minimum publish automatically. Unknown feed domains remain report data.
+Networks become candidates and trigger a webhook; approval stays in the
+admin API. Missing publisher data is reported rather than inferred.
+
+An active show has an episode within the previous 12 calendar months.
+Matched inactive shows are archived; returning shows resume only eligible
+patterns. A show absent from the dump is left unchanged.
+
+Run without writes to inspect the current catalog and a downloaded dump:
+
+```bash
+PYTHONPATH=backend uv run --group jobs python -m jobs.dedupe --report dedupe.json
+PYTHONPATH=backend uv run --group jobs python -m jobs.refresh_scopes --database podcastindex.db --report scopes.json
+```
+
+Both commands read `ADSIEVE_URL` and `ADSIEVE_ADMIN_TOKEN` from the environment.
+
+The Worker runs the bounded housekeeping deletes on cron triggers in
 `backend/app/services/maintenance.py`:
 
 | Cron (UTC) | Does, per run |

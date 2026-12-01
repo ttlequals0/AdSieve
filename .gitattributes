@@ -1,0 +1,2 @@
+# Preserve spaces inside the upstream CSV's quoted fields.
+tests/data/podcastindex.csv whitespace=-blank-at-eol

@@ -31,7 +31,7 @@ class Settings(BaseModel):
         return self.ENVIRONMENT == "production"
 
     @classmethod
-    def from_env(cls, env: Any = None) -> "Settings":
+    def from_env(cls, env: Any = None) -> Settings:
         """
         Build settings from a mapping or a Worker env object, ignoring unknown and empty keys.
         A Worker env with no ENVIRONMENT counts as production, so a missing var hides the docs.

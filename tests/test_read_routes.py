@@ -187,6 +187,21 @@ async def test_empty_catalog_and_stale_cursor(
     assert stale.status_code == 410 and stale.json()["oldest_seq"] == 50
 
 
+async def test_full_sync_advances_past_removed_and_compacted_rows(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    cid = (await post(migrated_client, body())).json()["community_id"]
+    await migrated_db.execute("UPDATE patterns SET status = 'removed', removal_reason = 'other'")
+    await migrated_db.execute("DELETE FROM changes")
+    await seed.set_setting(migrated_db, "changes_floor", "1")
+    page = (await migrated_client.get("/v1/changes", params={"since": 0})).json()
+    assert page["changes"] == [] and page["next"] == 1
+    await migrated_db.execute("UPDATE patterns SET status = 'active', removal_reason = NULL")
+    await seed.put_change(migrated_db, 2, "upsert", cid)
+    delta = await migrated_client.get("/v1/changes", params={"since": page["next"]})
+    assert delta.status_code == 200 and len(delta.json()["changes"]) == 1
+
+
 async def test_cache_headers(migrated_client: AsyncClient, migrated_db: SqliteDatabase) -> None:
     await migrated_db.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('changes', 9)")
     full = await migrated_client.get("/v1/changes", params={"since": 0})

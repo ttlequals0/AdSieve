@@ -65,7 +65,7 @@ async def test_seeded_lists_equal_the_pinned_copy(migrated_db: SqliteDatabase) -
 
 @pytest.mark.skipif(
     not SEED_FILE.exists(),
-    reason="MINUSPOD_DIR is unset: the seeded lists were checked against the pinned copy only",
+    reason="MinusPod ad_scope_seed.py is unavailable; the seeded lists were checked against the pinned copy only",
 )
 async def test_seeded_lists_equal_minuspod(migrated_db: SqliteDatabase) -> None:
     spec = importlib.util.spec_from_file_location("ad_scope_seed", SEED_FILE)

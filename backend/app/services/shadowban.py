@@ -28,6 +28,9 @@ UNDO_STRIKE_PREDICATE = (
 RESTORABLE = (
     "{col} = ?1 AND status = 'hidden' AND community_id = ("  # noqa: S608 - interpolates fixed constants only, never input
     "SELECT MIN(r.community_id) FROM patterns r WHERE r.{col} = ?1 AND r.status = 'hidden' "
+    "AND r.removed_at IS NULL AND r.other_hash IS NOT NULL AND "
+    + refusals.not_banned("r.submitter_id", "r.ip_hash")
+    + " "
     "AND r.canonical_hash = patterns.canonical_hash AND r.source_language = patterns.source_language "
     "AND r.sponsor_key = patterns.sponsor_key) "
     f"AND {refusals.republishable()} "
@@ -36,8 +39,9 @@ RESTORABLE = (
 )
 # A row just published keeps its variant link only when the parent is published too.
 UNLINK_ORPHANS = (
-    "UPDATE patterns SET variant_of = NULL WHERE variant_of IS NOT NULL AND community_id IN "
-    "(SELECT community_id FROM changes WHERE op = 'upsert' AND changed_at = ?2) AND NOT EXISTS "
+    "UPDATE patterns SET variant_of = NULL WHERE variant_of IS NOT NULL AND status = 'active' "  # noqa: S608 - interpolates a fixed predicate only
+    "AND (community_id IN (SELECT community_id FROM changes WHERE op = 'upsert' AND changed_at = ?2) "
+    f"OR (tier = 'show' AND ({{col}} = ?1 OR community_id IN {THEIR_PATTERNS}))) AND NOT EXISTS "
     "(SELECT 1 FROM patterns v WHERE v.community_id = patterns.variant_of AND v.status = 'active')"
 )
 UNHIDE_VOTES = (
@@ -72,7 +76,7 @@ def _ban(col: Actor, ident: str, now: str, purge: bool) -> tuple[list[Statement]
         "UPDATE patterns SET status = 'active', removal_reason = NULL, removed_at = NULL WHERE "  # noqa: S608 - interpolates fixed constants only, never input
         + undo
         + " RETURNING community_id",
-        UNLINK_ORPHANS,
+        _sql(UNLINK_ORPHANS, col),
     ]
     positions = {"restored": len(sql) - 2}
     if purge:
@@ -109,7 +113,7 @@ def _unban(
             + " RETURNING community_id",
         ]
         positions["restored"] = len(sql) - 1
-        sql.append(UNLINK_ORPHANS)
+        sql.append(_sql(UNLINK_ORPHANS, col))
     theirs = _sql(THEIR_PATTERNS, col)
     removed_now = f"removal_reason = 'strikes' AND removed_at = ?2 AND community_id IN {theirs}"
     sql += [

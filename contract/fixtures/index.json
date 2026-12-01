@@ -1,5 +1,5 @@
 {
-  "contract_version": "0.13.0",
+  "contract_version": "0.14.0",
   "fixtures": [
     {
       "operation_id": "get_changes",
@@ -860,6 +860,76 @@
       "request": "vote_pattern/411_no_length.request.json",
       "response": "vote_pattern/411_no_length.response.json",
       "request_kind": "unsized"
+    },
+    {
+      "operation_id": "admin_archive_show",
+      "method": "POST",
+      "route": "/admin/shows/{show_hash}/archive",
+      "status": 200,
+      "name": "archived",
+      "request_kind": "valid",
+      "request": "admin_archive_show/200_archived.request.json",
+      "response": "admin_archive_show/200_archived.response.json"
+    },
+    {
+      "operation_id": "admin_archive_show",
+      "method": "POST",
+      "route": "/admin/shows/{show_hash}/archive",
+      "status": 401,
+      "name": "no_token",
+      "request_kind": "valid",
+      "request": "admin_archive_show/401_no_token.request.json",
+      "response": "admin_archive_show/401_no_token.response.json"
+    },
+    {
+      "operation_id": "admin_archive_show",
+      "method": "POST",
+      "route": "/admin/shows/{show_hash}/archive",
+      "status": 404,
+      "name": "unknown",
+      "request_kind": "valid",
+      "request": "admin_archive_show/404_unknown.request.json",
+      "response": "admin_archive_show/404_unknown.response.json"
+    },
+    {
+      "operation_id": "admin_archive_show",
+      "method": "POST",
+      "route": "/admin/shows/{show_hash}/archive",
+      "status": 422,
+      "name": "bad_hash",
+      "request_kind": "invalid",
+      "request": "admin_archive_show/422_bad_hash.request.json",
+      "response": "admin_archive_show/422_bad_hash.response.json"
+    },
+    {
+      "operation_id": "admin_ad_scope_action",
+      "method": "POST",
+      "route": "/admin/ad-scopes",
+      "status": 404,
+      "name": "unknown",
+      "request_kind": "valid",
+      "request": "admin_ad_scope_action/404_unknown.request.json",
+      "response": "admin_ad_scope_action/404_unknown.response.json"
+    },
+    {
+      "operation_id": "admin_ad_scope_action",
+      "method": "POST",
+      "route": "/admin/ad-scopes",
+      "status": 200,
+      "name": "refresh",
+      "request_kind": "valid",
+      "request": "admin_ad_scope_action/200_refresh.request.json",
+      "response": "admin_ad_scope_action/200_refresh.response.json"
+    },
+    {
+      "operation_id": "admin_link_pattern",
+      "method": "POST",
+      "route": "/admin/patterns/{community_id}/link",
+      "status": 200,
+      "name": "duplicate_remove",
+      "request_kind": "valid",
+      "request": "admin_link_pattern/200_duplicate_remove.request.json",
+      "response": "admin_link_pattern/200_duplicate_remove.response.json"
     }
   ]
 }

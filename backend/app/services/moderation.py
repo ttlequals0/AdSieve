@@ -16,10 +16,9 @@ GET_SQL = "SELECT * FROM patterns WHERE community_id = ?1"
 # ?1 pattern ID, ?2 now, ?3 reason, ?4 note. The batch ends with the row, so one trip answers.
 REMOVE_SQL = (
     "UPDATE patterns SET status = 'removed', removal_reason = ?3, removed_at = ?2, removal_note = ?4 "
-    "WHERE community_id = ?1 AND status = 'active'"
+    "WHERE community_id = ?1 AND status IN ('active', 'archived')"
 )
-# A hidden pattern stays hidden: it is already unpublished, and a status of removed could
-# collide with a published copy of the same text.
+# A hidden pattern stays unpublished when removed.
 HIDDEN_REMOVE_SQL = (
     "UPDATE patterns SET removal_reason = ?3, removed_at = ?2, removal_note = ?4 "
     "WHERE community_id = ?1 AND status = 'hidden'"
@@ -81,6 +80,11 @@ LINK_SQL = {
     "variant": "UPDATE patterns SET variant_of = ?2 WHERE community_id = ?1",
     "duplicate": "UPDATE patterns SET duplicate_of = ?2 WHERE community_id = ?1",
 }
+LINK_ALLOWED = (
+    " AND EXISTS (SELECT 1 FROM patterns parent WHERE parent.community_id = ?2 "
+    "AND parent.status = 'active' AND parent.sponsor_key = patterns.sponsor_key "
+    "AND parent.source_language = patterns.source_language)"
+)
 # Fixed fragments, one per filter; the values are bound, never joined.
 LIST_FILTERS = {
     "status": "p.status = ?",
@@ -237,6 +241,34 @@ async def set_lock(db: Database, community_id: str, locked: bool) -> dict[str, A
     return admin_pattern(rows[0])
 
 
+async def archive_show(db: Database, show_hash: str, archived: bool, now: str) -> dict[str, Any]:
+    if archived:
+        update = (
+            "UPDATE patterns SET status = 'archived' WHERE show_hash = ?1 AND status = 'active'"
+        )
+    else:
+        update = (
+            "UPDATE patterns SET status = 'active', variant_of = CASE WHEN EXISTS "  # noqa: S608 - interpolates fixed predicates only
+            "(SELECT 1 FROM patterns v WHERE v.community_id = patterns.variant_of AND v.status = 'active') "
+            "THEN variant_of END WHERE show_hash = ?1 AND status = 'archived' AND removal_reason IS NULL AND "
+            + refusals.republishable()
+            + " AND "
+            + refusals.not_banned("patterns.submitter_id", "patterns.ip_hash")
+        )
+    results = await db.batch(
+        [
+            (
+                "UPDATE shows SET archived_at = ?2 WHERE show_hash = ?1 RETURNING show_hash",
+                [show_hash, now if archived else None],
+            ),
+            (update, [show_hash]),
+        ]
+    )
+    if not results[0].rows:
+        raise not_found("show")
+    return {"show_hash": show_hash, "archived": archived, "changed": results[1].changes}
+
+
 async def link_pattern(
     db: Database, community_id: str, request: LinkRequest, now: str
 ) -> dict[str, Any]:
@@ -253,10 +285,29 @@ async def link_pattern(
         != (target["sponsor_key"], target["source_language"])
     ):
         raise invalid_state(f"A {noun} needs the same sponsor and language.")
-    statements: list[Statement] = [(LINK_SQL[noun], [community_id, request.target])]
+    allowed = LINK_ALLOWED
+    if request.remove_duplicate:
+        allowed += " AND status = 'active' AND locked = 0"
+    statements: list[Statement] = [
+        (LINK_SQL[noun] + allowed + " RETURNING community_id", [community_id, request.target])
+    ]
+    if request.remove_duplicate:
+        statements += [
+            (
+                "UPDATE patterns SET status = 'removed', removal_reason = 'duplicate', removed_at = ?3 "  # noqa: S608 - interpolates a fixed predicate only
+                "WHERE community_id = ?1 AND duplicate_of = ?2 AND status = 'active' AND locked = 0"
+                + LINK_ALLOWED,
+                [community_id, request.target, now],
+            ),
+            strikes.numbered(strikes.log_remove("community_id = ?1"), [community_id, now]),
+        ]
     if noun == "variant":
         statements.append(strikes.numbered(LOG_PUBLISHED_SQL, [community_id, now]))
     results = await db.batch([*statements, (GET_SQL, [community_id])])
+    if not results[0].rows:
+        raise invalid_state(
+            "The target must be active and a duplicate removal must be unlocked and active."
+        )
     return _last_row(results)
 
 

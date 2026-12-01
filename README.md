@@ -18,8 +18,8 @@ person confirms an ad read, and every instance that opts in recognizes it.
 **Status: early.** The design is agreed. The read routes, submission, votes
 and the admin API are built and run on a local Worker with a local D1
 database. The cleanup tasks run on cron triggers. Backup, mirror export,
-dedupe and the ad scope refresh are not written. See
-[docs/design.md](docs/design.md).
+dedupe and Podcast Index refresh workflows are implemented but need production
+configuration. See [jobs/README.md](jobs/README.md) and [docs/design.md](docs/design.md).
 
 ## How it works
 
@@ -73,11 +73,13 @@ accounts, so this is what it keeps:
   text is still refused. Cached sync pages can keep serving it for up to the
   cache lifetime: 300 s for a full sync, shows and ad scopes, 60 s for a delta.
   An instance that already synced it keeps it until its next sync.
-- Backups are kept for 30 days. Deleted content, taken-down text included, is
-  gone from them within that time.
+- Backups use a 30 day retention window, with daily expiry and a bucket
+  lifecycle rule. B2 applies lifecycle deletion periodically; it is not
+  instantaneous at the age boundary.
 - The public mirror has no history. Active patterns are published on the
   `data` branch of this repository, replaced by a single commit on each
-  export.
+  export. Old commit objects, caches and copies may remain accessible; replacing
+  the branch does not guarantee their deletion.
 
 ## Moderation
 
@@ -115,7 +117,7 @@ jobs/             scheduled jobs that run outside the Worker
 docs/
 ```
 
-Requirements: [uv](https://docs.astral.sh/uv/) 0.13.4 or newer, and Node.js
+Requirements: Python 3.14 or newer, [uv](https://docs.astral.sh/uv/) 0.13.4 or newer, and Node.js
 for Wrangler. `pywrangler deploy` needs that uv version, so `pyproject.toml`
 sets `required-version` and an older uv stops with a clear error.
 
@@ -153,9 +155,9 @@ write attempts a day, refused ones included, so one user behind a shared
 address can use up the attempts of everyone on it.
 
 To deploy, create the database with `uv run pywrangler d1 create adsieve`,
-put its ID in `wrangler.toml`, and run `uv run pywrangler deploy`. Apply the
-migrations, then run the seed import again so every row has its second hash;
-[migrations/README.md](migrations/README.md) has the steps.
+put its ID in `wrangler.toml`. Apply all migrations through 0006, then run the
+seed import again so every row has its second hash. Deploy with
+`uv run pywrangler deploy`. [migrations/README.md](migrations/README.md) has the steps.
 
 ## Documents
 

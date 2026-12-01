@@ -3,6 +3,7 @@ An unban restore, a ban-time strike undo and an admin restore never publish text
 submission would be refused for: removed or taken-down text, in both stopword modes.
 """
 
+import pytest
 from httpx import AsyncClient
 
 from app.core.database import SqliteDatabase
@@ -62,6 +63,18 @@ async def test_unban_restore_still_publishes_clean_text(
     hidden = await hidden_copy(migrated_client)
     await unban(migrated_client)
     assert (await pattern(migrated_db, hidden))["status"] == "active"
+
+
+async def test_a_withdrawn_hidden_copy_does_not_block_restoring_its_replacement(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    old = await hidden_copy(migrated_client)
+    assert (await vote(migrated_client, old, "down", (INSTANCE_C, IP_C))).json()["withdrawn"]
+    replacement = await post(migrated_client, body(), INSTANCE_C, IP_C)
+    assert replacement.status_code == 201
+    await unban(migrated_client)
+    assert (await pattern(migrated_db, replacement.json()["community_id"]))["status"] == "active"
+    assert (await pattern(migrated_db, old))["status"] == "hidden"
 
 
 async def test_a_ban_does_not_republish_a_banned_owners_strike_removed_pattern(
@@ -195,15 +208,19 @@ async def test_an_admin_restore_does_not_publish_text_removed_elsewhere(
     assert done.status_code == 200
 
 
+@pytest.mark.parametrize("show_tier", [False, True])
 async def test_a_restored_variant_whose_parent_stays_unpublished_loses_its_link(
-    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase, show_tier: bool
 ) -> None:
     await post(migrated_client, body(text_template=TEXT + " Seed row."), INSTANCE_C, IP_C)
     await ban(migrated_client, INSTANCE_C)
     parent = (await post(migrated_client, body(), INSTANCE_C, IP_C)).json()["community_id"]
+    scope = (
+        {"tier": "show", "show_guid": "917393e3-1b1e-5cef-ace4-edaa54e1f810"} if show_tier else {}
+    )
     child = await post(
         migrated_client,
-        body(text_template=TEXT + " Use code PODCAST for more.", variant_of=parent),
+        body(text_template=TEXT + " Use code PODCAST for more.", variant_of=parent, **scope),
         INSTANCE_C,
         IP_C,
     )
@@ -219,6 +236,9 @@ async def test_a_restored_variant_whose_parent_stays_unpublished_loses_its_link(
     )
     await unban(migrated_client)
     assert (await pattern(migrated_db, parent))["status"] == "hidden"
+    assert (await pattern(migrated_db, child.json()["community_id"]))["variant_of"] is None
+    if show_tier:
+        return
     feed = (await migrated_client.get("/v1/changes", params={"since": 0})).json()["changes"]
     linked = {c["community_id"]: c["pattern"]["variant_of"] for c in feed}
     assert linked[child.json()["community_id"]] is None

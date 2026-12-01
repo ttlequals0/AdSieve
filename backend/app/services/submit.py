@@ -7,7 +7,6 @@ import json
 from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
-from typing import Any
 
 from app.api.errors import rate_limited, rejected
 from app.core.database import Database, IntegrityViolation, Result, Row, Statement
@@ -78,6 +77,18 @@ INSERT_PATTERN = (
     + refusals.taken_down("?16", "?24")
     + ") AND NOT EXISTS (SELECT 1 FROM patterns r WHERE "
     + refusals.removed("?16", "?24")
+    + ") AND (?17 IS NULL OR EXISTS (SELECT 1 FROM patterns v WHERE v.community_id = ?17 "
+    "AND v.sponsor_key = ?8 AND v.source_language = ?11 AND (v.status = 'active' OR "
+    "(v.status = 'hidden' AND v.removal_reason IS NULL AND v.submitter_id = ?18 AND "
+    + _BANNED
+    + ")))) AND (?13 IS NULL OR EXISTS (SELECT 1 FROM ad_scope_networks "
+    "WHERE id = ?13 AND status = 'published' AND retired = 0)) "
+    "AND (?14 IS NULL OR EXISTS (SELECT 1 FROM ad_scope_platforms "
+    "WHERE id = ?14 AND status = 'published' AND retired = 0)) "
+    "AND NOT EXISTS (SELECT 1 FROM patterns h WHERE h.status = 'hidden' "
+    "AND h.submitter_id = ?18 AND h.canonical_hash = ?16 AND h.source_language = ?11 "
+    "AND h.sponsor_key = ?8 AND h.removal_reason IS NOT 'withdrawn' AND "
+    + _BANNED
     + ") RETURNING community_id, status"
 )
 # A pattern stored hidden is never logged.
@@ -289,7 +300,7 @@ async def _similarity_signal(
         if score > best:
             best_id, best = row["community_id"], score
     if best_id and best >= similarity.THRESHOLD:
-        await _notify_limited(
+        await events.notify_limited(
             db,
             notifier,
             events.EVENT_POSSIBLE_DUPLICATE,
@@ -351,7 +362,11 @@ async def submit_pattern(
         inserted = (await db.batch(statements))[insert_at].rows
         if not inserted:
             # A takedown or removal landed after the gates read; refuse as they now do.
-            late, _ = _judge(sub, await db.batch(_gate_reads(sub, prepared, writer)))
+            late, twin = _judge(sub, await db.batch(_gate_reads(sub, prepared, writer)))
+            if twin:
+                return await _confirm_existing(
+                    db, twin["id"], prepared, writer, stamp, limits.strike_threshold
+                )
             raise rejected(
                 late
                 or [
@@ -363,8 +378,9 @@ async def submit_pattern(
             )
     except IntegrityViolation:
         # A twin submission committed first; answer as its duplicate.
-        rows = (await db.batch(_gate_reads(sub, prepared, writer)))[0].rows
-        twin = next((r for r in rows if r["kind"] == "duplicate"), None)
+        late, twin = _judge(sub, await db.batch(_gate_reads(sub, prepared, writer)))
+        if late:
+            raise rejected(late) from None
         if twin is None:
             raise
         return await _confirm_existing(
@@ -382,17 +398,6 @@ async def submit_pattern(
     if inserted[0]["status"] == "active":
         _announce(db, notifier, sub, prepared, new_id, writer, first_time, variant, now)
     return SubmitOutcome(201, response)
-
-
-async def _notify_limited(
-    db: Database, notifier: Notifier, event: str, fields: dict[str, Any], window: str
-) -> None:
-    """Send an event unless its hourly allowance is spent; the first one over sends one notice."""
-    count = int((await rate_limits.bump(db, f"notify:{event}", window))["count"])
-    if count <= events.MAX_PER_EVENT_PER_HOUR:
-        notifier.notify(event, fields)
-    elif count == events.MAX_PER_EVENT_PER_HOUR + 1:
-        notifier.notify(events.EVENT_SUPPRESSED, {"event": event, "per_hour": count - 1})
 
 
 def _announce(
@@ -427,7 +432,7 @@ def _announce(
         if due
     ]
     for name, payload in queue:
-        notifier.schedule(_notify_limited(db, notifier, name, payload, window))
+        notifier.schedule(events.notify_limited(db, notifier, name, payload, window))
     if not variant:
         notifier.schedule(
             _similarity_signal(db, notifier, sub, prepared, community_id, writer, window)

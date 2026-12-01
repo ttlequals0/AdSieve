@@ -46,7 +46,7 @@
     "sponsor_key"
    ],
    "partial": 1,
-   "sql": "CREATE UNIQUE INDEX idx_patterns_duplicate ON patterns (canonical_hash, source_language, sponsor_key) WHERE status <> 'hidden' AND NOT (status = 'removed' AND removal_reason = 'withdrawn')",
+   "sql": "CREATE UNIQUE INDEX idx_patterns_duplicate ON patterns (canonical_hash, source_language, sponsor_key) WHERE status IN ('active', 'archived')",
    "table": "patterns",
    "unique": 1
   },

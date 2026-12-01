@@ -1,7 +1,8 @@
 # AdSieve, the community pattern server: design
 
 Status: design agreed. The server's read, write and admin routes and its two cleanup tasks are built.
-The scheduled jobs (backup, mirror export, dedupe, ad scope refresh) are not.
+The scheduled jobs (backup, mirror export, dedupe, ad scope refresh) are built.
+Their production credentials and schedules are not enabled. Refresh defaults to reports until the maintainer chooses thresholds.
 The app-side work for build steps 1 and 2 is itemized in
 [MinusPod app work, steps 1 and 2](minuspod-app-steps-1-2.md).
 
@@ -84,7 +85,7 @@ per month per account and lifts every limit above; moving to it needs no
 redesign.
 
 D1 is the source of truth. A public mirror of active patterns and a private
-daily backup of the whole database are planned, not built; see "pattern data,
+daily backup of the whole database are implemented in `jobs/`; see "pattern data,
 mirror and backup". D1's own point-in-time restore covers 7 days on the free tier.
 
 The server URL is a client setting, so an operator can point an install at a
@@ -136,7 +137,7 @@ migrations/          SQL files for D1
 contract/            OpenAPI document and fixtures
 scripts/             contract generator, seed import, vendoring, replay and CI scripts
 tests/               pytest suite, kept out of the Worker bundle
-jobs/                planned, not built: backup, mirror export, dedupe, ad scope refresh
+jobs/                backup, mirror export, dedupe, ad scope refresh
 docs/
 assets/
 ```
@@ -314,9 +315,10 @@ does not believe a claim of "new". It keeps three safeguards:
   or character chunks for scripts without word spacing. It never rejects. When
   a pattern submitted as new looks like a near-duplicate, the server publishes
   it and notifies the maintainer by webhook.
-- A scheduled job outside the Worker (planned, not built) will run the client's
-  Python comparison over the export and mark late duplicates and variants
-  through the admin API.
+- A scheduled job outside the Worker runs the client's Python comparison
+  over active patterns and marks late duplicates and variants through the
+  admin API. It keeps scopes separate and respects locked rows. Duplicate
+  linking and removal commit together, while the target is still active.
   This catches two honest clients submitting the same new ad between syncs.
 
 Variant text is never merged into an existing pattern. Anonymous input does
@@ -684,7 +686,7 @@ On the instance the lists live in `ad_scope_networks` and
 detector reads those tables. Instances validate IDs, names and signatures on
 sync like all other server data.
 
-Refresh job (planned, not built). A scheduled GitHub Actions job in the server repository downloads
+Refresh job. A scheduled GitHub Actions job in the server repository downloads
 the Podcast Index database file, computes the lists and pushes the result
 through the admin API. It cannot run in the Worker: the file is several GB.
 Podcast Index is the only source.
@@ -695,7 +697,9 @@ Podcast Index is the only source.
   the minimum from that. It is a job setting.
 - IDs are append-only. The job adds entries and marks them retired. It never
   renames or removes one.
-- Ad platforms are added automatically once they pass the minimum.
+- Ad platforms with reviewed name/signature mappings in
+  `jobs/platform-candidates.json` are added automatically once they pass the
+  minimum. Unknown domains appear in reports and are not assumed to be ad platforms.
 - Networks are proposed by webhook and added only after approval through the
   admin API. Publisher is not a consistent key: feeds carry an author name, an
   owner name, an owner email and a copyright line, all free text. On its first
@@ -703,8 +707,8 @@ Podcast Index is the only source.
   domain and author name, and reports each grouping side by side. The
   maintainer picks the key from that. Until then the app's 16 networks remain
   the list.
-- The first thing the job confirms is which of these fields the Podcast Index
-  file carries.
+- Each report lists the source columns and unavailable fields. Unknown shows
+  stay unchanged; only shows matched in the dump can be archived or resumed.
 
 Pruning:
 
@@ -723,8 +727,9 @@ Pruning:
   so the content is gone and the same text is still refused. Cached sync pages
   can keep serving it for up to the cache lifetime: 300 s for a full sync, shows
   and ad scopes, 60 s for a delta. An instance that already synced it keeps it
-  until its next sync. Once the mirror and the backups exist, the text leaves
-  the public mirror on the next export and the private backups within 30 days.
+  until its next sync. The text leaves the current public mirror on the next
+  export. Old GitHub objects and copies can remain accessible. Backup expiry
+  runs daily and the bucket lifecycle remains active if the job stops.
 - Submissions and votes stored hidden under a shadowban are deleted after 90
   days (`hidden_retention_days`) by an hourly cron task, in batches of at most
   100 patterns and 500 votes per run. A second hourly task deletes up to 1000
@@ -862,8 +867,9 @@ the maintainer uses curl or a small script in the server repository.
 | `POST /admin/patterns/{id}/remove` | Remove with a reason and an optional note, including `takedown`. A takedown empties the text and keeps the hash under both stopword modes. Removing a removed pattern is 409, except as a takedown |
 | `POST /admin/patterns/{id}/restore` | Republish a removed pattern, clear its counted strikes and lock it, so the same votes cannot remove it until an admin unlocks. 409 for taken-down text, text removed under another pattern, text another pattern holds, or a row with no other-mode hash yet |
 | `POST /admin/patterns/{id}/lock` | Make the pattern immune to strikes. `DELETE` unlocks |
-| `GET/POST /admin/ad-scopes` | Read candidates with counts; add, approve or retire a network or ad platform. Meant for the planned refresh job |
-| `POST /admin/patterns/{id}/link` | Mark a pattern as a duplicate or variant of another with the same sponsor and language. Meant for the planned dedupe job |
+| `GET/POST /admin/ad-scopes` | Read candidates; add, approve, retire or refresh a scope. Refresh updates counts and can reactivate a published scope |
+| `POST /admin/patterns/{id}/link` | Link to an active pattern with the same sponsor and language. Optional `remove_duplicate` removes an unlocked duplicate atomically |
+| `POST /admin/shows/{show_hash}/archive` | Archive a known show or resume eligible patterns when it returns |
 | `GET /admin/submitters/{public_id}` | Submissions and votes for one submitter |
 | `POST /admin/submitters/{public_id}/shadowban` | Ban or unban a submitter |
 | `POST /admin/ip-hashes/{hash}/shadowban` | Ban or unban every write from an IP hash. Covers an abuser who keeps generating new IDs |
@@ -914,6 +920,7 @@ Worker.
 | `Pattern Removed` | A pattern is removed by strikes |
 | `Unknown Sponsor` | A published pattern's sponsor is not in the seed list |
 | `Possible Duplicate` | A pattern submitted as new trips the similarity signal |
+| `Network Proposed` | A network candidate is added for review |
 | `Notifications Suppressed` | An event name has sent 5 webhooks in one UTC hour. One notice goes out and the rest of that hour are dropped |
 
 ## Decision: abuse limits
@@ -981,8 +988,8 @@ Other limits:
 | `ad_scope_networks`, `ad_scope_platforms` | ID, name, signatures, position, added-in version, retired, status (published or candidate), active show count |
 | `settings` | Rate caps, strike threshold, hidden retention days, vocabulary and ad scope versions, the change log floor |
 
-The status `archived` is in the schema for a dead show's patterns. Nothing sets
-it yet.
+The refresh job archives a dead show's active patterns through the admin API.
+When it returns, only patterns that pass the stored hash and ban checks resume.
 
 Migrations are plain SQL in `migrations/`, applied in name order:
 
@@ -993,11 +1000,13 @@ Migrations are plain SQL in `migrations/`, applied in name order:
 | `0003_votes_and_rate_limits.sql` | Votes and rate counters |
 | `0004_seed_ad_scopes.sql` | The 10 ad platforms and 16 networks of MinusPod's built-in lists, published at version 1 |
 | `0005_writer_columns_and_indexes.sql` | `ip_hash`, `removal_note`, `canonical_text`, `other_hash` and `void` columns, supporting indexes, the duplicate index that frees withdrawn text, the attempt cap setting |
+| `0006_published_duplicate_index.sql` | Limits duplicate uniqueness to active and archived rows, allowing a takedown to erase withdrawn and resubmitted copies |
 
 `tests/schema_snapshot.json` pins the schema these files produce, for a fresh
 database and for one at 0003 holding the seed patterns, and a test fails when
 either differs. The deployed database stopped at 0003 and applies 0004 and
-0005 as they are. A local database past 0003 must be recreated.
+0005 and 0006 in order. Only databases using the discarded development
+migrations need recreation; the current 0005 schema upgrades in place.
 
 ## Decision: pattern data, mirror and backup
 
@@ -1024,18 +1033,23 @@ No pattern data stays in the main repository.
   logs that quietly and changes nothing, so the instance keeps the patterns it
   has and receives no more until it is upgraded.
 
-Public mirror (planned, not built). The pattern repository holds the server code on `main` with
+Public mirror. The pattern repository holds the server code on `main` with
 normal history, and the catalog on a `data` branch that each export replaces
-with a single fresh commit. The branch has no history, so a takedown removes
-the text completely on the next export. The mirror holds active patterns only.
+with a single fresh commit. A takedown removes text from the current catalog
+on the next export. Old objects, caches, forks and copies can remain accessible.
+Replacing branch history does not guarantee their deletion; see
+[GitHub's deletion limits](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository).
+The mirror holds active patterns only and omits writer IDs and IP hashes.
 
-Private backup (planned, not built). A scheduled GitHub Actions job in the pattern repository
+Private backup. A scheduled GitHub Actions job in the pattern repository
 exports the whole database daily to a private Backblaze B2 bucket. A bucket
-lifecycle rule deletes copies after 30 days. The backup holds everything,
+lifecycle rule expires uploads within a configured 30 day window, with daily
+cleanup of versions at least 30 days old. The job verifies bucket privacy and
+the lifecycle before uploading. The backup holds everything,
 including votes, bans, hidden submissions, removed patterns, hashed instance
-IDs and IP hashes. A restore loses at most one day. Deleted content, taken-down
-text included, is gone from backups within 30 days, and the transparency
-documentation says so.
+IDs and IP hashes. Successful daily backups provide a recovery point from
+the preceding day. Failed runs require attention. B2 applies lifecycle rules
+periodically, so deletion at the age boundary is not instantaneous.
 
 ## Decision: consent and defaults
 
@@ -1173,14 +1187,14 @@ into work items in the companion document for the MinusPod app.
    review in Pattern Cleanup.
 3. **Server.** Starts with deploying the skeleton to measure CPU time on the
    free tier (not yet done). An API contract with request and response fixtures comes next, and both
-   repositories test against it (built: `contract/`, version 0.13.0). The server is then built as one piece, with
+   repositories test against it (built: `contract/`, version 0.14.0). The server is then built as one piece, with
    moderation from the first day:
    - database and seed import, with tags and language fixed offline (built)
    - sync, ad scopes and show lookup (built)
    - submit with its gates, votes and strikes (built)
    - admin API, shadowban and notifications (built)
-   - the `data` branch mirror and the B2 backup (planned)
-   - the scheduled dedupe job and the ad scope refresh from Podcast Index (planned)
+   - the `data` branch mirror and the B2 backup (built, not enabled)
+   - the scheduled dedupe job and the ad scope refresh from Podcast Index (built, not enabled)
 4. **App sync against the server,** with the consent prompt and the System
    health row.
 5. **App submit.** The review step with cleanup and client-side dedupe.
@@ -1301,5 +1315,5 @@ submission opens.
 1. The minimum active-show count for ad scopes, set after the first refresh
    run.
 2. The grouping key for networks, chosen after the first refresh runs.
-3. `pyproject.toml` has `requires-python = ">=3.13"` and mypy targets 3.13,
-   while CI runs Python 3.14. Settle the minimum version.
+
+Python 3.14 is the minimum for the package, tooling and CI.

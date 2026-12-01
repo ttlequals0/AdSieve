@@ -3,6 +3,7 @@ Takedown reaches every copy of the text and every status, and nothing republishe
 a hidden duplicate is not an error.
 """
 
+import pytest
 from httpx import AsyncClient
 
 from app.core.database import SqliteDatabase
@@ -15,6 +16,22 @@ from tests.write_helpers import INSTANCE_A, INSTANCE_B, INSTANCE_C, IP_A, IP_B, 
 async def takedown(client: AsyncClient, cid: str) -> None:
     done = await admin(client, "POST", f"/admin/patterns/{cid}/remove", {"reason": "takedown"})
     assert done.status_code == 200, done.text
+
+
+@pytest.mark.parametrize("target_old", [False, True])
+async def test_takedown_after_withdrawal_and_resubmission_erases_both_copies(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase, target_old: bool
+) -> None:
+    old = await publish(migrated_client)
+    assert (await vote(migrated_client, old, "down", (INSTANCE_B, IP_B))).json()["withdrawn"]
+    new = await publish(migrated_client)
+    await takedown(migrated_client, old if target_old else new)
+    rows = await migrated_db.fetch_all("SELECT status, removal_reason, text_template FROM patterns")
+    assert len(rows) == 2
+    assert all(
+        r == {"status": "removed", "removal_reason": "takedown", "text_template": ""} for r in rows
+    )
+    assert (await post(migrated_client, body())).json()["reasons"][0]["code"] == "taken_down"
 
 
 async def test_takedown_works_on_an_already_removed_pattern_and_tells_clients(

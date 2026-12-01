@@ -93,7 +93,35 @@ async def apply_action(db: Database, request: AdScopeActionRequest, now: str) ->
         )
         if row is None:
             raise not_found("entry")
-        if request.action == ScopeAction.approve:
+        if request.action == ScopeAction.refresh:
+            retired = row["retired"] if request.retired is None else int(request.retired)
+            if row["status"] == "candidate" and request.retired is not None:
+                raise invalid_state(
+                    "A candidate must be approved before it can be retired or reactivated."
+                )
+            name = request.name if request.name is not None else row["name"]
+            signatures = (
+                json.dumps(request.signatures)
+                if request.signatures is not None
+                else row["signatures"]
+            )
+            change = (
+                f"UPDATE {table} SET active_show_count = ?2, name = ?3, signatures = ?4, retired = ?5 WHERE id = ?1",  # noqa: S608 - table is selected from a fixed mapping
+                [request.id, request.active_show_count, name, signatures, retired],
+            )
+            changed = (name, json.loads(signatures), retired) != (
+                row["name"],
+                json.loads(row["signatures"]),
+                row["retired"],
+            )
+            if row["status"] != "published" or not changed:
+                bump = []
+            state = (
+                ScopeState.candidate
+                if row["status"] == "candidate"
+                else (ScopeState.retired if retired else ScopeState.published)
+            )
+        elif request.action == ScopeAction.approve:
             if row["status"] != "candidate":
                 raise invalid_state("Only a candidate can be approved.")
             change = (

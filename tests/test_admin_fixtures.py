@@ -51,6 +51,10 @@ async def seed_state(db: SqliteDatabase, entry: dict[str, Any]) -> None:
     pattern = base()
     if status == 401 or op == "admin_shadowban_ip_hash":
         return
+    if op == "admin_archive_show":
+        if status == 200:
+            await seed.put_show(db, load(entry["request"])["path_params"]["show_hash"])
+        return
     if op == "admin_get_ad_scopes" or op == "admin_ad_scope_action":
         await seed_scopes(db, name)
         return
@@ -115,7 +119,7 @@ async def seed_state(db: SqliteDatabase, entry: dict[str, Any]) -> None:
     if op == "admin_restore_pattern" and name == "text_in_use":
         await seed.put_admin_pattern(db, pattern, community_id=OTHER)
     if op == "admin_link_pattern":
-        if name == "variant":
+        if name in ("variant", "duplicate_remove"):
             await seed.put_admin_pattern(
                 db,
                 pattern,

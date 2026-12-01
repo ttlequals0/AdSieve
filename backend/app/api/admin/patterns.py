@@ -16,8 +16,10 @@ from app.models.admin import (
     LinkRequest,
     PatternActionResponse,
     RemoveRequest,
+    ShowArchiveRequest,
+    ShowArchiveResponse,
 )
-from app.models.common import CommunityId, PatternStatus, PublicSubmitterId, SponsorMatch
+from app.models.common import CommunityId, PatternStatus, PublicSubmitterId, Sha256Hex, SponsorMatch
 from app.services import moderation
 from app.utils.clock import iso
 
@@ -109,3 +111,15 @@ async def link_pattern(
 ) -> JSONResponse:
     """Mark a pattern as a duplicate or variant of another. Used by the scheduled dedupe job."""
     return no_store({"pattern": await moderation.link_pattern(db, community_id, body, iso(now))})
+
+
+@router.post(
+    "/shows/{show_hash}/archive",
+    operation_id="admin_archive_show",
+    response_model=ShowArchiveResponse,
+    responses=error_responses(401, 404, 422),
+)
+async def archive_show(
+    show_hash: Annotated[Sha256Hex, Path()], body: ShowArchiveRequest, db: Db, now: Now
+) -> JSONResponse:
+    return no_store(await moderation.archive_show(db, show_hash, body.archived, iso(now)))

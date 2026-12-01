@@ -63,6 +63,16 @@ class LinkKind(StrEnum):
 class LinkRequest(ContractModel):
     kind: LinkKind
     target: CommunityId = Field(description="The pattern this one duplicates or varies.")
+    remove_duplicate: bool = Field(
+        default=False,
+        description="Atomically remove an unlocked duplicate after linking it to an active target.",
+    )
+
+    @model_validator(mode="after")
+    def _removal_kind(self) -> Self:
+        if self.remove_duplicate and self.kind != LinkKind.duplicate:
+            raise ValueError("remove_duplicate requires a duplicate link")
+        return self
 
 
 class PatternActionResponse(ContractModel):
@@ -129,6 +139,7 @@ class ScopeAction(StrEnum):
     add = "add"
     approve = "approve"
     retire = "retire"
+    refresh = "refresh"
 
 
 class ScopeState(StrEnum):
@@ -159,12 +170,27 @@ class AdScopeActionRequest(ContractModel):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     signatures: list[Signature] | None = Field(default=None, max_length=MAX_SIGNATURES)
     active_show_count: int | None = Field(default=None, ge=0)
+    retired: bool | None = None
 
     @model_validator(mode="after")
     def _add_needs_details(self) -> Self:
         if self.action == ScopeAction.add and (self.name is None or self.signatures is None):
             raise ValueError("add needs name and signatures")
+        if self.action == ScopeAction.refresh and self.active_show_count is None:
+            raise ValueError("refresh needs active_show_count")
+        if self.retired is not None and self.action != ScopeAction.refresh:
+            raise ValueError("retired applies only to refresh")
         return self
+
+
+class ShowArchiveRequest(ContractModel):
+    archived: bool
+
+
+class ShowArchiveResponse(ContractModel):
+    show_hash: Sha256Hex
+    archived: bool
+    changed: int = Field(ge=0)
 
 
 class AdScopeActionResponse(ContractModel):

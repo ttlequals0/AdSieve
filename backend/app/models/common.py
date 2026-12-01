@@ -9,7 +9,7 @@ from typing import Annotated
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 # Bump on any change to openapi.json or the fixtures. See contract/README.md.
-CONTRACT_VERSION = "0.13.0"
+CONTRACT_VERSION = "0.14.0"
 
 # Limits from docs/design.md, "Decision: submission" and "Decision: abuse limits".
 TEXT_MIN_CHARS = 50
@@ -105,7 +105,7 @@ class PatternStatus(StrEnum):
     active = "active"
     hidden = "hidden"
     removed = "removed"
-    archived = "archived"  # the design reserves it for a dead show's patterns; nothing sets it yet
+    archived = "archived"
 
 
 class RemovalReason(StrEnum):

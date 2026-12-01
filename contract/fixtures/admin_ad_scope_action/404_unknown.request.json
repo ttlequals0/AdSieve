@@ -1,0 +1,12 @@
+{
+  "headers": {
+    "Authorization": "Bearer example-admin-token-0123456789abcdef"
+  },
+  "path_params": {},
+  "query": {},
+  "body": {
+    "action": "approve",
+    "kind": "network",
+    "id": "unknown_network"
+  }
+}

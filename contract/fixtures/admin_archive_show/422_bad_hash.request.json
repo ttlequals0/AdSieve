@@ -1,0 +1,12 @@
+{
+  "headers": {
+    "Authorization": "Bearer example-admin-token-0123456789abcdef"
+  },
+  "path_params": {
+    "show_hash": "bad"
+  },
+  "query": {},
+  "body": {
+    "archived": true
+  }
+}

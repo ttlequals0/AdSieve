@@ -16,13 +16,16 @@ from pathlib import Path
 from pydantic import SecretStr
 
 from app.config import Settings
+from app.core.database import SqliteDatabase
 from app.core.runtime import LoopBackground, install, runtime
 from app.services.notifications import (
     EVENT_REMOVED,
+    EVENT_SUPPRESSED,
     SIGNATURE_HEADER,
     NullNotifier,
     WebhookNotifier,
     escape_text,
+    notify_limited,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -93,6 +96,16 @@ async def test_no_secret_means_no_signature_header() -> None:
     notifier.notify(EVENT_REMOVED, {})
     await background.run()
     assert SIGNATURE_HEADER not in sender.calls[0][2]
+
+
+async def test_suppression_notice_keeps_its_event_name(migrated_db: SqliteDatabase) -> None:
+    notifier, sender, background = make([200] * 6)
+    for _ in range(7):
+        await notify_limited(migrated_db, notifier, EVENT_REMOVED, {}, "2026-11-30T12")
+    await background.run()
+    payloads = [json.loads(call[1]) for call in sender.calls]
+    assert [p["event"] for p in payloads] == [EVENT_REMOVED] * 5 + [EVENT_SUPPRESSED]
+    assert payloads[-1]["suppressed_event"] == EVENT_REMOVED
 
 
 async def test_retries_once_on_server_error_and_swallows_failures() -> None:

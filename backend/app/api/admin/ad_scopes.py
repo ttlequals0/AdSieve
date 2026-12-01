@@ -8,12 +8,19 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 
-from app.api.deps import get_now
+from app.api.deps import get_notifier, get_now
 from app.api.errors import error_responses, no_store
 from app.core.database import Database, get_db
-from app.models.admin import AdminAdScopes, AdScopeActionRequest, AdScopeActionResponse
+from app.models.admin import (
+    AdminAdScopes,
+    AdScopeActionRequest,
+    AdScopeActionResponse,
+    ScopeAction,
+    ScopeKind,
+)
 from app.services import admin_scopes
-from app.utils.clock import iso
+from app.services.notifications import EVENT_NETWORK_PROPOSED, Notifier, notify_limited
+from app.utils.clock import hour_window, iso
 
 router = APIRouter()
 
@@ -33,12 +40,28 @@ async def get_ad_scopes(db: Annotated[Database, Depends(get_db)]) -> JSONRespons
     "/ad-scopes",
     operation_id="admin_ad_scope_action",
     response_model=AdScopeActionResponse,
-    responses=error_responses(401, 409, 422),
+    responses=error_responses(401, 404, 409, 422),
 )
 async def ad_scope_action(
     body: AdScopeActionRequest,
     db: Annotated[Database, Depends(get_db)],
     now: Annotated[datetime, Depends(get_now)],
+    notifier: Annotated[Notifier, Depends(get_notifier)],
 ) -> JSONResponse:
     """Add, approve or retire a network or ad platform."""
-    return no_store(await admin_scopes.apply_action(db, body, iso(now)))
+    result = await admin_scopes.apply_action(db, body, iso(now))
+    if notifier.enabled and body.action == ScopeAction.add and body.kind == ScopeKind.network:
+        notifier.schedule(
+            notify_limited(
+                db,
+                notifier,
+                EVENT_NETWORK_PROPOSED,
+                {
+                    "id": body.id,
+                    "name": body.name or "",
+                    "active_show_count": body.active_show_count or 0,
+                },
+                hour_window(now),
+            )
+        )
+    return no_store(result)

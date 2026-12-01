@@ -14,7 +14,9 @@ from typing import Any, Protocol
 
 from pydantic import SecretStr
 
+from app.core.database import Database
 from app.core.runtime import Background, HttpSender
+from app.services import rate_limits
 from app.utils.clock import iso
 
 logger = logging.getLogger(__name__)
@@ -23,12 +25,14 @@ EVENT_FIRST_PUBLISH = "Pattern Published First Time"
 EVENT_REMOVED = "Pattern Removed"
 EVENT_UNKNOWN_SPONSOR = "Unknown Sponsor"
 EVENT_POSSIBLE_DUPLICATE = "Possible Duplicate"
+EVENT_NETWORK_PROPOSED = "Network Proposed"
 EVENT_SUPPRESSED = "Notifications Suppressed"
 EVENTS = (
     EVENT_FIRST_PUBLISH,
     EVENT_REMOVED,
     EVENT_UNKNOWN_SPONSOR,
     EVENT_POSSIBLE_DUPLICATE,
+    EVENT_NETWORK_PROPOSED,
     EVENT_SUPPRESSED,
 )
 # The coalescing rule: at most this many webhooks per event name per UTC hour. The first one
@@ -51,6 +55,16 @@ class Notifier(Protocol):
     def notify(self, event: str, fields: dict[str, Any]) -> None: ...
 
     def schedule(self, work: Awaitable[None]) -> None: ...
+
+
+async def notify_limited(
+    db: Database, notifier: Notifier, event: str, fields: dict[str, Any], window: str
+) -> None:
+    count = int((await rate_limits.bump(db, f"notify:{event}", window))["count"])
+    if count <= MAX_PER_EVENT_PER_HOUR:
+        notifier.notify(event, fields)
+    elif count == MAX_PER_EVENT_PER_HOUR + 1:
+        notifier.notify(EVENT_SUPPRESSED, {"suppressed_event": event, "per_hour": count - 1})
 
 
 class NullNotifier:

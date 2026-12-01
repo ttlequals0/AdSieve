@@ -103,12 +103,39 @@ async def test_three_distinct_strikes_remove_and_log_once(
     )
     log = await migrated_db.fetch_all("SELECT op FROM changes WHERE community_id = ?", [cid])
     assert log == [{"op": "remove"}]
-    assert notifier.names() == [events.EVENT_REMOVED]
-    assert notifier.events[0][1]["reason"] == "strikes"
+    await notifier.drain()
+    assert notifier.names().count(events.EVENT_REMOVED) == 1
+    assert (
+        next(fields for name, fields in notifier.events if name == events.EVENT_REMOVED)["reason"]
+        == "strikes"
+    )
     feed = (await migrated_client.get("/v1/changes", params={"since": 0})).json()
     assert feed["changes"] == []  # a full sync lists active patterns only
     delta = (await migrated_client.get("/v1/changes", params={"since": 1})).json()
     assert [(c["op"], c.get("reason")) for c in delta["changes"]] == [("remove", "strikes")]
+
+
+async def test_strike_removal_notifications_share_the_hourly_cap(
+    migrated_client: AsyncClient, notifier: RecordingNotifier
+) -> None:
+    for n in range(7):
+        response = await post(
+            migrated_client,
+            body(text_template=body()["text_template"] + f" Offer {n}."),
+            INSTANCE_B,
+            IP_B,
+        )
+        cid = response.json()["community_id"]
+        for who in ((INSTANCE_A, IP_A), D, E):
+            assert (await vote(migrated_client, cid, "down", who)).status_code == 200
+        await notifier.drain()
+    assert notifier.names().count(events.EVENT_REMOVED) == 5
+    suppressed = [
+        fields
+        for name, fields in notifier.events
+        if name == events.EVENT_SUPPRESSED and fields["suppressed_event"] == events.EVENT_REMOVED
+    ]
+    assert len(suppressed) == 1
 
 
 async def test_shared_ip_hash_counts_once(
@@ -425,7 +452,8 @@ async def test_two_votes_racing_for_the_last_strike(
     row = await pattern(migrated_db, cid)
     assert (row["status"], row["counted_strikes"]) == ("removed", 3)
     assert await migrated_db.fetch_all("SELECT op FROM changes") == [{"op": "remove"}]
-    assert notifier.names() == [events.EVENT_REMOVED]
+    await notifier.drain()
+    assert notifier.names().count(events.EVENT_REMOVED) == 1
 
 
 async def test_a_ban_landing_before_the_write_stops_the_strike_counting(

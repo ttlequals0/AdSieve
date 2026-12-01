@@ -127,7 +127,7 @@ async def get_changes(db: Database, since: int, limit: int) -> ChangesPage:
         return ChangesPage(None, floor, ahead=True)
     if 0 < since < floor:
         return ChangesPage(None, floor)
-    next_seq = row["last"] if row["last"] is not None else since
+    next_seq = row["last"] if row["n"] > limit else int(row["max_seq"])
     more = "true" if row["n"] > limit else "false"
     body = (
         f'{{"changes":{row["changes"]},"next":{next_seq},"has_more":{more},'

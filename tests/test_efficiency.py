@@ -5,6 +5,7 @@ Round trips on the submit path: cap refusals before the gates, and a ban that la
 from collections.abc import Sequence
 from typing import Any
 
+import pytest
 from httpx import AsyncClient
 
 from app.core.database import CountingDatabase, Result, SqliteDatabase, Statement, get_db
@@ -12,7 +13,7 @@ from app.main import app
 from app.services import submit
 from tests import seed_helpers as seed
 from tests.test_submit_route import body, post
-from tests.write_helpers import INSTANCE_A, INSTANCE_B, IP_A, IP_B, pub
+from tests.write_helpers import INSTANCE_A, INSTANCE_B, IP_A, IP_B, Interleaver, iph, pub
 
 
 class BanDuringSubmit:
@@ -96,3 +97,66 @@ async def test_a_submission_with_a_variant_link_and_a_scope_reads_once(
     response = await post(migrated_client, data, INSTANCE_A, IP_A)
     assert response.status_code == 201, response.text
     assert counting.queries == 5
+
+
+@pytest.mark.parametrize("changed", ["parent", "scope"])
+async def test_submit_rechecks_mutable_gates_inside_its_write(
+    migrated_db: SqliteDatabase, migrated_client: AsyncClient, changed: str
+) -> None:
+    parent = (await post(migrated_client, body())).json()["community_id"]
+    wrapped = Interleaver(migrated_db)
+
+    async def mutate() -> None:
+        if changed == "parent":
+            await migrated_db.execute(
+                "UPDATE patterns SET status = 'removed', removal_reason = 'other' WHERE community_id = ?",
+                [parent],
+            )
+        else:
+            await migrated_db.execute(
+                "UPDATE ad_scope_platforms SET retired = 1 WHERE id = 'megaphone'"
+            )
+
+    async def arm_write() -> None:
+        wrapped.arm(mutate)
+
+    wrapped.arm(arm_write)
+    app.dependency_overrides[get_db] = lambda: wrapped
+    result = await post(
+        migrated_client,
+        body(
+            text_template=body()["text_template"] + " Another line.",
+            variant_of=parent,
+            tier="ad_platform",
+            ad_platform_id="megaphone",
+        ),
+    )
+    assert result.status_code == 422
+    assert result.json()["reasons"][0]["code"] == (
+        "variant_link" if changed == "parent" else "tier"
+    )
+    assert (await migrated_db.fetch_one("SELECT COUNT(*) AS n FROM patterns"))["n"] == 1
+
+
+async def test_concurrent_hidden_submissions_return_the_same_id(
+    migrated_db: SqliteDatabase, migrated_client: AsyncClient
+) -> None:
+    await migrated_db.execute(
+        "INSERT INTO ip_bans (ip_hash, banned_at) VALUES (?, 'x')", [iph(IP_A)]
+    )
+    wrapped = Interleaver(migrated_db)
+    inner = []
+
+    async def twin() -> None:
+        inner.append(await post(migrated_client, body()))
+
+    async def arm_write() -> None:
+        wrapped.arm(twin)
+
+    wrapped.arm(arm_write)
+    app.dependency_overrides[get_db] = lambda: wrapped
+    result = await post(migrated_client, body())
+    assert inner[0].status_code == 201 and result.status_code == 200
+    assert result.json()["community_id"] == inner[0].json()["community_id"]
+    assert (await migrated_db.fetch_one("SELECT COUNT(*) AS n FROM patterns"))["n"] == 1
+    assert await migrated_db.fetch_all("SELECT * FROM changes") == []

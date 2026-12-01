@@ -13,7 +13,7 @@ from app.services import rate_limits, strikes
 from app.services.limits import LIMIT_COLUMNS, limits_from_row
 from app.services.notifications import Notifier
 from app.services.submit import Writer
-from app.utils.clock import iso
+from app.utils.clock import hour_window, iso
 
 PATTERN_SQL = (
     "SELECT p.status, p.removal_reason, p.submitter_id, p.sponsor, p.source_language, "  # noqa: S608 - interpolates fixed constants only, never input
@@ -60,15 +60,20 @@ async def cast_vote(
     )
     results = await db.batch(statements)
     if strikes.removed_in(results, strike_at) and notifier.enabled:
-        notifier.notify(
-            events.EVENT_REMOVED,
-            {
-                "pattern_id": community_id,
-                "sponsor": pattern["sponsor"] or "",
-                "language": pattern["source_language"],
-                "reason": "strikes",
-                "strikes": limits.strike_threshold,
-            },
+        notifier.schedule(
+            events.notify_limited(
+                db,
+                notifier,
+                events.EVENT_REMOVED,
+                {
+                    "pattern_id": community_id,
+                    "sponsor": pattern["sponsor"] or "",
+                    "language": pattern["source_language"],
+                    "reason": "strikes",
+                    "strikes": limits.strike_threshold,
+                },
+                hour_window(now),
+            )
         )
     return VoteResponse(
         community_id=community_id,

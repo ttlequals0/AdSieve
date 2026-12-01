@@ -87,6 +87,17 @@
             ],
             "title": "Name"
           },
+          "retired": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retired"
+          },
           "signatures": {
             "anyOf": [
               {
@@ -740,6 +751,12 @@
           "kind": {
             "$ref": "#/components/schemas/LinkKind"
           },
+          "remove_duplicate": {
+            "default": false,
+            "description": "Atomically remove an unlocked duplicate after linking it to an active target.",
+            "title": "Remove Duplicate",
+            "type": "boolean"
+          },
           "target": {
             "description": "The pattern this one duplicates or varies.",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
@@ -1206,7 +1223,8 @@
         "enum": [
           "add",
           "approve",
-          "retire"
+          "retire",
+          "refresh"
         ],
         "title": "ScopeAction",
         "type": "string"
@@ -1320,6 +1338,46 @@
           "restored"
         ],
         "title": "ShadowbanResponse",
+        "type": "object"
+      },
+      "ShowArchiveRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "archived"
+        ],
+        "title": "ShowArchiveRequest",
+        "type": "object"
+      },
+      "ShowArchiveResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "changed": {
+            "minimum": 0.0,
+            "title": "Changed",
+            "type": "integer"
+          },
+          "show_hash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Show Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "show_hash",
+          "archived",
+          "changed"
+        ],
+        "title": "ShowArchiveResponse",
         "type": "object"
       },
       "ShowEntry": {
@@ -1718,7 +1776,7 @@
   "info": {
     "description": "Community pattern server for MinusPod",
     "title": "AdSieve",
-    "version": "0.13.0"
+    "version": "0.14.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -1791,6 +1849,16 @@
               }
             },
             "description": "Missing or wrong admin token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such pattern, submitter or entry."
           },
           "409": {
             "content": {
@@ -2438,6 +2506,84 @@
           }
         ],
         "summary": "Restore Pattern",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/shows/{show_hash}/archive": {
+      "post": {
+        "operationId": "admin_archive_show",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "show_hash",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Show Hash",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShowArchiveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShowArchiveResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or wrong admin token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such pattern, submitter or entry."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Refused. `code` says why; `reasons` lists gate failures."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Archive Show",
         "tags": [
           "admin"
         ]
