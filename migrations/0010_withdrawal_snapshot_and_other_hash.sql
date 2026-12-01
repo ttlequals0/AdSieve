@@ -26,3 +26,10 @@ WHERE withdrawn_struck = 1 AND (SELECT COUNT(*) FROM withdrawal_strikes w WHERE 
 -- The hash of the text under the other stopword mode, so a restore applies the same refusals as a
 -- submission. NULL on earlier rows; an unban restore fills them in from the stored text first.
 ALTER TABLE patterns ADD COLUMN other_hash TEXT;
+
+-- 0006 left a banned voter's uncounted downvote open so an unban could count it. Where the
+-- pattern is locked or not active such a vote would count after an unban and an unlock, which a
+-- vote cast today never does (it is stored void), so void them now.
+UPDATE votes SET void = 1 WHERE value = 'down' AND void = 0 AND counted = 0
+    AND EXISTS (SELECT 1 FROM patterns p WHERE p.community_id = votes.community_id
+                AND (p.locked = 1 OR p.status <> 'active'));
