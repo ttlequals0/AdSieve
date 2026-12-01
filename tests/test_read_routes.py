@@ -13,6 +13,8 @@ from httpx import AsyncClient
 from app.core.database import SqliteDatabase
 from app.services import catalog
 from tests import seed_helpers as seed
+from tests.test_submit_route import TEXT, body, post
+from tests.write_helpers import INSTANCE_A, IP_A
 
 FIXTURES = Path(__file__).resolve().parent.parent / "contract" / "fixtures"
 INDEX = json.loads((FIXTURES / "index.json").read_text(encoding="ascii"))["fixtures"]
@@ -315,3 +317,26 @@ async def test_a_show_with_no_active_pattern_is_not_listed(
         "INSERT INTO shows (show_hash, first_seen) VALUES (?, 'x')", ["ab" * 32]
     )
     assert (await migrated_client.get("/v1/shows/abab")).json()["shows"] == []
+
+
+async def test_avg_duration_is_pinned_in_both_builders(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    """SQLite writes a float with 15 significant digits, Python with the shortest round trip."""
+    durations = [0.1 + 0.2, 38.123456789012345, 1e-7, 123.0]
+    for n, value in enumerate(durations):
+        sent = body(text_template=TEXT + f" Offer {n}.", avg_duration=value)
+        assert (await post(migrated_client, sent, INSTANCE_A, IP_A)).status_code == 201
+    page = await catalog.get_changes(migrated_db, 0, 100)
+    assert page.body is not None
+    raw = page.body
+    for text in ("0.3,", "38.1234567890123,", "1.0e-07,", "123.0,"):
+        assert f'"avg_duration":{text}' in raw
+    from_sql = [c["pattern"]["avg_duration"] for c in json.loads(raw)["changes"]]
+    rows = await migrated_db.fetch_all(
+        f"SELECT {catalog.PATTERN_COLUMNS} FROM patterns p ORDER BY p.created_at, p.community_id"  # noqa: S608 - interpolates fixed constants only, never input
+    )
+    from_python = [catalog.pattern_dict(r)["avg_duration"] for r in rows]
+    assert from_python == durations
+    for sql_value, exact in zip(from_sql, durations, strict=True):
+        assert abs(sql_value - exact) <= 1e-9 * max(1.0, exact)
