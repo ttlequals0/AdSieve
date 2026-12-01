@@ -40,33 +40,38 @@ async def refused(client: AsyncClient, data: dict[str, Any]) -> list[dict[str, A
     return reasons
 
 
-async def test_the_reviewers_attack_variant_is_refused(migrated_client: AsyncClient) -> None:
-    reasons = await refused(
+async def dropped(client: AsyncClient, data: dict[str, Any]) -> list[tuple[str, int, str]]:
+    """Post a pattern that must be accepted (created or duplicate), and return what it dropped."""
+    response = await post(client, data, INSTANCE_C, IP_C)
+    assert response.status_code in (200, 201), response.text
+    return [(d["side"], d["index"], d["reason"]) for d in response.json()["dropped_variants"]]
+
+
+async def test_the_reviewers_attack_variant_is_dropped(migrated_client: AsyncClient) -> None:
+    got = await dropped(
         migrated_client,
         body(
             intro_variants=["thanks so much for listening to the show", ""],
             sponsor_tags=["universal"],
         ),
     )
-    assert [(r["code"], r["field"]) for r in reasons] == [("variants", "intro_variants")]
-    only_empty = await refused(migrated_client, body(intro_variants=[TEXT[:60], ""]))
-    assert "shorter than 20 characters" in only_empty[0]["message"]
+    assert got == [("intro", 0, "no_overlap"), ("intro", 1, "too_short")]
 
 
 @pytest.mark.parametrize(
-    ("field", "variant"),
+    ("field", "variant", "reason"),
     [
-        ("intro_variants", ""),
-        ("intro_variants", " " * 30),
-        ("outro_variants", "thanks so much for listening to the show"),
-        ("intro_variants", "!!!!!!!!!!!!!!!!!!!!!!"),
+        ("intro_variants", "", "too_short"),
+        ("intro_variants", " " * 30, "too_short"),
+        ("outro_variants", "thanks so much for listening to the show", "no_overlap"),
+        ("intro_variants", "!!!!!!!!!!!!!!!!!!!!!!", "no_words"),
     ],
 )
-async def test_variants_that_do_not_belong_are_refused(
-    migrated_client: AsyncClient, field: str, variant: str
+async def test_variants_that_do_not_belong_are_dropped(
+    migrated_client: AsyncClient, field: str, variant: str, reason: str
 ) -> None:
-    reasons = await refused(migrated_client, body(**{field: [variant]}))
-    assert [r["code"] for r in reasons] == ["variants"] and reasons[0]["field"] == field
+    side = field.split("_")[0]
+    assert await dropped(migrated_client, body(**{field: [variant]})) == [(side, 0, reason)]
 
 
 async def test_real_variants_are_accepted(migrated_client: AsyncClient) -> None:
@@ -83,9 +88,9 @@ async def test_real_variants_are_accepted(migrated_client: AsyncClient) -> None:
 
 async def test_cjk_variants_follow_the_same_rule(migrated_client: AsyncClient) -> None:
     good = ja(intro_variants=[JA[:28], "この番組は Acme の提供で、お送りいたします。"])
-    assert (await post(migrated_client, good, INSTANCE_C, IP_C)).status_code == 201
+    assert await dropped(migrated_client, good) == []
     bad = ja(intro_variants=["ご視聴いただきありがとうございます、また来週お会いしましょう"])
-    assert [r["code"] for r in await refused(migrated_client, bad)] == ["variants"]
+    assert await dropped(migrated_client, bad) == [("intro", 0, "no_overlap")]
 
 
 def test_the_rule_in_numbers() -> None:
@@ -162,28 +167,26 @@ SHOW_INTRO = (
 )
 
 
-async def test_a_stopword_padded_variant_with_one_canonical_word_is_refused(
+async def test_a_stopword_padded_variant_with_one_canonical_word_is_dropped(
     migrated_client: AsyncClient,
 ) -> None:
     padded = "and the of to it is in this Acme and Acme"
-    reasons = await refused(
-        migrated_client, body(text_template=TEXT + " a", intro_variants=[padded])
-    )
-    assert "distinct words" in reasons[0]["message"]
+    got = await dropped(migrated_client, body(text_template=TEXT + " a", intro_variants=[padded]))
+    assert got == [("intro", 0, "too_few_words")]
 
 
 async def test_repeated_words_do_not_inflate_the_overlap(migrated_client: AsyncClient) -> None:
-    reasons = await refused(
+    got = await dropped(
         migrated_client,
         body(
             text_template=TEXT + " b",
             intro_variants=["welcome welcome welcome welcome welcome totally unrelated words"],
         ),
     )
-    assert "does not match the text" in reasons[0]["message"]
+    assert got == [("intro", 0, "no_overlap")]
 
 
-async def test_a_show_tier_variant_needs_no_sponsor_but_the_same_length_and_overlap(
+async def test_a_show_tier_variant_needs_no_sponsor_and_is_dropped_by_the_same_checks(
     migrated_client: AsyncClient,
 ) -> None:
     show = {
@@ -203,12 +206,12 @@ async def test_a_show_tier_variant_needs_no_sponsor_but_the_same_length_and_over
     padded = body(
         **{**show, "text_template": SHOW_INTRO + " x"}, intro_variants=["and the of to week"]
     )
-    assert "shorter than 20" in (await refused(migrated_client, padded))[0]["message"]
+    assert await dropped(migrated_client, padded) == [("intro", 0, "too_short")]
     padded = body(
         **{**show, "text_template": SHOW_INTRO + " y"},
         intro_variants=["and the of to it is in this week"],
     )
-    assert "distinct words" in (await refused(migrated_client, padded))[0]["message"]
+    assert await dropped(migrated_client, padded) == [("intro", 0, "too_few_words")]
 
 
 def test_the_distinct_token_minimums() -> None:
@@ -218,9 +221,8 @@ def test_the_distinct_token_minimums() -> None:
 async def test_a_repeated_cjk_variant_has_too_few_distinct_chunks(
     migrated_client: AsyncClient,
 ) -> None:
-    bad = ja(intro_variants=["Acme Acme Acme Acme Acme Acme Acme"])
-    reasons = await refused(migrated_client, bad)
-    assert "distinct words" in reasons[0]["message"]
+    got = await dropped(migrated_client, ja(intro_variants=["Acme Acme Acme Acme Acme Acme Acme"]))
+    assert got == [("intro", 0, "too_few_words")]
 
 
 async def sponsor_reasons(client: AsyncClient, **change: Any) -> list[tuple[str, str]]:
@@ -279,11 +281,8 @@ async def test_naming_the_sponsor_does_not_stand_in_for_overlap(
     migrated_client: AsyncClient,
 ) -> None:
     unrelated = "Thanks to Acme for listening every single week, folks."
-    reasons = await refused(migrated_client, body(intro_variants=[unrelated]))
-    assert (reasons[0]["code"], "does not match the text") == (
-        "variants",
-        reasons[0]["message"].split("variant ", 1)[1],
-    )
+    got = await dropped(migrated_client, body(intro_variants=[unrelated]))
+    assert got == [("intro", 0, "no_overlap")]
 
 
 @pytest.mark.parametrize("alias", ["show.com", "the.io", "Podcast.fm", "today.co"])

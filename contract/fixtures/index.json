@@ -1,5 +1,5 @@
 {
-  "contract_version": "0.11.0",
+  "contract_version": "0.12.0",
   "fixtures": [
     {
       "operation_id": "get_changes",
@@ -109,6 +109,16 @@
       "name": "created",
       "request": "submit_pattern/201_created.request.json",
       "response": "submit_pattern/201_created.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "submit_pattern",
+      "method": "POST",
+      "route": "/v1/patterns",
+      "status": 201,
+      "name": "dropped_variants",
+      "request": "submit_pattern/201_dropped_variants.request.json",
+      "response": "submit_pattern/201_dropped_variants.response.json",
       "request_kind": "valid"
     },
     {

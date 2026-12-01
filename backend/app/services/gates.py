@@ -10,8 +10,13 @@ from dataclasses import dataclass
 from functools import cache, lru_cache
 
 from app import seed_data
-from app.models.common import Category, ErrorCode, GateReason, SponsorMatch, Tier
-from app.models.patterns import PatternSubmission
+from app.models.common import VARIANT_CAP, Category, ErrorCode, GateReason, SponsorMatch, Tier
+from app.models.patterns import (
+    DroppedVariant,
+    PatternSubmission,
+    VariantDropReason,
+    VariantSide,
+)
 from app.services import common_words, similarity, variants
 from app.services.pii import has_pii
 from app.utils import shared_rules as rules
@@ -64,6 +69,9 @@ class Prepared:
     )
     tags: list[str]
     sponsor_match: SponsorMatch
+    intro_variants: list[str]
+    outro_variants: list[str]
+    dropped: list[DroppedVariant]
 
 
 def primary_language(tag: str) -> str:
@@ -187,19 +195,36 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
             )
         )
 
-    # Variants
+    # Variants: duplicates collapse, then each failing variant is dropped; only the cap refuses.
+    kept: dict[VariantSide, list[str]] = {VariantSide.intro: [], VariantSide.outro: []}
+    dropped: list[DroppedVariant] = []
     category = sub.category or Category.sponsor
     if digest != EMPTY_HASH and not any(r.code == ErrorCode.characters for r in reasons):
         template = similarity.tokens_of(canonical, language)
-        for field, items in (
-            ("intro_variants", sub.intro_variants),
-            ("outro_variants", sub.outro_variants),
+        for side, items in (
+            (VariantSide.intro, sub.intro_variants),
+            (VariantSide.outro, sub.outro_variants),
         ):
-            for item in items:
+            distinct, seen = [], set()
+            for index, item in enumerate(items):
+                key = rules.canonicalize_for_dedupe(item, language) or item.strip()
+                if key in seen:
+                    dropped.append(
+                        DroppedVariant(side=side, index=index, reason=VariantDropReason.duplicate)
+                    )
+                    continue
+                seen.add(key)
+                distinct.append((index, item))
+            if len(distinct) > VARIANT_CAP:
+                message = f"more than {VARIANT_CAP} distinct variants"
+                reasons.append(_reason(ErrorCode.variants, f"{side}_variants", message))
+                continue
+            for index, item in distinct:
                 why = variants.problem(item, template, language)
                 if why:
-                    reasons.append(_reason(ErrorCode.variants, field, f"a variant {why}"))
-                    break
+                    dropped.append(DroppedVariant(side=side, index=index, reason=why))
+                else:
+                    kept[side].append(item)
 
     # Tags
     unknown = [t for t in sub.sponsor_tags if t not in vocabulary()]
@@ -273,4 +298,7 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
         other_hash=other_hash(sub.text_template, language),
         tags=list(dict.fromkeys(sub.sponsor_tags)),
         sponsor_match=classify_sponsor(sub.sponsor),
+        intro_variants=kept[VariantSide.intro],
+        outro_variants=kept[VariantSide.outro],
+        dropped=sorted(dropped, key=lambda d: (d.side != VariantSide.intro, d.index)),
     )

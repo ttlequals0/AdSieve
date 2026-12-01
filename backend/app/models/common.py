@@ -9,14 +9,17 @@ from typing import Annotated
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 # Bump on any change to openapi.json or the fixtures. See contract/README.md.
-CONTRACT_VERSION = "0.11.0"
+CONTRACT_VERSION = "0.12.0"
 
 # Limits from docs/design.md, "Decision: submission" and "Decision: abuse limits".
 TEXT_MIN_CHARS = 50
 TEXT_MAX_CHARS = 3500
 AVG_DURATION_MAX_S = 300
 BODY_MAX_BYTES = 16 * 1024
-VARIANT_CAP = 5  # MinusPod's VARIANT_CAP in pattern_variants.py
+VARIANT_CAP = 5  # MinusPod's VARIANT_CAP in pattern_variants.py, counted on distinct variants
+VARIANT_RAW_MAX = (
+    500  # a list longer than this is refused unread; duplicates collapse first below it
+)
 MAX_TAGS = 10  # open: the design sets no tag cap
 MAX_SIGNATURES = 20  # open: the design sets no signature cap
 INSTANCE_ID_HEADER = "X-Instance-ID"  # the instance ID travels in this header

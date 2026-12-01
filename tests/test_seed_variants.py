@@ -11,13 +11,12 @@ from pathlib import Path
 
 import pytest
 
-from app.services import similarity, variants
-from app.services.gates import alias_problem, primary_language, sponsor_name_problem
-from app.utils import shared_rules as rules
+from app.models.common import ErrorCode
+from app.models.patterns import PatternSubmission
+from app.services.gates import alias_problem, sponsor_name_problem, static_gates
 
 MINUSPOD = Path(os.environ.get("MINUSPOD_DIR", "/nonexistent-set-MINUSPOD_DIR"))
 CATALOG = MINUSPOD / "patterns" / "community"
-VARIANT_CAP = 5  # the server keeps at most this many of each; the bundled catalog has a few more
 
 pytestmark = pytest.mark.skipif(
     not CATALOG.is_dir(),
@@ -30,29 +29,37 @@ def patterns() -> list[dict[str, object]]:
     return [json.loads(p.read_text(encoding="utf-8")) for p in files]
 
 
-def test_genuine_variants_pass_and_the_few_that_fail_are_defective() -> None:
-    seen: Counter[str] = Counter()
-    total = 0
+def test_no_bundled_pattern_is_refused_for_a_variant_except_over_the_cap() -> None:
+    dropped: Counter[str] = Counter()
+    accepted = capped = 0
     for pattern in patterns():
-        language = primary_language(str(pattern.get("source_language") or "en"))
-        text = str(pattern["text_template"])
-        template = similarity.tokens_of(rules.canonicalize_for_dedupe(text, language), language)
-        for field in ("intro_variants", "outro_variants"):
-            for variant in list(pattern.get(field) or [])[:VARIANT_CAP]:  # type: ignore[call-overload]
-                total += 1
-                why = variants.problem(variant, template, language)
-                if why:
-                    seen[why] += 1
-    assert total == 601
-    # Under 20 characters (one is empty) or under 3 distinct words are defective. The 21 that share
-    # under 30 percent of their words with the text are mostly real ad reads merged in from other
-    # episodes: a maintainer decision (see the report), pinned so the rule cannot drift unseen.
-    assert seen == Counter(
-        {
-            "is shorter than 20 characters": 6,
-            "has too few distinct words": 1,
-            "does not match the text": 21,
-        }
+        sub = PatternSubmission(
+            text_template=pattern["text_template"],
+            intro_variants=pattern.get("intro_variants") or [],
+            outro_variants=pattern.get("outro_variants") or [],
+            avg_duration=pattern.get("avg_duration"),
+            category=pattern.get("category"),
+            sponsor=pattern.get("sponsor"),
+            sponsor_aliases=pattern.get("sponsor_aliases") or [],
+            sponsor_tags=pattern.get("sponsor_tags") or [],
+            source_language="en",
+            tier="all",
+        )
+        reasons, prepared = static_gates(sub)
+        refused_for = {r.message for r in reasons if r.code == ErrorCode.variants}
+        # Only the cap on distinct variants may refuse; a weak variant is dropped instead.
+        assert all("more than" in m for m in refused_for), refused_for
+        capped += bool(refused_for)
+        if prepared:
+            accepted += 1
+            dropped.update(d.reason.value for d in prepared.dropped)
+    # 16 patterns are refused for empty tags, which the import fills in offline.
+    assert (accepted, capped) == (179, 2)
+    # Weak variants dropped from the rest: exact copies collapse, the others fall short of the
+    # 20 characters, 3 words or 30 percent overlap. Real ad reads merged in from other episodes
+    # are a maintainer decision, pinned here so the rule cannot drift unseen.
+    assert dropped == Counter(
+        {"duplicate": 34, "no_overlap": 16, "too_short": 6, "too_few_words": 1}
     )
 
 

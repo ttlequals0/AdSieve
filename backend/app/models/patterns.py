@@ -15,6 +15,7 @@ from app.models.common import (
     TEXT_MAX_CHARS,
     TEXT_MIN_CHARS,
     VARIANT_CAP,
+    VARIANT_RAW_MAX,
     Category,
     CommunityId,
     ContractModel,
@@ -46,8 +47,19 @@ class PatternSubmission(ContractModel):
         max_length=TEXT_MAX_CHARS,
         description="Cleaned ad text. Character rules: see app.utils.shared_rules.",
     )
-    intro_variants: list[Phrase] = Field(default_factory=list, max_length=VARIANT_CAP)
-    outro_variants: list[Phrase] = Field(default_factory=list, max_length=VARIANT_CAP)
+    intro_variants: list[Phrase] = Field(
+        default_factory=list,
+        max_length=VARIANT_RAW_MAX,
+        description=(
+            f"At most {VARIANT_CAP} distinct after duplicates collapse. A variant that fails "
+            "a quality check is dropped and listed in `dropped_variants`."
+        ),
+    )
+    outro_variants: list[Phrase] = Field(
+        default_factory=list,
+        max_length=VARIANT_RAW_MAX,
+        description="Same rules as `intro_variants`, matched at the end of the ad.",
+    )
     avg_duration: float | None = Field(default=None, gt=0, le=AVG_DURATION_MAX_S)
     category: Category | None = None
     sponsor: SponsorText | None = Field(
@@ -97,6 +109,27 @@ class SubmitResult(StrEnum):
     duplicate = "duplicate"
 
 
+class VariantSide(StrEnum):
+    intro = "intro"
+    outro = "outro"
+
+
+class VariantDropReason(StrEnum):
+    duplicate = "duplicate"
+    too_short = "too_short"
+    no_words = "no_words"
+    too_few_words = "too_few_words"
+    no_overlap = "no_overlap"
+
+
+class DroppedVariant(ContractModel):
+    """A submitted variant the server did not keep. `index` is its place in the submitted list."""
+
+    side: VariantSide
+    index: int = Field(ge=0)
+    reason: VariantDropReason
+
+
 class SubmitResponse(ContractModel):
     result: SubmitResult
     community_id: CommunityId = Field(
@@ -107,6 +140,13 @@ class SubmitResponse(ContractModel):
     )
     canonical_hash: Sha256Hex = Field(description="The server's hash; authoritative.")
     variant_of: CommunityId | None = None
+    dropped_variants: list[DroppedVariant] = Field(
+        default_factory=list,
+        description=(
+            "Variants that were not kept: a duplicate, or one that failed a quality check. "
+            "The pattern is accepted either way. Empty when nothing was dropped."
+        ),
+    )
 
 
 class PublicPattern(ContractModel):

@@ -537,6 +537,30 @@
         "title": "ChangesResponse",
         "type": "object"
       },
+      "DroppedVariant": {
+        "additionalProperties": false,
+        "description": "A submitted variant the server did not keep. `index` is its place in the submitted list.",
+        "properties": {
+          "index": {
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/VariantDropReason"
+          },
+          "side": {
+            "$ref": "#/components/schemas/VariantSide"
+          }
+        },
+        "required": [
+          "side",
+          "index",
+          "reason"
+        ],
+        "title": "DroppedVariant",
+        "type": "object"
+      },
       "ErrorCode": {
         "description": "Every machine-readable error code the API returns.",
         "enum": [
@@ -831,11 +855,12 @@
             ]
           },
           "intro_variants": {
+            "description": "At most 5 distinct after duplicates collapse. A variant that fails a quality check is dropped and listed in `dropped_variants`.",
             "items": {
               "maxLength": 3500,
               "type": "string"
             },
-            "maxItems": 5,
+            "maxItems": 500,
             "title": "Intro Variants",
             "type": "array"
           },
@@ -853,11 +878,12 @@
             "title": "Network Id"
           },
           "outro_variants": {
+            "description": "Same rules as `intro_variants`, matched at the end of the ad.",
             "items": {
               "maxLength": 3500,
               "type": "string"
             },
-            "maxItems": 5,
+            "maxItems": 500,
             "title": "Outro Variants",
             "type": "array"
           },
@@ -1394,6 +1420,14 @@
             "title": "Community Id",
             "type": "string"
           },
+          "dropped_variants": {
+            "description": "Variants that were not kept: a duplicate, or one that failed a quality check. The pattern is accepted either way. Empty when nothing was dropped.",
+            "items": {
+              "$ref": "#/components/schemas/DroppedVariant"
+            },
+            "title": "Dropped Variants",
+            "type": "array"
+          },
           "result": {
             "$ref": "#/components/schemas/SubmitResult"
           },
@@ -1605,6 +1639,25 @@
         "title": "UpsertChange",
         "type": "object"
       },
+      "VariantDropReason": {
+        "enum": [
+          "duplicate",
+          "too_short",
+          "no_words",
+          "too_few_words",
+          "no_overlap"
+        ],
+        "title": "VariantDropReason",
+        "type": "string"
+      },
+      "VariantSide": {
+        "enum": [
+          "intro",
+          "outro"
+        ],
+        "title": "VariantSide",
+        "type": "string"
+      },
       "VoteReason": {
         "enum": [
           "false_positive",
@@ -1688,7 +1741,7 @@
   "info": {
     "description": "Community pattern server for MinusPod",
     "title": "AdSieve",
-    "version": "0.11.0"
+    "version": "0.12.0"
   },
   "openapi": "3.1.0",
   "paths": {

@@ -198,8 +198,8 @@ def _create_statements(
             [
                 community_id,
                 sub.text_template,
-                dump(sub.intro_variants),
-                dump(sub.outro_variants),
+                dump(prepared.intro_variants),
+                dump(prepared.outro_variants),
                 sub.avg_duration,
                 sub.category.value if sub.category else None,
                 sub.sponsor,
@@ -250,6 +250,7 @@ async def _confirm_existing(
         result=SubmitResult.duplicate,
         community_id=existing_id,
         canonical_hash=prepared.canonical_hash,
+        dropped_variants=prepared.dropped,
     )
     return SubmitOutcome(200, response)
 
@@ -366,6 +367,7 @@ async def submit_pattern(
         community_id=new_id,
         canonical_hash=prepared.canonical_hash,
         variant_of=sub.variant_of,
+        dropped_variants=prepared.dropped,
     )
     if not banned:
         _announce(db, notifier, sub, prepared, new_id, writer, first_time, variant, now)

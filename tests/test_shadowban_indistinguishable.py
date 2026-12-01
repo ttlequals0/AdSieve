@@ -140,6 +140,26 @@ async def s_votes_on_own(c: AsyncClient, db: SqliteDatabase, log: list[Any]) -> 
     note(log, "vote after", await vote(c, cid, "up", ACTOR))
 
 
+async def s_dropped_variants(c: AsyncClient, db: SqliteDatabase, log: list[Any]) -> None:
+    weak = ["thanks so much for listening to the show", "x", text(13)[:60]]
+    mine = await post(c, body(text_template=text(13), intro_variants=weak), *ACTOR)
+    note(log, "created with dropped", mine)
+    note(log, "again", await post(c, body(text_template=text(13), intro_variants=weak), *ACTOR))
+    await published(c, 14)
+    flood = [text(14)[:60]] * 40 + ["weak one"]
+    note(
+        log,
+        "duplicate of published",
+        await post(c, body(text_template=text(14), intro_variants=flood), *ACTOR),
+    )
+    many = [f"{text(15)[:40]} variation number {n}" for n in range(8)]
+    note(
+        log,
+        "over the cap",
+        await post(c, body(text_template=text(15), intro_variants=many), *ACTOR),
+    )
+
+
 async def s_removed_text(c: AsyncClient, db: SqliteDatabase, log: list[Any]) -> None:
     cid = await published(c)
     await admin(c, "POST", f"/admin/patterns/{cid}/remove", {"reason": "other"})
@@ -265,6 +285,7 @@ SCENARIOS: dict[str, Scenario] = {
     "variant_of_own_withdrawn": s_variant_of_own_withdrawn,
     "variant_of_own_removed": s_variant_of_own_removed,
     "votes_on_own": s_votes_on_own,
+    "dropped_variants": s_dropped_variants,
     "removed_text": s_removed_text,
     "taken_down_text": s_taken_down_text,
     "static_gates": s_static_gates,

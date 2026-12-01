@@ -215,7 +215,7 @@ written to D1:
 | Category rules | `sponsor`: sponsor required and named in the text. `cross_promo`, `self_promo`: a name required and named, not checked against the sponsor list. `intro`, `outro`, `recap`, `interaction`: no sponsor, show tier only |
 | PII | Consumer-domain email or non-toll-free phone number rejects the pattern |
 | Exact duplicate | Hash of the canonical text is not already published for that sponsor and language. Removed and taken-down text is refused on the hash alone, whatever the sponsor or language, under both stopword modes |
-| Variants | Each intro and outro variant has at least 20 characters after trimming and at least 3 distinct canonical words (6 distinct character chunks for scripts written without spaces). At least 30 percent of its distinct words must occur in the text, wherever they sit. MinusPod merges variants from several episodes into one pattern, so they differ in wording from the template and position says little. The server cannot tell generic speech from ad speech in a variant that is part of the template. The defences are strikes, the client's own check before it cuts, and the admin lock |
+| Variants | A variant that fails is dropped and the pattern is accepted. A variant needs at least 20 characters after trimming, at least 3 distinct canonical words (6 distinct character chunks for scripts written without spaces), and at least 30 percent of its distinct words occurring in the text, wherever they sit. MinusPod merges variants from several episodes into one pattern, so they differ in wording from the template and position says little. Exact copies collapse into the first, and more than 5 distinct variants on a side refuse the submission. A forbidden character, personal data or a mixed-script word in a variant also refuses it, as it does in the text. The server cannot tell generic speech from ad speech in a variant that is part of the template. The defences are strikes, the client's own check before it cuts, and the admin lock |
 | Variant link | A claimed `variant_of` is an active pattern with the same sponsor and language |
 | Tier | All, network, ad platform or show. A network or ad platform ID must be a published, non-retired ad scope |
 
@@ -252,11 +252,14 @@ Results:
 | `rejected` | 422 | Failed a gate. Reasons listed |
 | `rate_limited` | 429 | With `Retry-After` |
 
+Every `created`, `variant` and `duplicate` answer carries `dropped_variants`: the variants not kept, each with its side, its position in the submitted list and a reason (`duplicate`, `too_short`, `no_words`, `too_few_words` or `no_overlap`). It is empty when nothing was dropped. Variants are not part of any hash, so the same text with and without a weak variant is the same pattern.
+
 A shadowbanned submitter receives the answer an unbanned one would get for the
 same request. A duplicate of a published pattern answers `duplicate`, repeating
 their own held text answers `duplicate` with the earlier ID, and a new text
 answers `created` or `variant` with a `community_id` that is never published.
-Their writes are stored hidden and count for nothing.
+The same variants are dropped and listed. Their writes are stored hidden and
+count for nothing.
 
 ## Decision: dedupe
 
