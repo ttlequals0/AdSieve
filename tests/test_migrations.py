@@ -2,11 +2,9 @@
 The migration files apply cleanly, once, and leave the expected schema.
 """
 
-import sqlite3
-
 import pytest
 
-from app.core.database import SqliteDatabase
+from app.core.database import IntegrityViolation, SqliteDatabase
 from app.core.migrations import MIGRATIONS_DIR, apply_migrations, split_statements
 
 TABLES = {
@@ -61,7 +59,7 @@ async def test_schema_shape(migrated_db: SqliteDatabase) -> None:
 
 
 async def test_foreign_keys_are_enforced(migrated_db: SqliteDatabase) -> None:
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(IntegrityViolation):
         await migrated_db.execute(
             "INSERT INTO changes (op, community_id, changed_at) VALUES ('upsert', 'x', 'y')"
         )

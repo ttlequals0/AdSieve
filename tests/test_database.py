@@ -2,7 +2,9 @@
 Tests for the SQLite stand-in for D1.
 """
 
-from app.core.database import SqliteDatabase
+import pytest
+
+from app.core.database import CountingDatabase, IntegrityViolation, SqliteDatabase
 
 
 async def test_round_trip(db: SqliteDatabase) -> None:
@@ -19,3 +21,27 @@ async def test_parameters_are_bound_not_interpolated(db: SqliteDatabase) -> None
     hostile = "x'); DROP TABLE t; --"
     await db.execute("INSERT INTO t (name) VALUES (?)", [hostile])
     assert await db.fetch_all("SELECT name FROM t") == [{"name": hostile}]
+
+
+async def test_batch_is_one_transaction(db: SqliteDatabase) -> None:
+    await db.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE)")
+    results = await db.batch(
+        [
+            ("INSERT INTO t (name) VALUES (?)", ["a"]),
+            ("INSERT INTO t (name) VALUES (?) RETURNING id", ["b"]),
+        ]
+    )
+    assert results[0].changes == 1 and results[1].rows == [{"id": 2}]
+    with pytest.raises(IntegrityViolation):
+        await db.batch(
+            [("INSERT INTO t (name) VALUES (?)", ["c"]), ("INSERT INTO t (name) VALUES (?)", ["a"])]
+        )
+    assert [r["name"] for r in await db.fetch_all("SELECT name FROM t ORDER BY id")] == ["a", "b"]
+
+
+async def test_counting_wrapper_counts_queries_and_statements(db: SqliteDatabase) -> None:
+    counted = CountingDatabase(db)
+    await counted.execute("CREATE TABLE t (id INTEGER)")
+    await counted.batch([("INSERT INTO t VALUES (1)", []), ("INSERT INTO t VALUES (2)", [])])
+    await counted.fetch_one("SELECT 1")
+    assert (counted.queries, counted.statements) == (3, 4)

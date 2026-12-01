@@ -15,12 +15,26 @@ Every query uses bound parameters. No query is built by joining strings.
 
 import sqlite3
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from fastapi import Request
 
 Row = dict[str, Any]
 Params = Sequence[Any]
+Statement = tuple[str, Params]
+
+
+class IntegrityViolation(Exception):
+    """A UNIQUE, CHECK or foreign key constraint refused a write. The whole batch is undone."""
+
+
+@dataclass
+class Result:
+    """One statement's outcome: its RETURNING rows and the rows it changed."""
+
+    rows: list[Row] = field(default_factory=list)
+    changes: int = 0
 
 
 class Database(Protocol):
@@ -32,11 +46,19 @@ class Database(Protocol):
 
     async def execute(self, sql: str, params: Params = ()) -> None: ...
 
+    async def batch(self, statements: Sequence[Statement]) -> list[Result]:
+        """Run the statements in order as one transaction: all take effect or none do."""
+        ...
+
 
 def _to_py(value: Any) -> Any:
     """Convert a JavaScript proxy to its Python equivalent. Plain Python values pass through."""
     convert = getattr(value, "to_py", None)
     return convert() if callable(convert) else value
+
+
+def _is_constraint_error(exc: Exception) -> bool:
+    return "constraint failed" in str(exc).lower()
 
 
 class D1Database:
@@ -50,7 +72,12 @@ class D1Database:
         return statement.bind(*params) if params else statement
 
     async def fetch_all(self, sql: str, params: Params = ()) -> list[Row]:
-        result = await self._statement(sql, params).all()
+        try:
+            result = await self._statement(sql, params).all()
+        except Exception as exc:
+            if _is_constraint_error(exc):
+                raise IntegrityViolation("constraint failed") from None
+            raise
         return [dict(_to_py(row)) for row in _to_py(result.results)]
 
     async def fetch_one(self, sql: str, params: Params = ()) -> Row | None:
@@ -58,7 +85,27 @@ class D1Database:
         return rows[0] if rows else None
 
     async def execute(self, sql: str, params: Params = ()) -> None:
-        await self._statement(sql, params).run()
+        try:
+            await self._statement(sql, params).run()
+        except Exception as exc:
+            if _is_constraint_error(exc):
+                raise IntegrityViolation("constraint failed") from None
+            raise
+
+    async def batch(self, statements: Sequence[Statement]) -> list[Result]:
+        """One `db.batch` call: a single query for the free tier limit, one transaction."""
+        prepared = [self._statement(sql, params) for sql, params in statements]
+        try:
+            results = await self._binding.batch(prepared)
+        except Exception as exc:
+            if _is_constraint_error(exc):
+                raise IntegrityViolation("constraint failed") from None
+            raise
+        out: list[Result] = []
+        for item in _to_py(results):
+            meta = item.get("meta") or {}
+            out.append(Result([dict(r) for r in item.get("results") or []], meta.get("changes", 0)))
+        return out
 
 
 class SqliteDatabase:
@@ -70,17 +117,42 @@ class SqliteDatabase:
         # D1 enforces foreign keys; sqlite3 does not unless asked.
         self._connection.execute("PRAGMA foreign_keys = ON")
 
+    def _run(self, sql: str, params: Params) -> Result:
+        try:
+            cursor = self._connection.execute(sql, tuple(params))
+            return Result([dict(row) for row in cursor.fetchall()], max(cursor.rowcount, 0))
+        except sqlite3.IntegrityError:
+            raise IntegrityViolation("constraint failed") from None
+
     async def fetch_all(self, sql: str, params: Params = ()) -> list[Row]:
-        cursor = self._connection.execute(sql, tuple(params))
-        return [dict(row) for row in cursor.fetchall()]
+        rows = self._run(sql, params).rows
+        if self._connection.in_transaction:
+            self._connection.commit()
+        return rows
 
     async def fetch_one(self, sql: str, params: Params = ()) -> Row | None:
         rows = await self.fetch_all(sql, params)
         return rows[0] if rows else None
 
     async def execute(self, sql: str, params: Params = ()) -> None:
-        self._connection.execute(sql, tuple(params))
+        try:
+            self._run(sql, params)
+            self._connection.commit()
+        except IntegrityViolation:
+            self._connection.rollback()
+            raise
+
+    async def batch(self, statements: Sequence[Statement]) -> list[Result]:
+        """Like D1's batch: one transaction, undone as a whole when any statement fails."""
         self._connection.commit()
+        self._connection.execute("BEGIN")
+        try:
+            results = [self._run(sql, params) for sql, params in statements]
+        except BaseException:
+            self._connection.rollback()
+            raise
+        self._connection.commit()
+        return results
 
     def execute_many(self, sql: str, rows: Sequence[Params]) -> None:
         """Bulk insert for benchmarks and seeding. Local tools only."""
@@ -93,6 +165,35 @@ class SqliteDatabase:
 
     def close(self) -> None:
         self._connection.close()
+
+
+class CountingDatabase:
+    """Wraps a Database and counts what a request costs: queries (round trips) and statements."""
+
+    def __init__(self, inner: Database) -> None:
+        self._inner = inner
+        self.queries = 0
+        self.statements = 0
+
+    async def fetch_all(self, sql: str, params: Params = ()) -> list[Row]:
+        self.queries += 1
+        self.statements += 1
+        return await self._inner.fetch_all(sql, params)
+
+    async def fetch_one(self, sql: str, params: Params = ()) -> Row | None:
+        self.queries += 1
+        self.statements += 1
+        return await self._inner.fetch_one(sql, params)
+
+    async def execute(self, sql: str, params: Params = ()) -> None:
+        self.queries += 1
+        self.statements += 1
+        await self._inner.execute(sql, params)
+
+    async def batch(self, statements: Sequence[Statement]) -> list[Result]:
+        self.queries += 1
+        self.statements += len(statements)
+        return await self._inner.batch(statements)
 
 
 async def get_db(request: Request) -> Database:
