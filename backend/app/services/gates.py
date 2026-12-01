@@ -162,6 +162,8 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
         )
 
     # Variants
+    category = sub.category or Category.sponsor
+    names = [] if category in SHOW_ONLY_CATEGORIES else [sub.sponsor or "", *sub.sponsor_aliases]
     if digest != EMPTY_HASH and not any(r.code == ErrorCode.characters for r in reasons):
         template = similarity.tokens_of(canonical, language)
         for field, items, intro in (
@@ -170,6 +172,8 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
         ):
             for item in items:
                 why = variants.problem(item, template, language, intro)
+                if why is None and names and not names_in_text(names, item):
+                    why = "does not name the sponsor or one of its aliases"
                 if why:
                     reasons.append(_reason(ErrorCode.variants, field, f"a variant {why}"))
                     break
@@ -198,7 +202,6 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
             reasons.append(_reason(ErrorCode.sponsor_name, "sponsor_aliases", problem))
 
     # Category rules
-    category = sub.category or Category.sponsor
     if category in SHOW_ONLY_CATEGORIES:
         if sub.sponsor is not None or sub.sponsor_aliases:
             reasons.append(

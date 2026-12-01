@@ -6,9 +6,7 @@
   "query": {},
   "body": {
     "text_template": "This episode is brought to you by Acme. Acme makes office supplies simple: order online, get free delivery in two days, and save twenty percent on your first order. Go to acme.example slash show and use code SHOW at checkout. That is acme.example slash show.",
-    "intro_variants": [
-      "This episode is brought to you by Acme. Acme makes"
-    ],
+    "intro_variants": [],
     "outro_variants": [
       "SHOW at checkout. That is acme.example slash show."
     ],

@@ -77,7 +77,7 @@ async def test_real_variants_are_accepted(migrated_client: AsyncClient) -> None:
             TEXT[:60],  # equal to the opening
             "This episode is brought to you by Acme, makers of office supplies.",  # reworded
         ],
-        outro_variants=[TEXT[-50:], "use code SHOW at checkout on acme.example slash show"],
+        outro_variants=[TEXT[-60:], "use code SHOW at checkout on acme.example slash show"],
     )
     response = await post(migrated_client, data, INSTANCE_C, IP_C)
     assert response.status_code == 201, response.text
@@ -157,3 +157,79 @@ def test_pii_time_grows_linearly_with_the_input() -> None:
     assert double < base * 4 and quad < base * 8, (base, double, quad)
     assert pii.has_pii("write to me@gmail.com") and not pii.has_pii("write to me@corp.example")
     assert pii.has_pii("x" * 5000 + " some.one@yahoo.com")
+
+
+GENERIC = "Welcome back to the show everyone, let's get into today's episode."
+SHOW_INTRO = (
+    "Welcome back to the weekly roundup where we talk about the news of the week with friends."
+)
+
+
+async def test_a_common_phrase_before_an_ad_read_is_not_an_intro_variant(
+    migrated_client: AsyncClient,
+) -> None:
+    data = body(text_template=GENERIC + " " + TEXT, intro_variants=[GENERIC], outro_variants=[])
+    reasons = await refused(migrated_client, data)
+    assert (reasons[0]["code"], reasons[0]["field"]) == ("variants", "intro_variants")
+    assert "sponsor" in reasons[0]["message"]
+
+
+async def test_a_stopword_padded_variant_with_one_canonical_word_is_refused(
+    migrated_client: AsyncClient,
+) -> None:
+    padded = "and the of to it is in this Acme"
+    reasons = await refused(
+        migrated_client, body(text_template=TEXT + " a", intro_variants=[padded])
+    )
+    assert "distinct words" in reasons[0]["message"]
+
+
+async def test_repeated_words_do_not_inflate_the_overlap(migrated_client: AsyncClient) -> None:
+    reasons = await refused(
+        migrated_client,
+        body(
+            text_template=TEXT + " b",
+            intro_variants=["acme acme acme acme acme acme totally unrelated words here"],
+        ),
+    )
+    assert "does not match the start" in reasons[0]["message"]
+
+
+async def test_a_show_tier_variant_needs_no_sponsor_but_the_same_length_and_overlap(
+    migrated_client: AsyncClient,
+) -> None:
+    show = {
+        "tier": "show",
+        "show_guid": "00000000-0000-4000-8000-0000000000bb",
+        "category": "intro",
+        "sponsor": None,
+        "sponsor_aliases": [],
+        "sponsor_tags": [],
+        "text_template": SHOW_INTRO,
+        "outro_variants": [],
+    }
+    good = await post(
+        migrated_client, body(**show, intro_variants=[SHOW_INTRO[:60]]), INSTANCE_C, IP_C
+    )
+    assert good.status_code == 201, good.text
+    padded = body(
+        **{**show, "text_template": SHOW_INTRO + " x"}, intro_variants=["and the of to week"]
+    )
+    assert "shorter than 20" in (await refused(migrated_client, padded))[0]["message"]
+    padded = body(
+        **{**show, "text_template": SHOW_INTRO + " y"},
+        intro_variants=["and the of to it is in this week"],
+    )
+    assert "distinct words" in (await refused(migrated_client, padded))[0]["message"]
+
+
+def test_the_distinct_token_minimums() -> None:
+    assert (variants.MIN_DISTINCT_WORDS, variants.MIN_DISTINCT_CHUNKS) == (4, 8)
+
+
+async def test_a_repeated_cjk_variant_has_too_few_distinct_chunks(
+    migrated_client: AsyncClient,
+) -> None:
+    bad = ja(intro_variants=["Acme Acme Acme Acme Acme Acme Acme"])
+    reasons = await refused(migrated_client, bad)
+    assert "distinct words" in reasons[0]["message"]

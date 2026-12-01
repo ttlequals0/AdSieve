@@ -10,12 +10,14 @@
       "Este episodio es patrocinado por Example Co. Con E"
     ],
     "outro_variants": [
-      " usa el c\u00f3digo PROGRAMA para obtener un descuento."
+      "Visita example.com barra programa y usa el c\u00f3digo PROGRAMA para obtener un descuento."
     ],
     "avg_duration": 38.5,
     "category": "sponsor",
     "sponsor": "Example Co",
-    "sponsor_aliases": [],
+    "sponsor_aliases": [
+      "example.com"
+    ],
     "sponsor_tags": [
       "business"
     ],

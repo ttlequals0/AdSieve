@@ -37,8 +37,8 @@ def body(**changes: Any) -> dict[str, Any]:
     text = changes.get("text_template", TEXT)
     base: dict[str, Any] = {
         "text_template": TEXT,
-        "intro_variants": [text[:60]],
-        "outro_variants": [text[-50:]],
+        "intro_variants": [],
+        "outro_variants": [],
         "avg_duration": 38.5,
         "category": "sponsor",
         "sponsor": "Acme",
