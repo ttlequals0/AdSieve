@@ -462,3 +462,33 @@ async def test_counters_always_equal_the_votes_table(
     assert row["upvotes"] == sum(v["value"] == "up" for v in live)
     assert row["downvotes"] == sum(v["value"] == "down" for v in live)
     assert row["counted_strikes"] == sum(v["counted"] for v in live)
+
+
+async def test_random_vote_sequences_keep_the_invariants(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    """Seeded random votes from a pool of IDs and IPs; the rules hold after every step."""
+    import random
+
+    rng = random.Random(20261130)
+    voters = [(f"{i:064x}", f"198.51.100.{i % 7 + 1}") for i in range(1, 13)]
+    cid = await publish(migrated_client)
+    for _ in range(80):
+        who = rng.choice(voters)
+        await vote(migrated_client, cid, rng.choice(["up", "down", "down", "undo"]), who)
+        pat = await pattern(migrated_db, cid)
+        votes = await migrated_db.fetch_all(
+            "SELECT value, counted, ip_hash FROM votes WHERE hidden = 0"
+        )
+        assert pat["upvotes"] == sum(v["value"] == "up" for v in votes)
+        assert pat["downvotes"] == sum(v["value"] == "down" for v in votes)
+        counted = [v for v in votes if v["counted"]]
+        assert pat["counted_strikes"] == len(counted)
+        assert len({v["ip_hash"] for v in counted}) == len(
+            counted
+        )  # one counted strike per IP hash
+        assert all(v["value"] == "down" for v in counted)
+        if pat["status"] == "active":
+            assert pat["counted_strikes"] < 3
+        else:
+            assert pat["removal_reason"] == "strikes"

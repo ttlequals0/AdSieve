@@ -15,8 +15,9 @@ MinusPod learns text patterns for ads it has seen, so a repeat ad is caught
 without asking an LLM again. AdSieve lets instances share those patterns. One
 person confirms an ad read, and every instance that opts in recognizes it.
 
-**Status: early.** The design is agreed and the project skeleton runs. No
-pattern routes exist yet. See [docs/design.md](docs/design.md).
+**Status: early.** The design is agreed. The read routes, submission, votes
+and the admin API are built and tested locally. Nothing is deployed, and the
+scheduled jobs are not written. See [docs/design.md](docs/design.md).
 
 ## How it works
 
@@ -110,8 +111,11 @@ cp .dev.vars.example .dev.vars
 uv run pywrangler dev        # run locally on http://localhost:8787
 ```
 
-Today the app serves `/health` and `/health/ready` and nothing else. The
-routes under `/v1` and `/admin` are laid out and not implemented.
+The app serves `/health`, `/health/ready`, the `/v1` routes and the `/admin`
+routes. Secrets for local runs go in `.dev.vars`: `IP_HASH_SECRET` and
+`ADMIN_TOKEN` (32 characters or more), and optionally `WEBHOOK_URL` and
+`WEBHOOK_SECRET`. A write needs the `CF-Connecting-IP` header, which Cloudflare
+sets; add it by hand when you call a local server with curl.
 
 To deploy, create the database with `uv run pywrangler d1 create adsieve`,
 put its ID in `wrangler.toml`, and run `uv run pywrangler deploy`.

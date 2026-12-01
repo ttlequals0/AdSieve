@@ -1,5 +1,5 @@
 """
-The one error body, helpers to document it, and the 501 stub response.
+The one error body, the exception routes raise, and helpers to document it.
 """
 
 import json

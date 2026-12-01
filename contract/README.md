@@ -43,6 +43,15 @@ fields it does not know.
   lowercase hex characters. Reads carry none.
 - A language tag is accepted in MinusPod's shape (`en`, `yue`, `pt-BR`). The
   server stores and returns the lowercased primary subtag.
+- A write also needs the `CF-Connecting-IP` header, which Cloudflare sets. The
+  server hashes it and never stores or logs the address. A write without a
+  valid address is refused with 400 `invalid_request`.
+- A refused submission is 422 `rejected` with one reason per failed gate. Each
+  reason has the gate's own code (`characters`, `text_length`, `duration`,
+  `language`, `category`, `tags`, `sponsor_name`, `category_rule`, `pii`,
+  `taken_down`, `previously_removed`, `variant_link`, `tier`) or
+  `shape_invalid`. Reasons come in the order of the design's gate table.
+- A 429 carries `Retry-After` in seconds and the same value as `retry_after`.
 - `GET /v1/changes` pages hold at most 100 changes, and 100 is the default.
   Edge caching keys on `since` and `limit`, so a client should send one fixed
   limit.

@@ -12,3 +12,7 @@ workflow and talks to the server through its admin API.
 | Ad scope refresh | Rebuilds the network and ad platform lists from the Podcast Index database |
 
 None is implemented yet. See [docs/design.md](../docs/design.md).
+
+The server also needs two housekeeping passes that no route performs: delete
+hidden patterns and votes older than `hidden_retention_days` (90), and delete
+`rate_counters` rows from past days.
