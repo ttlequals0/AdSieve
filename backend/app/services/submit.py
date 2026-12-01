@@ -1,0 +1,328 @@
+"""
+Submission: every gate in the design's order, then one atomic write.
+
+The reads (writer state, duplicate, variant link, ad scope) are separate
+queries; the write is one batch. Two identical submissions can both pass the
+reads, so the unique index on the canonical hash decides: the loser's batch
+fails whole and is answered as a duplicate. See docs/design.md, "Decision:
+submission" and "Decision: dedupe".
+"""
+
+import json
+from dataclasses import dataclass
+from datetime import datetime
+from hashlib import sha256
+from typing import Any
+
+from app.api.errors import rate_limited, rejected
+from app.core.database import Database, IntegrityViolation, Statement
+from app.models.common import ErrorCode, GateReason, RateKind, Tier
+from app.models.patterns import PatternSubmission, SubmitResponse, SubmitResult
+from app.services import notifications as events
+from app.services import rate_limits, similarity, strikes
+from app.services.gates import Prepared, static_gates
+from app.services.limits import Limits
+from app.services.notifications import Notifier
+
+WRITER_STATE_SQL = (
+    "SELECT (EXISTS (SELECT 1 FROM submitters WHERE public_id = ?1 AND shadowbanned = 1) "
+    "OR EXISTS (SELECT 1 FROM ip_bans WHERE ip_hash = ?2)) AS banned, "
+    "EXISTS (SELECT 1 FROM patterns WHERE submitter_id = ?1 AND status <> 'hidden') AS published"
+)
+HASH_SQL = (
+    "SELECT 'takedown' AS kind, canonical_hash AS id, 'removed' AS status "
+    "FROM takedown_hashes WHERE canonical_hash = ?1 "
+    "UNION ALL SELECT 'duplicate', community_id, status FROM patterns "
+    "WHERE canonical_hash = ?1 AND source_language = ?2 AND sponsor_key = ?3 AND status <> 'hidden'"
+)
+VARIANT_SQL = (
+    "SELECT 1 AS found FROM patterns WHERE community_id = ?1 AND status = 'active' "
+    "AND sponsor_key = ?2 AND source_language = ?3"
+)
+SCOPE_SQL = {
+    "network": "SELECT 1 AS found FROM ad_scope_networks WHERE id = ?1 AND status = 'published' AND retired = 0",
+    "ad_platform": "SELECT 1 AS found FROM ad_scope_platforms WHERE id = ?1 AND status = 'published' AND retired = 0",
+}
+INSERT_PATTERN = (
+    "INSERT INTO patterns (community_id, text_template, intro_variants, outro_variants, "
+    "avg_duration, category, sponsor, sponsor_key, sponsor_aliases, sponsor_tags, "
+    "source_language, tier, network_id, ad_platform_id, show_hash, canonical_hash, variant_of, "
+    "submitter_id, sponsor_match, submitted_app_version, status, created_at, last_confirmed_at, "
+    "hidden_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+)
+LOG_UPSERT = "INSERT OR REPLACE INTO changes (op, community_id, changed_at) VALUES ('upsert', ?, ?)"
+SIMILAR_SQL = (
+    "SELECT community_id, text_template FROM patterns WHERE sponsor_key = ?1 "
+    "AND source_language = ?2 AND status = 'active' AND community_id <> ?3 "
+    "ORDER BY created_at DESC LIMIT ?4"
+)
+
+
+@dataclass(frozen=True)
+class Writer:
+    public_id: str
+    ip_hash: str
+
+
+@dataclass(frozen=True)
+class SubmitOutcome:
+    status: int
+    response: SubmitResponse
+
+
+def dump(value: list[str]) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _stamp(now: datetime) -> str:
+    return now.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _show_hash(guid: str) -> str:
+    return sha256(guid.encode("utf-8")).hexdigest()
+
+
+async def _db_gates(
+    db: Database, sub: PatternSubmission, prepared: Prepared, banned: bool
+) -> tuple[list[GateReason], dict[str, Any] | None]:
+    """The gates that read the database. Returns the failures and an active exact duplicate."""
+    reasons: list[GateReason] = []
+    duplicate: dict[str, Any] | None = None
+    rows = await db.fetch_all(
+        HASH_SQL, [prepared.canonical_hash, prepared.language, prepared.sponsor_key]
+    )
+    for row in rows:
+        if row["kind"] == "takedown":
+            reasons.append(
+                GateReason(
+                    code=ErrorCode.taken_down,
+                    field="text_template",
+                    message="this text was taken down and cannot be submitted",
+                )
+            )
+        elif banned:
+            continue  # a banned writer's copy is stored hidden beside the published one
+        elif row["status"] == "removed":
+            reasons.append(
+                GateReason(
+                    code=ErrorCode.previously_removed,
+                    field="text_template",
+                    message="this text was removed and cannot be submitted again",
+                )
+            )
+        else:
+            duplicate = row
+    if duplicate and not reasons:
+        return [], duplicate
+    if sub.variant_of and not await db.fetch_one(
+        VARIANT_SQL, [sub.variant_of, prepared.sponsor_key, prepared.language]
+    ):
+        reasons.append(
+            GateReason(
+                code=ErrorCode.variant_link,
+                field="variant_of",
+                message="variant_of must be an active pattern with the same sponsor and language",
+            )
+        )
+    scope = sub.network_id if sub.tier == Tier.network else sub.ad_platform_id
+    if scope and not await db.fetch_one(SCOPE_SQL[sub.tier.value], [scope]):
+        field = "network_id" if sub.tier == Tier.network else "ad_platform_id"
+        reasons.append(
+            GateReason(
+                code=ErrorCode.tier,
+                field=field,
+                message="the id is not a published, active entry in the ad scope lists",
+            )
+        )
+    return reasons, None
+
+
+def _create_statements(
+    sub: PatternSubmission,
+    prepared: Prepared,
+    writer: Writer,
+    community_id: str,
+    now: str,
+    banned: bool,
+) -> list[Statement]:
+    show = _show_hash(sub.show_guid) if sub.show_guid else None
+    statements: list[Statement] = [
+        (
+            "INSERT OR IGNORE INTO submitters (public_id, first_seen) VALUES (?, ?)",
+            [writer.public_id, now],
+        )
+    ]
+    if show:
+        statements.append(
+            ("INSERT OR IGNORE INTO shows (show_hash, first_seen) VALUES (?, ?)", [show, now])
+        )
+    statements.append(
+        (
+            INSERT_PATTERN,
+            [
+                community_id,
+                sub.text_template,
+                dump(sub.intro_variants),
+                dump(sub.outro_variants),
+                sub.avg_duration,
+                sub.category.value if sub.category else None,
+                sub.sponsor,
+                prepared.sponsor_key,
+                dump(sub.sponsor_aliases),
+                dump(prepared.tags),
+                prepared.language,
+                sub.tier.value,
+                sub.network_id,
+                sub.ad_platform_id,
+                show,
+                prepared.canonical_hash,
+                sub.variant_of,
+                writer.public_id,
+                prepared.sponsor_match.value,
+                sub.submitted_app_version,
+                "hidden" if banned else "active",
+                now,
+                now,
+                now if banned else None,
+            ],
+        )
+    )
+    if not banned and sub.tier != Tier.show:
+        statements.append((LOG_UPSERT, [community_id, now]))
+    return statements
+
+
+async def _confirm_existing(
+    db: Database, existing_id: str, prepared: Prepared, writer: Writer, now: str, limits: Limits
+) -> SubmitOutcome:
+    """An exact duplicate counts as an upvote on the pattern it duplicates."""
+    statements, _, _ = strikes.vote_statements(
+        existing_id,
+        writer.public_id,
+        writer.ip_hash,
+        "up",
+        None,
+        now,
+        limits.strike_threshold,
+        False,
+    )
+    await db.batch(statements)
+    response = SubmitResponse(
+        result=SubmitResult.duplicate,
+        community_id=existing_id,
+        canonical_hash=prepared.canonical_hash,
+    )
+    return SubmitOutcome(200, response)
+
+
+async def _similarity_signal(
+    db: Database,
+    notifier: Notifier,
+    sub: PatternSubmission,
+    prepared: Prepared,
+    community_id: str,
+    writer: Writer,
+) -> None:
+    rows = await db.fetch_all(
+        SIMILAR_SQL,
+        [prepared.sponsor_key, prepared.language, community_id, similarity.MAX_COMPARED],
+    )
+    mine = similarity.features(sub.text_template, prepared.language)
+    best_id, best = None, 0.0
+    for row in rows:
+        score = similarity.overlap(
+            mine, similarity.features(row["text_template"], prepared.language)
+        )
+        if score > best:
+            best_id, best = row["community_id"], score
+    if best_id and best >= similarity.THRESHOLD:
+        notifier.notify(
+            events.EVENT_POSSIBLE_DUPLICATE,
+            {
+                "pattern_id": community_id,
+                "similar_to": best_id,
+                "similarity": round(best, 3),
+                "sponsor": sub.sponsor or "",
+                "language": prepared.language,
+                "submitter": writer.public_id,
+            },
+        )
+
+
+async def submit_pattern(
+    db: Database,
+    sub: PatternSubmission,
+    writer: Writer,
+    *,
+    limits: Limits,
+    now: datetime,
+    new_id: str,
+    notifier: Notifier,
+) -> SubmitOutcome:
+    reasons, prepared = static_gates(sub)
+    if reasons or prepared is None:
+        raise rejected(reasons)
+    stamp = _stamp(now)
+    state = await db.fetch_one(WRITER_STATE_SQL, [writer.public_id, writer.ip_hash])
+    banned = bool(state and state["banned"])
+    first_time = not (state and state["published"])
+    reasons, duplicate = await _db_gates(db, sub, prepared, banned)
+    if reasons:
+        raise rejected(reasons)
+    refusal = await rate_limits.charge(
+        db, RateKind.submissions, writer.public_id, writer.ip_hash, now, limits
+    )
+    if refusal:
+        raise rate_limited(refusal)
+    if duplicate:
+        return await _confirm_existing(db, duplicate["id"], prepared, writer, stamp, limits)
+    try:
+        await db.batch(_create_statements(sub, prepared, writer, new_id, stamp, banned))
+    except IntegrityViolation:
+        # A twin submission committed first; answer as its duplicate.
+        rows = await db.fetch_all(
+            HASH_SQL, [prepared.canonical_hash, prepared.language, prepared.sponsor_key]
+        )
+        twin = next(
+            (r for r in rows if r["kind"] == "duplicate" and r["status"] != "removed"), None
+        )
+        if twin is None or banned:
+            raise
+        return await _confirm_existing(db, twin["id"], prepared, writer, stamp, limits)
+    variant = bool(sub.variant_of) and not banned
+    result = SubmitResult.variant if variant else SubmitResult.created
+    response = SubmitResponse(
+        result=result,
+        community_id=new_id,
+        canonical_hash=prepared.canonical_hash,
+        variant_of=sub.variant_of if variant else None,
+    )
+    if not banned:
+        _announce(db, notifier, sub, prepared, new_id, writer, first_time, variant)
+    return SubmitOutcome(201, response)
+
+
+def _announce(
+    db: Database,
+    notifier: Notifier,
+    sub: PatternSubmission,
+    prepared: Prepared,
+    community_id: str,
+    writer: Writer,
+    first_time: bool,
+    variant: bool,
+) -> None:
+    if not notifier.enabled:
+        return
+    fields = {
+        "pattern_id": community_id,
+        "sponsor": sub.sponsor or "",
+        "language": prepared.language,
+        "submitter": writer.public_id,
+    }
+    if first_time:
+        notifier.notify(events.EVENT_FIRST_PUBLISH, fields)
+    if sub.sponsor and prepared.sponsor_match.value == "unknown":
+        notifier.notify(events.EVENT_UNKNOWN_SPONSOR, fields)
+    if not variant:
+        notifier.schedule(_similarity_signal(db, notifier, sub, prepared, community_id, writer))

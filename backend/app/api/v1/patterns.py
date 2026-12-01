@@ -5,17 +5,24 @@ Pattern submission.
 exact-duplicate and variant-link checks, and the similarity signal.
 See docs/design.md, "Decision: submission" and "Decision: dedupe".
 
-Stub: returns 501 until the server is built.
 """
 
+from collections.abc import Callable
+from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Header
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
 
-from app.api.errors import error_responses, not_implemented
+from app.api.deps import get_id_factory, get_notifier, get_now, get_settings, make_writer
+from app.api.errors import NOSNIFF, error_responses
+from app.config import Settings
+from app.core.database import Database, get_db
 from app.models.common import INSTANCE_ID_HEADER, InstanceId
 from app.models.patterns import PatternSubmission, SubmitResponse
+from app.services.limits import load_limits
+from app.services.notifications import Notifier
+from app.services.submit import submit_pattern
 
 router = APIRouter()
 
@@ -33,9 +40,29 @@ router = APIRouter()
         **error_responses(400, 413, 422, 429),
     },
 )
-async def submit_pattern(
+async def submit(
+    request: Request,
     pattern: PatternSubmission,
     instance_id: Annotated[InstanceId, Header(alias=INSTANCE_ID_HEADER)],
+    db: Annotated[Database, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    now: Annotated[datetime, Depends(get_now)],
+    new_id: Annotated[Callable[[], str], Depends(get_id_factory)],
+    notifier: Annotated[Notifier, Depends(get_notifier)],
 ) -> JSONResponse:
     """Submit one pattern. 201 created or variant, 200 duplicate."""
-    return not_implemented()
+    writer = make_writer(request, instance_id, settings)
+    outcome = await submit_pattern(
+        db,
+        pattern,
+        writer,
+        limits=await load_limits(db),
+        now=now,
+        new_id=new_id(),
+        notifier=notifier,
+    )
+    return JSONResponse(
+        status_code=outcome.status,
+        content=outcome.response.model_dump(mode="json", exclude_none=True),
+        headers={"Cache-Control": "no-store", **NOSNIFF},
+    )

@@ -9,7 +9,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.api.admin.router import admin_router
-from app.api.errors import validation_error_handler
+from app.api.body_limit import BodyLimitMiddleware
+from app.api.errors import ApiError, api_error_handler, validation_error_handler
 from app.api.health import router as health_router
 from app.api.v1.router import api_router as v1_router
 from app.config import settings
@@ -28,6 +29,8 @@ app = FastAPI(
 )
 
 app.add_exception_handler(RequestValidationError, validation_error_handler)
+app.add_exception_handler(ApiError, api_error_handler)
+app.add_middleware(BodyLimitMiddleware)
 app.include_router(health_router, tags=["health"], include_in_schema=False)
 app.include_router(v1_router, prefix="/v1")
 app.include_router(admin_router, prefix="/admin")

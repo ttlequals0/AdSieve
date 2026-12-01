@@ -562,7 +562,8 @@
           "pii",
           "variant_link",
           "tier",
-          "taken_down"
+          "taken_down",
+          "previously_removed"
         ],
         "title": "ErrorCode",
         "type": "string"
@@ -1661,7 +1662,7 @@
   "info": {
     "description": "Community pattern server for MinusPod",
     "title": "AdSieve",
-    "version": "0.3.0"
+    "version": "0.4.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -2726,7 +2727,7 @@
             }
           }
         },
-        "summary": "Submit Pattern",
+        "summary": "Submit",
         "tags": [
           "patterns"
         ]

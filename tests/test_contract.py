@@ -23,7 +23,7 @@ FIXTURES = CONTRACT / "fixtures"
 INDEX = json.loads((FIXTURES / "index.json").read_text(encoding="ascii"))
 ENTRIES: list[dict[str, Any]] = INDEX["fixtures"]
 # Routes with real logic; their valid fixtures run against a seeded database in test_read_routes.py.
-IMPLEMENTED = {"get_changes", "get_ad_scopes", "get_shows"}
+IMPLEMENTED = {"get_changes", "get_ad_scopes", "get_shows", "submit_pattern", "vote_pattern"}
 MODELS = {
     name: obj
     for module in (admin, ad_scopes, common, patterns, shows, sync, votes)

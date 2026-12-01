@@ -22,7 +22,7 @@
             "acme.example"
           ],
           "sponsor_tags": [
-            "office"
+            "business"
           ],
           "source_language": "en",
           "tier": "all",
@@ -52,7 +52,7 @@
           "sponsor": "Example Co",
           "sponsor_aliases": [],
           "sponsor_tags": [
-            "office",
+            "business",
             "universal"
           ],
           "source_language": "es",

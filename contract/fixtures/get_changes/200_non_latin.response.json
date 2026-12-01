@@ -22,7 +22,7 @@
             "acme.example"
           ],
           "sponsor_tags": [
-            "office"
+            "business"
           ],
           "source_language": "ru",
           "tier": "all",
@@ -54,7 +54,7 @@
             "acme.example"
           ],
           "sponsor_tags": [
-            "office"
+            "business"
           ],
           "source_language": "ar",
           "tier": "all",
@@ -86,7 +86,7 @@
             "acme.example"
           ],
           "sponsor_tags": [
-            "office"
+            "business"
           ],
           "source_language": "zh",
           "tier": "all",
@@ -118,7 +118,7 @@
             "acme.example"
           ],
           "sponsor_tags": [
-            "office"
+            "business"
           ],
           "source_language": "ja",
           "tier": "network",

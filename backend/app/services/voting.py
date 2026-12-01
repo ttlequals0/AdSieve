@@ -1,0 +1,74 @@
+"""
+Cast, change or undo a vote. See docs/design.md, "Decision: votes and strikes".
+"""
+
+from datetime import datetime
+
+from app.api.errors import not_found, rate_limited
+from app.core.database import Database
+from app.models.common import RateKind, VoteValue
+from app.models.votes import VoteRequest, VoteResponse
+from app.services import notifications as events
+from app.services import rate_limits, strikes
+from app.services.limits import Limits
+from app.services.notifications import Notifier
+from app.services.submit import Writer
+
+PATTERN_SQL = (
+    "SELECT status, removal_reason, submitter_id, sponsor, source_language "
+    "FROM patterns WHERE community_id = ?1"
+)
+
+
+async def cast_vote(
+    db: Database,
+    community_id: str,
+    request: VoteRequest,
+    writer: Writer,
+    *,
+    limits: Limits,
+    now: datetime,
+    notifier: Notifier,
+) -> VoteResponse:
+    pattern = await db.fetch_one(PATTERN_SQL, [community_id])
+    owner = pattern is not None and pattern["submitter_id"] == writer.public_id
+    # Taken-down and hidden patterns do not exist for anyone but a hidden pattern's own submitter.
+    if (
+        pattern is None
+        or pattern["removal_reason"] == "takedown"
+        or (pattern["status"] == "hidden" and not owner)
+    ):
+        raise not_found()
+    refusal = await rate_limits.charge(
+        db, RateKind.votes, writer.public_id, writer.ip_hash, now, limits
+    )
+    if refusal:
+        raise rate_limited(refusal)
+    value = request.vote.value
+    statements, _, strike_at = strikes.vote_statements(
+        community_id,
+        writer.public_id,
+        writer.ip_hash,
+        value,
+        request.reason.value if request.reason else None,
+        now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        limits.strike_threshold,
+        owner,
+    )
+    results = await db.batch(statements)
+    if strikes.removed_in(results, strike_at) and notifier.enabled:
+        notifier.notify(
+            events.EVENT_REMOVED,
+            {
+                "pattern_id": community_id,
+                "sponsor": pattern["sponsor"] or "",
+                "language": pattern["source_language"],
+                "reason": "strikes",
+                "strikes": limits.strike_threshold,
+            },
+        )
+    return VoteResponse(
+        community_id=community_id,
+        vote=request.vote,
+        withdrawn=owner and request.vote == VoteValue.down,
+    )

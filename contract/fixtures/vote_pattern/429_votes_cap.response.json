@@ -5,7 +5,7 @@
   },
   "body": {
     "code": "rate_limited",
-    "message": "Daily vote cap reached.",
+    "message": "Daily votes cap reached.",
     "kind": "votes",
     "scope": "ip_hash",
     "limit": 400,

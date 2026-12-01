@@ -25,18 +25,23 @@ class Settings(BaseModel):
     # No defaults: a missing secret must fail closed, in every environment.
     IP_HASH_SECRET: SecretStr | None = Field(default=None, description="HMAC key for IP hashes")
     ADMIN_TOKEN: SecretStr | None = Field(default=None, description="Admin bearer token")
+    WEBHOOK_URL: str | None = Field(default=None, description="Maintainer notification webhook")
+    WEBHOOK_SECRET: SecretStr | None = Field(default=None, description="Webhook HMAC key")
 
     @property
     def production(self) -> bool:
         return self.ENVIRONMENT == "production"
 
     @classmethod
-    def from_env(cls, env: Mapping[str, Any] | None = None) -> "Settings":
-        """Build settings from a mapping, ignoring keys this class does not define."""
+    def from_env(cls, env: Any = None) -> "Settings":
+        """Build settings from a mapping or a Worker env object, ignoring unknown and empty keys."""
         if env is None:
             return cls()
-        known = {name: env[name] for name in cls.model_fields if name in env}
-        return cls(**known)
+        known = {
+            name: env.get(name) if isinstance(env, Mapping) else getattr(env, name, None)
+            for name in cls.model_fields
+        }
+        return cls(**{name: value for name, value in known.items() if value not in (None, "")})
 
 
 settings = Settings()

@@ -5,7 +5,7 @@
   },
   "body": {
     "code": "rate_limited",
-    "message": "Daily submission cap reached.",
+    "message": "Daily submissions cap reached.",
     "kind": "submissions",
     "scope": "submitter",
     "limit": 50,

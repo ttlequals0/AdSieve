@@ -1,8 +1,189 @@
 """
-Server-side submission gates.
+Submission gates that need no database: characters, text, language, category,
+tags, sponsor name, category rules and personal data.
 
-Shape, length, duration, language, category rules, tags, sponsor name, PII,
-exact duplicate, variant link, tier. See docs/design.md, "Decision: submission".
-
-Not implemented yet.
+The server validates and rejects; it never cleans. Reasons come in the order
+of the design's gate table. See docs/design.md, "Decision: submission".
 """
+
+import hashlib
+import re
+from dataclasses import dataclass
+from functools import cache, lru_cache
+
+from app import seed_data
+from app.models.common import Category, ErrorCode, GateReason, SponsorMatch, Tier
+from app.models.patterns import PatternSubmission
+from app.services.pii import has_pii
+from app.utils import shared_rules as rules
+
+UNIVERSAL_TAG = "universal"
+SHOW_ONLY_CATEGORIES = frozenset(
+    {Category.intro, Category.outro, Category.recap, Category.interaction}
+)
+EMPTY_HASH = hashlib.sha256(b"").hexdigest()
+# Han, kana, Thai, Lao, Khmer, Myanmar: written without spaces between words (MinusPod utils/text.py).
+_UNSPACED = "က-႟ក-៿฀-໿぀-ヿㇰ-ㇿ" "㐀-䶿一-鿿豈-﫿ｦ-ﾟ\U00020000-\U0002fa1f"
+_UNSPACED_RE = re.compile("[" + _UNSPACED + "]")
+_BEFORE = r"(?<![^\W" + _UNSPACED + "])"
+_AFTER = r"(?![^\W" + _UNSPACED + "])"
+_MIN_FUZZY_CHARS = 3
+
+
+@dataclass(frozen=True)
+class Prepared:
+    """A submission that passed the static gates, in the form that is stored."""
+
+    language: str
+    sponsor_key: str
+    canonical_hash: str
+    tags: list[str]
+    sponsor_match: SponsorMatch
+
+
+def primary_language(tag: str) -> str:
+    return tag.lower().split("-")[0]
+
+
+@cache
+def vocabulary() -> frozenset[str]:
+    return frozenset(seed_data.TAGS) | {UNIVERSAL_TAG}
+
+
+@lru_cache(maxsize=512)
+def _name_re(terms: tuple[str, ...]) -> re.Pattern[str]:
+    """Whole-word match for spaced scripts; edges in unspaced scripts need no boundary."""
+    parts = []
+    for term in sorted(terms, key=lambda t: (-len(t), t)):
+        before = not _UNSPACED_RE.match(term[0])
+        after = not _UNSPACED_RE.match(term[-1])
+        parts.append(
+            (_BEFORE if before else "") + "(?i:" + re.escape(term) + ")" + (_AFTER if after else "")
+        )
+    return re.compile("|".join(parts))
+
+
+def names_in_text(names: list[str], text: str) -> bool:
+    terms = tuple(sorted({n.strip() for n in names if n and n.strip()}))
+    return bool(terms) and _name_re(terms).search(text) is not None
+
+
+@cache
+def _seed_index() -> tuple[dict[str, int], dict[str, int]]:
+    by_name = {name.lower(): i for i, (name, _, _) in enumerate(seed_data.SPONSORS)}
+    by_alias = {
+        a.lower(): i for i, (_, aliases, _) in enumerate(seed_data.SPONSORS) for a in aliases
+    }
+    return by_name, by_alias
+
+
+def classify_sponsor(name: str | None) -> SponsorMatch:
+    """MinusPod's _classify_sponsor against the vendored seed list."""
+    if not name:
+        return SponsorMatch.unknown
+    lname = name.strip().lower()
+    by_name, by_alias = _seed_index()
+    if lname in by_name:
+        return SponsorMatch.exact
+    if lname in by_alias:
+        return SponsorMatch.alias
+    if len(lname) >= _MIN_FUZZY_CHARS and any(n in lname or lname in n for n in by_name):
+        return SponsorMatch.fuzzy
+    return SponsorMatch.unknown
+
+
+def _reason(code: ErrorCode, field: str, message: str) -> GateReason:
+    return GateReason(code=code, field=field, message=message)
+
+
+def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | None]:
+    """Run every database-free gate. Returns all failures in gate order, or the prepared record."""
+    reasons: list[GateReason] = []
+    language = primary_language(sub.source_language)
+
+    # Characters
+    for message in rules.validate_text_fields(
+        {"text_template": sub.text_template},
+        {"intro_variants": sub.intro_variants, "outro_variants": sub.outro_variants},
+    ):
+        field = message.split(" ", 1)[0]
+        reasons.append(_reason(ErrorCode.characters, field, message))
+
+    # Length: the range is checked by the model; the canonical text must not be empty.
+    digest = rules.canonical_hash(sub.text_template, language)
+    if digest == EMPTY_HASH:
+        reasons.append(
+            _reason(
+                ErrorCode.text_length, "text_template", "text has no letters or digits to compare"
+            )
+        )
+
+    # Tags
+    unknown = [t for t in sub.sponsor_tags if t not in vocabulary()]
+    if unknown:
+        reasons.append(
+            _reason(ErrorCode.tags, "sponsor_tags", f"unknown tags: {', '.join(unknown[:3])}")
+        )
+    elif sub.tier == Tier.all and not sub.sponsor_tags:
+        reasons.append(
+            _reason(
+                ErrorCode.tags, "sponsor_tags", "the all tier needs at least one tag, or universal"
+            )
+        )
+
+    # Sponsor name
+    if sub.sponsor is not None:
+        problem = rules.validate_sponsor_name(sub.sponsor, "sponsor")
+        if problem:
+            reasons.append(_reason(ErrorCode.sponsor_name, "sponsor", problem))
+    for alias in sub.sponsor_aliases:
+        problem = rules.validate_sponsor_name(alias, "sponsor alias")
+        if problem:
+            reasons.append(_reason(ErrorCode.sponsor_name, "sponsor_aliases", problem))
+
+    # Category rules
+    category = sub.category or Category.sponsor
+    if category in SHOW_ONLY_CATEGORIES:
+        if sub.sponsor is not None or sub.sponsor_aliases:
+            reasons.append(
+                _reason(ErrorCode.category_rule, "sponsor", f"{category} carries no sponsor")
+            )
+        if sub.tier != Tier.show:
+            reasons.append(
+                _reason(ErrorCode.category_rule, "tier", f"{category} is for the show tier only")
+            )
+    elif sub.sponsor is None:
+        reasons.append(
+            _reason(ErrorCode.category_rule, "sponsor", f"{category} needs a sponsor name")
+        )
+    elif not names_in_text([sub.sponsor, *sub.sponsor_aliases], sub.text_template):
+        reasons.append(
+            _reason(
+                ErrorCode.category_rule,
+                "text_template",
+                "the sponsor name or an alias must appear in the text",
+            )
+        )
+
+    # PII
+    for field, value in (
+        ("text_template", sub.text_template),
+        *(("intro_variants", v) for v in sub.intro_variants),
+        *(("outro_variants", v) for v in sub.outro_variants),
+    ):
+        if has_pii(value):
+            reasons.append(
+                _reason(ErrorCode.pii, field, "contains an email address or phone number")
+            )
+            break
+
+    if reasons:
+        return reasons, None
+    sponsor_key = rules.canonicalize_for_dedupe(sub.sponsor, language) if sub.sponsor else ""
+    return [], Prepared(
+        language=language,
+        sponsor_key=sponsor_key,
+        canonical_hash=digest,
+        tags=list(dict.fromkeys(sub.sponsor_tags)),
+        sponsor_match=classify_sponsor(sub.sponsor),
+    )

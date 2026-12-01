@@ -5,9 +5,9 @@
     "message": "Request refused.",
     "reasons": [
       {
-        "code": "shape_invalid",
+        "code": "language",
         "field": "source_language",
-        "message": "String should match pattern"
+        "message": "source_language is not in the expected format"
       }
     ]
   }
