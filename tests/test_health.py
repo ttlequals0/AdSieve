@@ -2,6 +2,7 @@
 Tests for health check endpoints.
 """
 
+import pytest
 from httpx import AsyncClient
 
 
@@ -30,7 +31,9 @@ async def test_unknown_route_is_404(client: AsyncClient) -> None:
     assert response.headers["cache-control"] == "no-store"
 
 
-async def test_readiness_failure_does_not_leak_the_error_text(client: AsyncClient) -> None:
+async def test_readiness_failure_does_not_leak_the_error_text(
+    client: AsyncClient, caplog: pytest.LogCaptureFixture
+) -> None:
     # No migrations: the query on a missing table fails inside the database.
     from app.core.database import Database, get_db
     from app.main import app
@@ -44,7 +47,13 @@ async def test_readiness_failure_does_not_leak_the_error_text(client: AsyncClien
 
     app.dependency_overrides[get_db] = override
     data = (await client.get("/health/ready")).json()
-    assert data["status"] == "not_ready" and "secret" not in str(data) and "error" not in data
+    assert data == {
+        "status": "not_ready",
+        "database": "disconnected",
+        "environment": data["environment"],
+        "version": data["version"],
+    }
+    assert "RuntimeError" in caplog.text and "secret" not in caplog.text
 
 
 async def test_a_server_error_answers_with_the_contract_body(client: AsyncClient) -> None:

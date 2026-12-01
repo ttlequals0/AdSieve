@@ -279,7 +279,7 @@ async def test_ban_with_purge_hides_published_patterns_and_unban_restore_brings_
             "SELECT status FROM patterns WHERE submitter_id = ?", [pub(INSTANCE_C)]
         )
     } == {"hidden"}
-    assert await feed(migrated_client) == [("upsert", other)]  # the full sync no longer lists them
+    assert await feed(migrated_client) == [("upsert", other)]  # the full sync omits them
     delta = (await migrated_client.get("/v1/changes", params={"since": 4})).json()["changes"]
     assert sorted((c["op"], c["community_id"], c["reason"]) for c in delta) == sorted(
         ("remove", m, "other") for m in mine

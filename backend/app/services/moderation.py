@@ -24,10 +24,9 @@ HIDDEN_REMOVE_SQL = (
     "UPDATE patterns SET removal_reason = ?3, removed_at = ?2, removal_note = ?4 "
     "WHERE community_id = ?1 AND status = 'hidden'"
 )
-# A takedown (?1 ID, ?2 now, ?3 note, ?4 and ?5 the text's two hashes) reaches every row with
+# A takedown (?1 ID, ?2 now, ?3 note, ?4 and ?5 both stopword-mode hashes) reaches every row with
 # either hash, any sponsor, language or status. A hidden row stays hidden; the rest become removed
-# and get a fresh change row so clients learn the reason. The English path drops stopwords and
-# dates and every other language keeps them, so both hashes are recorded and matched.
+# with a fresh change row so clients learn the reason.
 SAME_HASH = "canonical_hash IN (?4, ?5)"
 TAKEDOWN_HASH_SQL = (
     "INSERT OR IGNORE INTO takedown_hashes (canonical_hash, taken_down_at) "
