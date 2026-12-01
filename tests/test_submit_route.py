@@ -427,24 +427,19 @@ async def test_banned_submitter_sees_created_and_nobody_else_sees_anything(
         "UPDATE submitters SET shadowbanned = 1 WHERE public_id = ?", [pub(INSTANCE_C)]
     )
     notifier.events.clear()
-    # Same text as a published pattern: a normal writer gets a duplicate, the banned one "created".
+    # The same text as a published pattern answers as it would for anyone: a duplicate.
     dup = await post(migrated_client, body(), INSTANCE_C, IP_C)
+    assert dup.status_code == 200 and dup.json()["result"] == "duplicate"
     fresh = await post(
         migrated_client, body(text_template=TEXT + " fresh words here"), INSTANCE_C, IP_C
     )
-    variant = await post(
-        migrated_client, body(text_template=TEXT + " third text"), INSTANCE_C, IP_C
-    )
-    for r in (dup, fresh, variant):
-        assert (
-            r.status_code == 201
-            and r.json()["result"] == "created"
-            and "variant_of" not in r.json()
-        )
+    third = await post(migrated_client, body(text_template=TEXT + " third text"), INSTANCE_C, IP_C)
+    for r in (fresh, third):
+        assert r.status_code == 201 and r.json()["result"] == "created"
     rows = await migrated_db.fetch_all(
         "SELECT status, hidden_at FROM patterns WHERE submitter_id = ?", [pub(INSTANCE_C)]
     )
-    assert len(rows) == 3 and all(r["status"] == "hidden" and r["hidden_at"] for r in rows)
+    assert len(rows) == 2 and all(r["status"] == "hidden" and r["hidden_at"] for r in rows)
     feed = (await migrated_client.get("/v1/changes", params={"since": 0})).json()
     assert len(feed["changes"]) == 1
     assert notifier.events == []

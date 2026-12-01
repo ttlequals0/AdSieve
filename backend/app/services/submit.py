@@ -29,11 +29,21 @@ WRITER_STATE_SQL = (
     "OR EXISTS (SELECT 1 FROM ip_bans WHERE ip_hash = ?2)) AS banned, "
     "EXISTS (SELECT 1 FROM patterns WHERE submitter_id = ?1 AND status <> 'hidden') AS published"
 )
+# ?1 canonical hash, ?2 language, ?3 sponsor key, ?4 writer, ?5 writer is banned.
+# Taken-down and removed text is refused on the hash alone; a banned writer's own hidden copy
+# answers as the published copy would for anyone else.
 HASH_SQL = (
     "SELECT 'takedown' AS kind, canonical_hash AS id, 'removed' AS status "
     "FROM takedown_hashes WHERE canonical_hash = ?1 "
+    "UNION ALL SELECT 'removed', community_id, status FROM patterns "
+    "WHERE canonical_hash = ?1 AND status = 'removed' "
     "UNION ALL SELECT 'duplicate', community_id, status FROM patterns "
-    "WHERE canonical_hash = ?1 AND source_language = ?2 AND sponsor_key = ?3 AND status <> 'hidden'"
+    "WHERE canonical_hash = ?1 AND source_language = ?2 AND sponsor_key = ?3 "
+    "AND status IN ('active', 'archived') "
+    "UNION ALL SELECT 'own_hidden', community_id, "
+    "CASE WHEN removal_reason = 'withdrawn' THEN 'removed' ELSE 'hidden' END FROM patterns "
+    "WHERE canonical_hash = ?1 AND source_language = ?2 AND sponsor_key = ?3 "
+    "AND status = 'hidden' AND submitter_id = ?4 AND ?5 = 1"
 )
 VARIANT_SQL = (
     "SELECT 1 AS found FROM patterns WHERE community_id = ?1 AND status = 'active' "
@@ -53,7 +63,7 @@ INSERT_PATTERN = (
 LOG_UPSERT = "INSERT OR REPLACE INTO changes (op, community_id, changed_at) VALUES ('upsert', ?, ?)"
 SIMILAR_SQL = (
     "SELECT community_id, text_template FROM patterns WHERE sponsor_key = ?1 "
-    "AND source_language = ?2 AND status = 'active' AND community_id <> ?3 "
+    "AND source_language = ?2 AND status IN ('active', 'removed') AND community_id <> ?3 "
     "ORDER BY created_at DESC LIMIT ?4"
 )
 
@@ -74,6 +84,10 @@ def dump(value: list[str]) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
+def _refusal(code: ErrorCode, message: str) -> GateReason:
+    return GateReason(code=code, field="text_template", message=message)
+
+
 def _stamp(now: datetime) -> str:
     return now.strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -83,39 +97,35 @@ def _show_hash(guid: str) -> str:
 
 
 async def _db_gates(
-    db: Database, sub: PatternSubmission, prepared: Prepared, banned: bool
+    db: Database, sub: PatternSubmission, prepared: Prepared, writer: Writer, banned: bool
 ) -> tuple[list[GateReason], dict[str, Any] | None]:
-    """The gates that read the database. Returns the failures and an active exact duplicate."""
-    reasons: list[GateReason] = []
-    duplicate: dict[str, Any] | None = None
+    """The gates that read the database. Returns the failures and an exact duplicate."""
     rows = await db.fetch_all(
-        HASH_SQL, [prepared.canonical_hash, prepared.language, prepared.sponsor_key]
+        HASH_SQL,
+        [
+            prepared.canonical_hash,
+            prepared.language,
+            prepared.sponsor_key,
+            writer.public_id,
+            int(banned),
+        ],
     )
-    for row in rows:
-        if row["kind"] == "takedown":
-            reasons.append(
-                GateReason(
-                    code=ErrorCode.taken_down,
-                    field="text_template",
-                    message="this text was taken down and cannot be submitted",
-                )
+    kinds = {r["kind"] for r in rows}
+    if "takedown" in kinds:
+        return [
+            _refusal(ErrorCode.taken_down, "this text was taken down and cannot be submitted")
+        ], None
+    if "removed" in kinds or any(
+        r["kind"] == "own_hidden" and r["status"] == "removed" for r in rows
+    ):
+        return [
+            _refusal(
+                ErrorCode.previously_removed, "this text was removed and cannot be submitted again"
             )
-        elif banned:
-            continue  # a banned writer's copy is stored hidden beside the published one
-        elif row["status"] == "removed":
-            reasons.append(
-                GateReason(
-                    code=ErrorCode.previously_removed,
-                    field="text_template",
-                    message="this text was removed and cannot be submitted again",
-                )
-            )
-        else:
-            duplicate = row
-    if any(r.code == ErrorCode.taken_down for r in reasons):
-        # One refusal is enough; the text is gone for good.
-        return [r for r in reasons if r.code == ErrorCode.taken_down], None
-    if duplicate and not reasons:
+        ], None
+    reasons: list[GateReason] = []
+    duplicate = next((r for k in ("duplicate", "own_hidden") for r in rows if r["kind"] == k), None)
+    if duplicate:
         return [], duplicate
     if sub.variant_of and not await db.fetch_one(
         VARIANT_SQL, [sub.variant_of, prepared.sponsor_key, prepared.language]
@@ -270,7 +280,7 @@ async def submit_pattern(
     state = await db.fetch_one(WRITER_STATE_SQL, [writer.public_id, writer.ip_hash])
     banned = bool(state and state["banned"])
     first_time = not (state and state["published"])
-    reasons, duplicate = await _db_gates(db, sub, prepared, banned)
+    reasons, duplicate = await _db_gates(db, sub, prepared, writer, banned)
     if reasons:
         raise rejected(reasons)
     refusal = await rate_limits.charge(
@@ -285,21 +295,20 @@ async def submit_pattern(
     except IntegrityViolation:
         # A twin submission committed first; answer as its duplicate.
         rows = await db.fetch_all(
-            HASH_SQL, [prepared.canonical_hash, prepared.language, prepared.sponsor_key]
+            HASH_SQL,
+            [prepared.canonical_hash, prepared.language, prepared.sponsor_key, writer.public_id, 0],
         )
-        twin = next(
-            (r for r in rows if r["kind"] == "duplicate" and r["status"] != "removed"), None
-        )
-        if twin is None or banned:
+        twin = next((r for r in rows if r["kind"] == "duplicate"), None)
+        if twin is None:
             raise
         return await _confirm_existing(db, twin["id"], prepared, writer, stamp, limits)
-    variant = bool(sub.variant_of) and not banned
+    variant = bool(sub.variant_of)
     result = SubmitResult.variant if variant else SubmitResult.created
     response = SubmitResponse(
         result=result,
         community_id=new_id,
         canonical_hash=prepared.canonical_hash,
-        variant_of=sub.variant_of if variant else None,
+        variant_of=sub.variant_of,
     )
     if not banned:
         _announce(db, notifier, sub, prepared, new_id, writer, first_time, variant)
