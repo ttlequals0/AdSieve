@@ -166,7 +166,9 @@ def check(
 ) -> list[str]:
     problems: list[str] = []
     if response.status_code != entry["status"]:
-        problems.append(f"status {response.status_code} != {entry['status']}: {response.text[:200]}")
+        problems.append(
+            f"status {response.status_code} != {entry['status']}: {response.text[:200]}"
+        )
         return problems
     try:
         body = response.json()

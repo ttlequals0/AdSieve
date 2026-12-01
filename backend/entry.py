@@ -30,7 +30,6 @@ async def _post(url: str, body: bytes, headers: dict[str, str]) -> int:
 install(schedule=lambda work: wait_until(asgi.run_in_background(work)), post=_post)
 
 
-
 class Default(asgi.entrypoint(app)):  # type: ignore[misc]
     async def scheduled(self, controller, env, ctx):  # type: ignore[no-untyped-def]
         """All four parameters are required by the runtime."""
