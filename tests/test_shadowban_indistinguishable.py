@@ -109,6 +109,37 @@ async def s_variant(c: AsyncClient, db: SqliteDatabase, log: list[Any]) -> None:
     )
 
 
+async def s_variant_of_own(c: AsyncClient, db: SqliteDatabase, log: list[Any]) -> None:
+    mine = await post(c, body(text_template=text(3)), *ACTOR)
+    note(log, "mine", mine)
+    cid = mine.json()["community_id"]
+    note(log, "variant", await post(c, body(text_template=text(4), variant_of=cid), *ACTOR))
+    note(log, "variant again", await post(c, body(text_template=text(4), variant_of=cid), *ACTOR))
+    note(log, "vote on variant", await vote(c, cid, "up", ACTOR))
+
+
+async def s_variant_of_own_withdrawn(c: AsyncClient, db: SqliteDatabase, log: list[Any]) -> None:
+    mine = await post(c, body(text_template=text(3)), *ACTOR)
+    cid = mine.json()["community_id"]
+    note(log, "withdraw", await vote(c, cid, "down", ACTOR))
+    note(log, "link", await post(c, body(text_template=text(4), variant_of=cid), *ACTOR))
+
+
+async def s_variant_of_own_removed(c: AsyncClient, db: SqliteDatabase, log: list[Any]) -> None:
+    mine = await post(c, body(text_template=text(3)), *ACTOR)
+    cid = mine.json()["community_id"]
+    await admin(c, "POST", f"/admin/patterns/{cid}/remove", {"reason": "other"})
+    note(log, "link", await post(c, body(text_template=text(4), variant_of=cid), *ACTOR))
+
+
+async def s_votes_on_own(c: AsyncClient, db: SqliteDatabase, log: list[Any]) -> None:
+    cid = (await post(c, body(text_template=text(3)), *ACTOR)).json()["community_id"]
+    for value in ("up", "undo", "up"):
+        note(log, value, await vote(c, cid, value, ACTOR))
+    note(log, "withdraw", await vote(c, cid, "down", ACTOR, reason="not_an_ad"))
+    note(log, "vote after", await vote(c, cid, "up", ACTOR))
+
+
 async def s_removed_text(c: AsyncClient, db: SqliteDatabase, log: list[Any]) -> None:
     cid = await published(c)
     await admin(c, "POST", f"/admin/patterns/{cid}/remove", {"reason": "other"})
@@ -230,6 +261,10 @@ SCENARIOS: dict[str, Scenario] = {
     "duplicate_of_published": s_duplicate_of_published,
     "duplicate_of_own": s_duplicate_of_own,
     "variant": s_variant,
+    "variant_of_own": s_variant_of_own,
+    "variant_of_own_withdrawn": s_variant_of_own_withdrawn,
+    "variant_of_own_removed": s_variant_of_own_removed,
+    "votes_on_own": s_votes_on_own,
     "removed_text": s_removed_text,
     "taken_down_text": s_taken_down_text,
     "static_gates": s_static_gates,

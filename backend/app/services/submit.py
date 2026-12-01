@@ -43,9 +43,12 @@ HASH_SQL = (
     "AND status = 'hidden' AND COALESCE(removal_reason, '') <> 'withdrawn' "
     "AND submitter_id = ?4 AND ?5 = 1"
 )
+# A banned writer's own hidden, never-removed pattern links like the published one an unbanned
+# writer would have.
 VARIANT_SQL = (
-    "SELECT 1 AS found FROM patterns WHERE community_id = ?1 AND status = 'active' "
-    "AND sponsor_key = ?2 AND source_language = ?3"
+    "SELECT 1 AS found FROM patterns WHERE community_id = ?1 "
+    "AND (status = 'active' OR (status = 'hidden' AND removal_reason IS NULL "
+    "AND submitter_id = ?4 AND ?5 = 1)) AND sponsor_key = ?2 AND source_language = ?3"
 )
 SCOPE_SQL = {
     "network": "SELECT 1 AS found FROM ad_scope_networks WHERE id = ?1 AND status = 'published' AND retired = 0",
@@ -133,7 +136,8 @@ async def _db_gates(
     if found:
         return [], min(found, key=lambda r: (r["created_at"], r["kind"] != "own_hidden"))
     if sub.variant_of and not await db.fetch_one(
-        VARIANT_SQL, [sub.variant_of, prepared.sponsor_key, prepared.language]
+        VARIANT_SQL,
+        [sub.variant_of, prepared.sponsor_key, prepared.language, writer.public_id, int(banned)],
     ):
         reasons.append(
             GateReason(
