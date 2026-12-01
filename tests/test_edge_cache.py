@@ -167,3 +167,20 @@ async def test_the_below_floor_410_is_cached_with_the_short_lifetime(
     assert first.status_code == 410 and first.headers["cache-control"] == "public, max-age=60"
     await migrated_client.get("/v1/changes", params={"since": 2})
     assert counting.queries == 1
+
+
+async def test_a_failing_cache_is_a_miss_not_a_failed_request(migrated_client: AsyncClient) -> None:
+    class Broken:
+        async def get(self, key: str) -> str | None:
+            raise RuntimeError("cache down")
+
+        async def put(self, key: str, body: str, ttl: int) -> None:
+            raise RuntimeError("cache down")
+
+    previous = runtime.cache
+    runtime.cache = Broken()
+    try:
+        assert (await migrated_client.get("/v1/ad-scopes")).status_code == 200
+        assert (await migrated_client.get("/v1/changes", params={"since": 0})).status_code == 200
+    finally:
+        runtime.cache = previous

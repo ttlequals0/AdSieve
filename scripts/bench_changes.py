@@ -70,28 +70,10 @@ async def measure(db: SqliteDatabase, since: int, limit: int) -> tuple[float, fl
     query, shape, size = [], [], 0
     for _ in range(RUNS):
         t0 = time.perf_counter()
-        settings = await db.fetch_all(catalog.SETTINGS_SQL)
-        rows = await db.fetch_all(
-            catalog.CHANGES_DELTA_SQL if since else catalog.CHANGES_FULL_SQL, [since, limit + 1]
-        )
+        page = await catalog.get_changes(db, since, limit)
         t1 = time.perf_counter()
-        page = rows[:limit]
-        body = {
-            "changes": [
-                {
-                    "seq": r["seq"],
-                    "op": r["op"],
-                    "community_id": r["community_id"],
-                    "pattern": catalog.pattern_dict(r),
-                }
-                for r in page
-            ],
-            "next": page[-1]["seq"],
-            "has_more": len(rows) > limit,
-            "vocabulary_version": 1,
-            "ad_scopes_version": int(settings[0]["value"]),
-        }
-        response = cached_json(body, 300)
+        assert page.body is not None
+        response = cached_json(page.body, 300)
         t2 = time.perf_counter()
         query.append(t1 - t0)
         shape.append(t2 - t1)

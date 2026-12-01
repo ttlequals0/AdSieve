@@ -14,14 +14,20 @@ Produced = tuple[int, str, str, bool]  # status, body, Cache-Control, may be sto
 
 
 async def cached(key: str, ttl: int, produce: Callable[[], Awaitable[Produced]]) -> Response:
-    hit = await runtime.cache.get(key)
+    try:
+        hit = await runtime.cache.get(key)
+    except Exception:  # noqa: BLE001 - a broken cache is a miss, never a failed request
+        hit = None
     if hit is not None:
         code, _, rest = hit.partition("\n")
         stored_control, _, stored_body = rest.partition("\n")
         return _response(int(code), stored_body, stored_control)
     status, body, control, store = await produce()
     if store and status in (200, 410):
-        await runtime.cache.put(key, f"{status}\n{control}\n{body}", ttl)
+        try:
+            await runtime.cache.put(key, f"{status}\n{control}\n{body}", ttl)
+        except Exception:  # noqa: BLE001
+            pass
     return _response(status, body, control)
 
 

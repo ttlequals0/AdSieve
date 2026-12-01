@@ -50,11 +50,11 @@ def cjk_text(n: int) -> str:
 
 
 def submission(text: str, lang: str = "en", **extra: Any) -> dict[str, Any]:
-    variants = [text[i * 90 : i * 90 + 90] for i in range(5)]
+    variants = [text[: 60 + i * 5] for i in range(5)]  # openings of growing length
     base = {
         "text_template": text,
         "intro_variants": variants,
-        "outro_variants": [text[-(i * 90 + 90) : len(text) - i * 90] for i in range(5)],
+        "outro_variants": [text[-(60 + i * 5) :] for i in range(5)],
         "avg_duration": 38.5,
         "category": "sponsor",
         "sponsor": "Acme",

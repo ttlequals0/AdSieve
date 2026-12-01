@@ -25,8 +25,12 @@ class _WorkersCache:
     """The Workers Cache API through the JS bridge. Documented as functional on custom
     domains only, so expect misses on workers.dev."""
 
+    @staticmethod
+    def _url(key: str) -> str:
+        return "https://cache.adsieve.invalid/" + key.replace(":", "/")  # keys must be valid URLs
+
     async def get(self, key: str) -> str | None:
-        found = await js.caches.default.match(key)
+        found = await js.caches.default.match(self._url(key))
         return None if found is None else str(await found.text())
 
     async def put(self, key: str, body: str, ttl: int) -> None:
@@ -34,7 +38,7 @@ class _WorkersCache:
             {"headers": {"Cache-Control": f"public, max-age={ttl}"}},
             dict_converter=js.Object.fromEntries,
         )
-        await js.caches.default.put(key, js.Response.new(body, init))
+        await js.caches.default.put(self._url(key), js.Response.new(body, init))
 
 
 install(
