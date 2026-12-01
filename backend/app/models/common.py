@@ -12,7 +12,7 @@ from typing import Annotated
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 # Bump on any change to openapi.json or the fixtures. See contract/README.md.
-CONTRACT_VERSION = "0.1.0"
+CONTRACT_VERSION = "0.2.0"
 
 # Limits from docs/design.md, "Decision: submission" and "Decision: abuse limits".
 TEXT_MIN_CHARS = 50
@@ -55,8 +55,16 @@ ScopeId = Annotated[
 ]
 Language = Annotated[
     str,
-    StringConstraints(pattern=r"^[a-z]{2}$"),
-    Field(description="ISO 639-1 code, lowercase."),
+    StringConstraints(pattern=r"^[a-z]{2,3}$"),
+    Field(description="Lowercased primary language subtag, as stored and compared."),
+]
+# open: MinusPod's accepted shape (valid_language), not the design's strict ISO 639-1.
+LanguageTag = Annotated[
+    str,
+    StringConstraints(pattern=r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$"),
+    Field(
+        description="Language tag such as en, yue or pt-BR. The server keeps the lowercased primary subtag."
+    ),
 ]
 Tag = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]{1,40}$")]
 

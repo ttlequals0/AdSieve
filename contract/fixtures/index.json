@@ -1,5 +1,5 @@
 {
-  "contract_version": "0.1.0",
+  "contract_version": "0.2.0",
   "fixtures": [
     {
       "operation_id": "get_changes",
@@ -130,6 +130,26 @@
       "request": "submit_pattern/201_created_japanese_show.request.json",
       "response": "submit_pattern/201_created_japanese_show.response.json",
       "request_kind": "valid"
+    },
+    {
+      "operation_id": "submit_pattern",
+      "method": "POST",
+      "route": "/v1/patterns",
+      "status": 201,
+      "name": "created_portuguese_region",
+      "request": "submit_pattern/201_created_portuguese_region.request.json",
+      "response": "submit_pattern/201_created_portuguese_region.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "submit_pattern",
+      "method": "POST",
+      "route": "/v1/patterns",
+      "status": 422,
+      "name": "bad_language",
+      "request": "submit_pattern/422_bad_language.request.json",
+      "response": "submit_pattern/422_bad_language.response.json",
+      "request_kind": "invalid"
     },
     {
       "operation_id": "submit_pattern",

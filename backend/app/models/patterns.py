@@ -19,6 +19,7 @@ from app.models.common import (
     CommunityId,
     ContractModel,
     Language,
+    LanguageTag,
     ScopeId,
     Sha256Hex,
     Tag,
@@ -56,7 +57,7 @@ class PatternSubmission(ContractModel):
         max_length=MAX_TAGS,
         description="Vocabulary tags. At least one, or `universal`, for the all tier.",
     )
-    source_language: Language
+    source_language: LanguageTag
     tier: Tier
     network_id: ScopeId | None = None
     ad_platform_id: ScopeId | None = None
