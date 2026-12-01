@@ -2,8 +2,12 @@
 
 Plain SQL files for D1, applied in name order: `0001_identity_and_scopes.sql`,
 `0002_patterns_and_changes.sql`, `0003_votes_and_rate_limits.sql`,
-`0004_seed_ad_scopes.sql`, `0005_writer_hash_and_removal_note.sql`, then `0006` to `0010` for
-vote voiding, withdrawn rows, the attempt cap, the stored canonical text, and the withdrawal cleanup with the other-mode hash.
+`0004_seed_ad_scopes.sql` and `0005_writer_columns_and_indexes.sql`.
+
+The deployed database stopped at 0003 and applies 0004 and 0005 as they are. A local or developer
+database past 0003 must be recreated, because the earlier 0004 to 0010 were replaced by these two.
+`tests/schema_snapshot.json` pins the schema they produce, for a fresh database and for one at 0003
+holding the seed patterns.
 
 D1 is SQLite, so the same files run against the in-memory database the tests
 use (`app.core.migrations.apply_migrations`). Apply them to D1 with:
@@ -33,7 +37,7 @@ model". Choices the design leaves open are marked `open:` in the SQL.
 the seeded rows with that file when a MinusPod checkout is present, and with
 a pinned copy otherwise.
 
-The 197 bundled community patterns are not a migration. Import them once, after
+The 197 bundled community patterns are not a migration. Import them after
 the migrations, with the language stated on the command line:
 
 ```bash
@@ -46,30 +50,8 @@ Without the flag the script skips every pattern that has no language and says
 so. The first command writes SQL and contacts nothing. The second runs against
 the local database unless `--remote` is added.
 
-## IPv6 hashes
+## Deploy order
 
-Contract 0.9.0 hashes an IPv6 address by its /48 (the earlier code used the /64). A stored
-`ip_hash` or `ip_bans` row made under the /64 rule no longer matches any request. No deployed
-database has such rows (the deployed one has no votes and no bans), and raw addresses are never
-stored, so no data migration can recompute them. A local database with /64 rows must have its
-bans made again.
-
-Migrations 0006 to 0009 were not edited. 0010 undoes what 0007 added for struck withdrawals (the
-`withdrawn_struck` column goes, and the duplicate index is rebuilt without it, dropping the index
-first because SQLite refuses to drop an indexed column), adds `other_hash`, and voids the open
-downvotes of banned voters on locked or inactive patterns that 0006 left. A database already at
-0009 ends in the same state as a fresh one, and pattern and change rows are kept.
-
-## After 0010: fill the other-mode hash
-
-`patterns.other_hash` (the text's hash under the other stopword mode) is NULL on every row written
-before 0010, including the bundled seed patterns, and SQL cannot compute it. A restore never
-publishes a row whose `other_hash` is NULL, so run the fill right after the migration:
-
-```bash
-curl -s -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://your-server/admin/maintenance/other-hashes
-```
-
-Each call fills up to 100 rows and answers `{"filled": n, "remaining": m}`. Repeat until
-`remaining` is 0. It is safe to repeat. The hourly cleanup task also fills a batch each run, so a
-forgotten fill finishes by itself.
+1. Apply the migrations: `uv run pywrangler d1 migrations apply adsieve`.
+2. Re-run the seed import (the commands above). It is safe to repeat: it fills `canonical_text` and `other_hash` on rows that lack them and leaves every other column alone.
+3. Until step 2 finishes, rows from before 0005 have no `other_hash`: the server never republishes such a row (restore answers 409 and a ban or unban skips it) and leaves it out of the similarity signal. Every new write stores both columns.

@@ -1,7 +1,0 @@
-{
-  "status": 401,
-  "body": {
-    "code": "unauthorized",
-    "message": "Missing or wrong admin token."
-  }
-}

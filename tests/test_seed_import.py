@@ -13,6 +13,7 @@ from httpx import AsyncClient
 
 from app.core.database import SqliteDatabase
 from app.models.patterns import PublicPattern
+from app.utils import shared_rules as rules
 
 ROOT = Path(__file__).resolve().parent.parent
 MINUSPOD = Path(os.environ.get("MINUSPOD_DIR", "/nonexistent-set-MINUSPOD_DIR"))
@@ -112,6 +113,8 @@ async def test_hostile_values_round_trip_through_the_generated_sql(
         "source_language": "en",
         "tier": "all",
         "canonical_hash": "a" * 64,
+        "canonical_text": "x",
+        "other_hash": "b" * 64,
         "submitter_id": seed.SEED_SUBMITTER,
         "sponsor_match": "unknown",
         "status": "active",
@@ -170,3 +173,53 @@ async def test_bundled_catalog_round_trip(
     migrated_db: SqliteDatabase, migrated_client: AsyncClient
 ) -> None:
     await import_and_page(migrated_db, migrated_client, MINUSPOD, 197)
+
+
+async def test_the_import_stores_both_hashes_and_the_canonical_text(
+    migrated_db: SqliteDatabase, tmp_path: Path
+) -> None:
+    rows, _ = seed.build_rows(write_corpus(tmp_path, [pattern(1)]), "en")
+    migrated_db.execute_script(seed.render_sql(rows))
+    stored = await migrated_db.fetch_one(
+        "SELECT canonical_hash, other_hash, canonical_text, text_template FROM patterns"
+    )
+    assert stored is not None
+    text = stored["text_template"]
+    assert stored["canonical_hash"] == rules.canonical_hash(text, "en")
+    assert stored["other_hash"] == rules.canonical_hash(text, "xx")
+    assert stored["canonical_text"] == rules.canonicalize_for_dedupe(text, "en")
+
+
+async def test_a_second_run_changes_nothing_and_fills_rows_the_migration_left_empty(
+    migrated_db: SqliteDatabase, tmp_path: Path
+) -> None:
+    rows, _ = seed.build_rows(write_corpus(tmp_path, [pattern(n) for n in range(1, 5)]), "en")
+    script = seed.render_sql(rows)
+    migrated_db.execute_script(script)
+    full = await migrated_db.fetch_all("SELECT * FROM patterns ORDER BY community_id")
+    changes = await migrated_db.fetch_all("SELECT * FROM changes ORDER BY seq")
+    migrated_db.execute_script(script)
+    assert await migrated_db.fetch_all("SELECT * FROM patterns ORDER BY community_id") == full
+    assert await migrated_db.fetch_all("SELECT * FROM changes ORDER BY seq") == changes
+    # As deployed before the fill: no hashes on three rows; the fourth was taken down.
+    await migrated_db.execute("UPDATE patterns SET canonical_text = NULL, other_hash = NULL")
+    await migrated_db.execute(
+        "UPDATE patterns SET text_template = '', removal_reason = 'takedown', status = 'removed', "
+        "removed_at = created_at WHERE community_id = ?",
+        [rows[3]["community_id"]],
+    )
+    await migrated_db.execute(
+        "UPDATE patterns SET sponsor = 'Edited' WHERE community_id = ?", [rows[0]["community_id"]]
+    )
+    migrated_db.execute_script(script)
+    after = {r["community_id"]: r for r in await migrated_db.fetch_all("SELECT * FROM patterns")}
+    for row in rows[:3]:
+        got = after[row["community_id"]]
+        assert (got["canonical_text"], got["other_hash"]) == (
+            row["canonical_text"],
+            row["other_hash"],
+        )
+    assert after[rows[0]["community_id"]]["sponsor"] == "Edited"
+    gone = after[rows[3]["community_id"]]
+    assert gone["canonical_text"] is None and gone["text_template"] == ""
+    assert len(await migrated_db.fetch_all("SELECT 1 FROM changes")) == 4
