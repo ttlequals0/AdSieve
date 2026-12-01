@@ -116,3 +116,67 @@ async def test_takedown_wins_over_an_earlier_withdrawal(
     refused = await post(migrated_client, body(), INSTANCE_C, IP_C)
     assert refused.json()["reasons"][0]["code"] == "taken_down"
     assert (await pattern(migrated_db, cid))["removal_reason"] == "takedown"
+
+
+async def test_a_sockpuppet_on_the_owners_network_cannot_make_the_text_unsubmittable(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    # Two instance IDs on one network; the voter has the lower public ID and so is the counted one.
+    owner, voter = (INSTANCE_B, INSTANCE_C) if pub(INSTANCE_C) < pub(INSTANCE_B) else (INSTANCE_C, INSTANCE_B)
+    cid = (await post(migrated_client, body(), owner, IP_B)).json()["community_id"]
+    await vote(migrated_client, cid, "down", (voter, IP_B))
+    await vote(migrated_client, cid, "down", (owner, IP_B))
+    row = await pattern(migrated_db, cid)
+    assert (row["status"], row["removal_reason"], row["withdrawn_struck"]) == (
+        "removed",
+        "withdrawn",
+        0,
+    )
+    again = await post(migrated_client, body(), INSTANCE_A, IP_A)
+    assert again.status_code == 201
+
+
+async def test_one_other_network_below_the_threshold_is_a_plain_withdrawal(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    cid = await publish(migrated_client)
+    await vote(migrated_client, cid, "down", D)
+    await withdraw(migrated_client, cid)
+    assert (await pattern(migrated_db, cid))["withdrawn_struck"] == 0
+    assert (await post(migrated_client, body(), INSTANCE_C, IP_C)).status_code == 201
+
+
+async def test_strikes_one_short_of_the_threshold_make_the_withdrawal_struck(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    cid = await publish(migrated_client)
+    await vote(migrated_client, cid, "down", D)
+    await vote(migrated_client, cid, "down", E)
+    await withdraw(migrated_client, cid)
+    assert (await pattern(migrated_db, cid))["withdrawn_struck"] == 1
+
+
+async def test_the_threshold_is_read_from_the_settings(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    await migrated_db.execute("UPDATE settings SET value = '5' WHERE key = 'strike_threshold'")
+    cid = await publish(migrated_client)
+    await vote(migrated_client, cid, "down", D)
+    await vote(migrated_client, cid, "down", E)
+    await withdraw(migrated_client, cid)
+    assert (await pattern(migrated_db, cid))["withdrawn_struck"] == 0
+
+
+async def test_banning_a_striker_frees_a_struck_withdrawal(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    cid = await publish(migrated_client)
+    await vote(migrated_client, cid, "down", D)
+    await vote(migrated_client, cid, "down", E)
+    await withdraw(migrated_client, cid)
+    assert (await post(migrated_client, body(), INSTANCE_C, IP_C)).status_code == 422
+    await admin(
+        migrated_client, "POST", f"/admin/submitters/{pub(D[0])}/shadowban", {"banned": True}
+    )
+    assert (await pattern(migrated_db, cid))["withdrawn_struck"] == 0
+    assert (await post(migrated_client, body(), INSTANCE_C, IP_C)).status_code == 201

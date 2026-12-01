@@ -48,13 +48,33 @@ def settle(scope: str) -> list[str]:
     ]
 
 
-def recount(scope: str, confirm: str = "") -> str:
+# Counted strikes from networks other than the owner's (the pattern's and the owner's own vote's).
+OTHER_STRIKES = (
+    "(SELECT COUNT(*) FROM votes x WHERE x.community_id = patterns.community_id "  # noqa: S608 - interpolates fixed constants only, never input
+    "AND x.counted = 1 AND x.hidden = 0 AND x.ip_hash <> patterns.ip_hash "
+    "AND x.ip_hash NOT IN (SELECT w.ip_hash FROM votes w WHERE w.community_id = patterns.community_id "
+    "AND w.submitter_id = patterns.submitter_id))"
+)
+
+
+def struck_floor(threshold: str) -> str:
+    """Other-network strikes at which a withdrawal counts as dodging a removal: one short of it."""
+    return f"MAX(1, {threshold} - 1)"
+
+
+def recount(scope: str, threshold: str, confirm: str = "") -> str:
     """Recount the counters of the patterns in the scope; an upvote is one per network."""
     return (
         "UPDATE patterns SET "  # noqa: S608 - interpolates fixed constants only, never input
         "upvotes = (SELECT COUNT(DISTINCT v.ip_hash) FROM votes v WHERE v.community_id = patterns.community_id AND v.value = 'up' AND v.hidden = 0), "
         "downvotes = (SELECT COUNT(*) FROM votes v WHERE v.community_id = patterns.community_id AND v.value = 'down' AND v.hidden = 0), "
-        "counted_strikes = (SELECT COUNT(*) FROM votes v WHERE v.community_id = patterns.community_id AND v.counted = 1 AND v.hidden = 0)"
+        "counted_strikes = (SELECT COUNT(*) FROM votes v WHERE v.community_id = patterns.community_id AND v.counted = 1 AND v.hidden = 0), "
+        # A struck withdrawal is freed once the strikes that justified it stop counting.
+        "withdrawn_struck = CASE WHEN withdrawn_struck = 1 AND "
+        + OTHER_STRIKES
+        + " < "
+        + struck_floor(threshold)
+        + " THEN 0 ELSE withdrawn_struck END"
         + confirm
         + " WHERE "
         + scope
@@ -89,16 +109,17 @@ LOG_CONFIRM = (
 )
 RECOUNT = recount(
     "community_id = ?1",
+    "?7",
     ", last_confirmed_at = CASE WHEN " + STALE_CONFIRM + " THEN ?6 ELSE last_confirmed_at END",
 )
 # The owner withdraws at once, banned or not; a hidden pattern is marked withdrawn the same way.
-# open: a withdrawal made while other networks' strikes count keeps the text refused
-# (withdrawn_struck), so it cannot shed them. It stays 'withdrawn' to clients and is never
-# restored by an unban, which only undoes removals the strike rule itself made.
+# open: a withdrawal made when counted strikes from other networks were within one of the removal
+# threshold (at least one) keeps the text refused (withdrawn_struck), so an owner cannot dodge an
+# imminent removal. Otherwise it is a plain withdrawal. The flag clears when those strikes stop
+# counting. It stays 'withdrawn' to clients and an unban never restores it.
 WITHDRAW = (
     "UPDATE patterns SET status = 'removed', removal_reason = 'withdrawn', removed_at = ?6, "
-    "withdrawn_struck = counted_strikes > (SELECT COUNT(*) FROM votes WHERE community_id = ?1 "
-    "AND submitter_id = ?2 AND counted = 1) "
+    "withdrawn_struck = " + OTHER_STRIKES + " >= " + struck_floor("?7") + " "
     "WHERE community_id = ?1 AND submitter_id = ?2 AND status = 'active' RETURNING community_id"
 )
 WITHDRAW_HIDDEN = (
