@@ -61,7 +61,7 @@ INSERT_PATTERN = (
     "avg_duration, category, sponsor, sponsor_key, sponsor_aliases, sponsor_tags, "
     "source_language, tier, network_id, ad_platform_id, show_hash, canonical_hash, variant_of, "
     "submitter_id, sponsor_match, submitted_app_version, status, created_at, last_confirmed_at, "
-    "hidden_at, ip_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    "hidden_at, ip_hash, canonical_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 )
 # One counter per event and hour, kept in rate_counters (the cleanup task clears old windows).
 NOTIFY_SQL = (
@@ -70,7 +70,7 @@ NOTIFY_SQL = (
 )
 LOG_UPSERT = "INSERT OR REPLACE INTO changes (op, community_id, changed_at) VALUES ('upsert', ?, ?)"
 SIMILAR_SQL = (
-    "SELECT community_id, text_template FROM patterns WHERE sponsor_key = ?1 "
+    "SELECT community_id, text_template, canonical_text FROM patterns WHERE sponsor_key = ?1 "
     "AND source_language = ?2 AND status IN ('active', 'removed') AND community_id <> ?3 "
     "ORDER BY created_at DESC LIMIT ?4"
 )
@@ -208,6 +208,7 @@ def _create_statements(
                 now,
                 now if banned else None,
                 writer.ip_hash,
+                prepared.canonical_text,
             ],
         )
     )
@@ -252,12 +253,16 @@ async def _similarity_signal(
         SIMILAR_SQL,
         [prepared.sponsor_key, prepared.language, community_id, similarity.MAX_COMPARED],
     )
-    mine = similarity.features(sub.text_template, prepared.language)
+    mine = similarity.features_of(prepared.canonical_text, prepared.language)
     best_id, best = None, 0.0
     for row in rows:
-        score = similarity.overlap(
-            mine, similarity.features(row["text_template"], prepared.language)
+        stored = row["canonical_text"]
+        theirs = (
+            similarity.features_of(stored, prepared.language)
+            if stored is not None
+            else similarity.features(row["text_template"], prepared.language)
         )
+        score = similarity.overlap(mine, theirs)
         if score > best:
             best_id, best = row["community_id"], score
     if best_id and best >= similarity.THRESHOLD:

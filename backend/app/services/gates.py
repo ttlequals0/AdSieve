@@ -61,6 +61,7 @@ class Prepared:
     language: str
     sponsor_key: str
     canonical_hash: str
+    canonical_text: str
     other_hash: (
         str  # the hash under the other stopword mode, so a language tag cannot dodge a refusal
     )
@@ -149,7 +150,8 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
             break
 
     # Length: the range is checked by the model; the canonical text must not be empty.
-    digest = rules.canonical_hash(sub.text_template, language)
+    canonical = rules.canonicalize_for_dedupe(sub.text_template, language)
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     if digest == EMPTY_HASH:
         reasons.append(
             _reason(
@@ -159,7 +161,7 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
 
     # Variants
     if digest != EMPTY_HASH and not any(r.code == ErrorCode.characters for r in reasons):
-        template = similarity.tokens(sub.text_template, language)
+        template = similarity.tokens_of(canonical, language)
         for field, items, intro in (
             ("intro_variants", sub.intro_variants, True),
             ("outro_variants", sub.outro_variants, False),
@@ -236,6 +238,7 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
         language=language,
         sponsor_key=sponsor_key,
         canonical_hash=digest,
+        canonical_text=canonical,
         other_hash=rules.canonical_hash(sub.text_template, "xx" if language == "en" else "en"),
         tags=list(dict.fromkeys(sub.sponsor_tags)),
         sponsor_match=classify_sponsor(sub.sponsor),

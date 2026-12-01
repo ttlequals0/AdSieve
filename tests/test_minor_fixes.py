@@ -85,3 +85,34 @@ async def test_a_missing_ip_secret_on_a_write_answers_503_with_the_contract_body
         headers=headers(INSTANCE_A, IP_A),
     )
     assert vote.status_code == 503
+
+
+async def test_the_canonical_text_is_stored_and_the_similarity_pass_does_not_redo_it(
+    migrated_client: AsyncClient,
+    migrated_db: Any,
+    notifier: RecordingNotifier,
+    monkeypatch: Any,
+) -> None:
+    from app.utils import shared_rules
+
+    for n in range(3):
+        await post(
+            migrated_client, body(text_template=TEXT + f" Offer {n}."), f"{n + 1:064x}", "192.0.2.9"
+        )
+    stored = await migrated_db.fetch_all("SELECT text_template, canonical_text FROM patterns")
+    assert all(
+        r["canonical_text"] == shared_rules.canonicalize_for_dedupe(r["text_template"], "en")
+        for r in stored
+    )
+    await notifier.drain()
+    calls: list[str] = []
+    real = shared_rules.canonicalize_for_dedupe
+    monkeypatch.setattr(
+        shared_rules,
+        "canonicalize_for_dedupe",
+        lambda t, lang=None: calls.append(t) or real(t, lang),
+    )
+    await post(migrated_client, body(text_template=TEXT + " Offer 9."), "9" * 64, "192.0.2.10")
+    await notifier.drain()
+    stored_texts = (" Offer 0.", " Offer 1.", " Offer 2.")
+    assert not [c for c in calls if c.endswith(stored_texts)]  # no stored row is redone

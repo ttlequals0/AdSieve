@@ -59,6 +59,11 @@ def _to_py(value: Any) -> Any:
     return convert() if callable(convert) else value
 
 
+def _row(value: Any) -> Row:
+    """A row as a dict, copied only when it is not one already (to_py of a JS object is a dict)."""
+    return value if isinstance(value, dict) else dict(_to_py(value))
+
+
 def _is_constraint_error(exc: Exception) -> bool:
     return "constraint failed" in str(exc).lower()
 
@@ -80,7 +85,7 @@ class D1Database:
             if _is_constraint_error(exc):
                 raise IntegrityViolation("constraint failed") from None
             raise
-        return [dict(_to_py(row)) for row in _to_py(result.results)]
+        return [_row(row) for row in _to_py(result.results)]
 
     async def fetch_one(self, sql: str, params: Params = ()) -> Row | None:
         rows = await self.fetch_all(sql, params)
@@ -106,7 +111,7 @@ class D1Database:
         out: list[Result] = []
         for item in _to_py(results):
             meta = item.get("meta") or {}
-            out.append(Result([dict(r) for r in item.get("results") or []], meta.get("changes", 0)))
+            out.append(Result([_row(r) for r in item.get("results") or []], meta.get("changes", 0)))
         return out
 
 

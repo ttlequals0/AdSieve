@@ -15,7 +15,10 @@ MAX_COMPARED = 25
 
 def tokens(text: str, language: str) -> list[str]:
     """Canonical words, or overlapping character chunks for scripts written without spaces."""
-    canonical = rules.canonicalize_for_dedupe(text, language)
+    return tokens_of(rules.canonicalize_for_dedupe(text, language), language)
+
+
+def tokens_of(canonical: str, language: str) -> list[str]:
     if language in UNSPACED_LANGUAGES:
         solid = canonical.replace(" ", "")
         return [solid[i : i + CHUNK] for i in range(max(len(solid) - CHUNK + 1, 1))]
@@ -24,6 +27,10 @@ def tokens(text: str, language: str) -> list[str]:
 
 def features(text: str, language: str) -> frozenset[str]:
     return frozenset(tokens(text, language))
+
+
+def features_of(canonical: str, language: str) -> frozenset[str]:
+    return frozenset(tokens_of(canonical, language))
 
 
 def overlap(a: frozenset[str], b: frozenset[str]) -> float:

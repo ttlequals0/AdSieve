@@ -55,3 +55,11 @@ async def test_more_than_100_bound_parameters_are_refused_like_d1(db: SqliteData
     assert await db.fetch_one(f"SELECT 1 AS n WHERE 1 IN ({ok})", list(range(100))) == {"n": 1}
     with pytest.raises(ValueError, match="100"):
         await db.batch([(f"SELECT 1 WHERE 1 IN ({marks})", list(range(101)))])
+
+
+def test_a_d1_row_that_is_already_a_dict_is_not_copied() -> None:
+    from app.core.database import _row
+
+    row = {"a": 1}
+    assert _row(row) is row
+    assert _row(type("Js", (), {"to_py": lambda self: {"b": 2}})()) == {"b": 2}
