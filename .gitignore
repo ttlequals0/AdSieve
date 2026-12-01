@@ -24,6 +24,11 @@ python_modules/
 pylock.toml
 node_modules/
 
+# Agent scratch and local instructions
+CLAUDE.md
+.superpowers/
+superpowers/
+
 # Editors and OS
 .idea/
 .vscode/
