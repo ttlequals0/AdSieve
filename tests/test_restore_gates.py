@@ -131,7 +131,7 @@ async def strike_removed_with_a_removed_copy_elsewhere(client: AsyncClient) -> t
     """A pattern removed by strikes, and the same text under another sponsor removed by an admin."""
     p = await publish(client)
     other = await post(
-        client, body(sponsor="Beta Corp", sponsor_aliases=["Acme"]), INSTANCE_C, IP_C
+        client, body(sponsor="Acme Supplies", sponsor_aliases=["Acme"]), INSTANCE_C, IP_C
     )
     q = str(other.json()["community_id"])
     for who in ((INSTANCE_A, IP_A), D, E):
@@ -223,7 +223,7 @@ async def test_a_restored_variant_whose_parent_stays_unpublished_loses_its_link(
     )
     assert child.json()["result"] == "variant"
     other = await post(
-        migrated_client, body(sponsor="Beta Corp", sponsor_aliases=["Acme"]), INSTANCE_B, IP_B
+        migrated_client, body(sponsor="Acme Supplies", sponsor_aliases=["Acme"]), INSTANCE_B, IP_B
     )
     await admin(
         migrated_client,

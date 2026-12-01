@@ -58,10 +58,8 @@ async def test_the_reviewers_attack_variant_is_refused(migrated_client: AsyncCli
     [
         ("intro_variants", ""),
         ("intro_variants", " " * 30),
-        ("outro_variants", "and now back to the episode we go"),
+        ("outro_variants", "thanks so much for listening to the show"),
         ("intro_variants", "!!!!!!!!!!!!!!!!!!!!!!"),
-        ("intro_variants", TEXT[-60:]),  # the ending offered as an opening
-        ("outro_variants", TEXT[:60]),  # the opening offered as an ending
     ],
 )
 async def test_variants_that_do_not_belong_are_refused(
@@ -93,25 +91,32 @@ async def test_cjk_variants_follow_the_same_rule(migrated_client: AsyncClient) -
 def test_the_rule_in_numbers() -> None:
     assert (variants.MIN_VARIANT_CHARS, variants.MIN_MATCH_PERCENT) == (20, 60)
     assert (variants.MARGIN_WORDS, variants.MARGIN_CHUNKS) == (4, 8)
+    assert variants.MIN_ANYWHERE_PERCENT == 30
     template = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike"
     tokens = variants.similarity.tokens(template, "en")
 
-    def check(variant: str, intro: bool = True) -> str | None:
-        return variants.problem(variant, tokens, "en", intro)
+    def check(variant: str, intro: bool = True, names: bool = False) -> str | None:
+        return variants.problem(variant, tokens, "en", intro, names)
 
     # Length: 19 characters refused, 20 accepted.
     assert check("alpha bravo charlie")  # 19
     assert check("alpha bravo charlie ") is not None  # trims to 19
     assert check("alpha bravo charlie d") is None  # 21
-    # Share: of five words, three found is 60 percent and passes, two does not.
+    # Window: three of five distinct words is 60 percent; fewer needs another tie to the text.
     assert check("alpha bravo charlie uniform victor") is None
-    assert check("alpha bravo uniform victor whiskey") is not None
-    # Window: five words plus a margin of four reach the ninth template word and no further.
-    assert check("alpha bravo charlie xray yankee", intro=True) is None
-    assert check("golf hotel india xray yankee", intro=True) is None  # up to the ninth word
-    assert check("hotel india juliet kilo yankee", intro=True) is not None  # past it
+    assert check("alpha uniform victor whiskey yankee") is not None  # 1 of 5...
+    assert (
+        check("alpha uniform victor whiskey yankee", names=True) is None
+    )  # ...unless it names the sponsor
+    # Anywhere: 30 percent of the distinct words occurring in the text is enough, 20 is not.
+    assert check("lima mike kilo victor whiskey yankee xray zulu", intro=True) is None  # 3 of 8
+    assert check("lima mike uniform victor whiskey yankee xray zulu", intro=True) is not None  # 2
+    # The window is the word count plus a margin of four from the start (intro) or end (outro).
+    assert check("golf hotel india xray yankee", intro=True) is None
+    assert (
+        check("hotel india juliet kilo yankee", intro=True) is None
+    )  # in the text elsewhere (4 of 5)
     assert check("kilo lima mike xray yankee", intro=False) is None
-    assert check("charlie delta echo xray yankee", intro=False) is not None
 
 
 @pytest.mark.parametrize(
@@ -165,19 +170,10 @@ SHOW_INTRO = (
 )
 
 
-async def test_a_common_phrase_before_an_ad_read_is_not_an_intro_variant(
-    migrated_client: AsyncClient,
-) -> None:
-    data = body(text_template=GENERIC + " " + TEXT, intro_variants=[GENERIC], outro_variants=[])
-    reasons = await refused(migrated_client, data)
-    assert (reasons[0]["code"], reasons[0]["field"]) == ("variants", "intro_variants")
-    assert "sponsor" in reasons[0]["message"]
-
-
 async def test_a_stopword_padded_variant_with_one_canonical_word_is_refused(
     migrated_client: AsyncClient,
 ) -> None:
-    padded = "and the of to it is in this Acme"
+    padded = "and the of to it is in this Acme and Acme"
     reasons = await refused(
         migrated_client, body(text_template=TEXT + " a", intro_variants=[padded])
     )
@@ -189,10 +185,10 @@ async def test_repeated_words_do_not_inflate_the_overlap(migrated_client: AsyncC
         migrated_client,
         body(
             text_template=TEXT + " b",
-            intro_variants=["acme acme acme acme acme acme totally unrelated words here"],
+            intro_variants=["welcome welcome welcome welcome welcome totally unrelated words"],
         ),
     )
-    assert "does not match the start" in reasons[0]["message"]
+    assert "does not match the text" in reasons[0]["message"]
 
 
 async def test_a_show_tier_variant_needs_no_sponsor_but_the_same_length_and_overlap(
@@ -224,7 +220,7 @@ async def test_a_show_tier_variant_needs_no_sponsor_but_the_same_length_and_over
 
 
 def test_the_distinct_token_minimums() -> None:
-    assert (variants.MIN_DISTINCT_WORDS, variants.MIN_DISTINCT_CHUNKS) == (4, 8)
+    assert (variants.MIN_DISTINCT_WORDS, variants.MIN_DISTINCT_CHUNKS) == (3, 6)
 
 
 async def test_a_repeated_cjk_variant_has_too_few_distinct_chunks(
@@ -233,3 +229,55 @@ async def test_a_repeated_cjk_variant_has_too_few_distinct_chunks(
     bad = ja(intro_variants=["Acme Acme Acme Acme Acme Acme Acme"])
     reasons = await refused(migrated_client, bad)
     assert "distinct words" in reasons[0]["message"]
+
+
+async def sponsor_reasons(client: AsyncClient, **change: Any) -> list[tuple[str, str]]:
+    data = body(text_template=TEXT + " Names.", **change)
+    return [(r["code"], r["field"]) for r in await refused(client, data)]
+
+
+@pytest.mark.parametrize("name", ["Today", "Show", "The Show", "episode"])
+async def test_a_common_word_cannot_be_the_sponsor(migrated_client: AsyncClient, name: str) -> None:
+    text = TEXT.replace("Acme", name)
+    data = body(text_template=text, sponsor=name, sponsor_aliases=[])
+    assert [(r["code"], r["field"]) for r in await refused(migrated_client, data)] == [
+        ("sponsor_name", "sponsor")
+    ]
+
+
+@pytest.mark.parametrize("alias", ["show", "the", "Episode", "the show", "today"])
+async def test_a_common_word_cannot_be_an_alias(migrated_client: AsyncClient, alias: str) -> None:
+    assert await sponsor_reasons(migrated_client, sponsor_aliases=[alias, "acme.example"]) == [
+        ("sponsor_name", "sponsor_aliases")
+    ]
+
+
+async def test_product_names_and_domains_are_fine_aliases(migrated_client: AsyncClient) -> None:
+    for alias in ("Acme Supplies", "ACME", "acme.example", "AcmeCo", "Foo Brand"):
+        data = body(text_template=TEXT + f" {alias}.", sponsor_aliases=[alias])
+        assert (await post(migrated_client, data, INSTANCE_C, IP_C)).status_code == 201, alias
+
+
+async def test_a_known_alias_of_a_listed_sponsor_is_accepted(migrated_client: AsyncClient) -> None:
+    text = "This episode is brought to you by One Password, the password manager. " + TEXT
+    data = body(text_template=text, sponsor="1Password", sponsor_aliases=["One Password"])
+    assert (await post(migrated_client, data, INSTANCE_C, IP_C)).status_code == 201
+
+
+async def test_what_the_server_cannot_tell_apart_is_accepted(migrated_client: AsyncClient) -> None:
+    """Generic speech that is part of the template is indistinguishable from the ad read."""
+    sentence = "Thanks to Acme, welcome back to the show everyone, let's get into the episode."
+    data = body(text_template=sentence + " " + TEXT, intro_variants=[sentence])
+    assert (await post(migrated_client, data, INSTANCE_C, IP_C)).status_code == 201
+    show = {
+        "tier": "show",
+        "show_guid": "00000000-0000-4000-8000-0000000000cc",
+        "category": "intro",
+        "sponsor": None,
+        "sponsor_aliases": [],
+        "sponsor_tags": [],
+        "text_template": GENERIC + " Grab a coffee and settle in.",
+        "intro_variants": [GENERIC],
+        "outro_variants": [],
+    }
+    assert (await post(migrated_client, body(**show), INSTANCE_C, IP_C)).status_code == 201

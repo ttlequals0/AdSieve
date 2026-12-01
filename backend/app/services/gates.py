@@ -12,7 +12,7 @@ from functools import cache, lru_cache
 from app import seed_data
 from app.models.common import Category, ErrorCode, GateReason, SponsorMatch, Tier
 from app.models.patterns import PatternSubmission
-from app.services import similarity, variants
+from app.services import common_words, similarity, variants
 from app.services.pii import has_pii
 from app.utils import shared_rules as rules
 
@@ -88,6 +88,21 @@ def _name_re(terms: tuple[str, ...]) -> re.Pattern[str]:
     return re.compile("|".join(parts))
 
 
+_TLD_RE = re.compile(r"\.(?:com|org|net|co|io|fm|tv|ai)$", re.IGNORECASE)
+
+
+def spoken_forms(names: list[str]) -> list[str]:
+    """The names plus each without a trailing domain suffix: "Public.com" is said "Public"."""
+    return [*names, *(_TLD_RE.sub("", n) for n in names if _TLD_RE.search(n))]
+
+
+def variant_names(category: Category, sponsor: str | None, aliases: list[str]) -> list[str]:
+    """The names a variant may carry to tie it to the sponsor; none for a show-only category."""
+    if category in SHOW_ONLY_CATEGORIES:
+        return []
+    return spoken_forms([sponsor or "", *aliases])
+
+
 def names_in_text(names: list[str], text: str) -> bool:
     terms = tuple(sorted({n.strip() for n in names if n and n.strip()}))
     return bool(terms) and _name_re(terms).search(text) is not None
@@ -100,6 +115,25 @@ def _seed_index() -> tuple[dict[str, int], dict[str, int]]:
         a.lower(): i for i, (_, aliases, _) in enumerate(seed_data.SPONSORS) for a in aliases
     }
     return by_name, by_alias
+
+
+def sponsor_name_problem(name: str, language: str) -> str | None:
+    """Why a sponsor name is a common word, or None. A name on the seed list is always fine."""
+    by_name, _ = _seed_index()
+    if name.strip().lower() in by_name or not common_words.is_common(name, language):
+        return None
+    return "sponsor is a common word, not a name"
+
+
+def alias_problem(alias: str, sponsor: str, language: str) -> str | None:
+    """Why an alias is a common word, or None. A known alias of a listed sponsor is always fine."""
+    by_name, by_alias = _seed_index()
+    key = alias.strip().lower()
+    if key in by_alias and by_alias[key] == by_name.get(sponsor.strip().lower()):
+        return None
+    if common_words.is_common(alias, language):
+        return "sponsor alias is a common word, not a name"
+    return None
 
 
 def classify_sponsor(name: str | None) -> SponsorMatch:
@@ -163,7 +197,7 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
 
     # Variants
     category = sub.category or Category.sponsor
-    names = [] if category in SHOW_ONLY_CATEGORIES else [sub.sponsor or "", *sub.sponsor_aliases]
+    names = variant_names(category, sub.sponsor, sub.sponsor_aliases)
     if digest != EMPTY_HASH and not any(r.code == ErrorCode.characters for r in reasons):
         template = similarity.tokens_of(canonical, language)
         for field, items, intro in (
@@ -171,9 +205,9 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
             ("outro_variants", sub.outro_variants, False),
         ):
             for item in items:
-                why = variants.problem(item, template, language, intro)
-                if why is None and names and not names_in_text(names, item):
-                    why = "does not name the sponsor or one of its aliases"
+                why = variants.problem(
+                    item, template, language, intro, bool(names) and names_in_text(names, item)
+                )
                 if why:
                     reasons.append(_reason(ErrorCode.variants, field, f"a variant {why}"))
                     break
@@ -194,10 +228,13 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
     # Sponsor name
     if sub.sponsor is not None:
         problem = rules.validate_sponsor_name(sub.sponsor, "sponsor")
+        problem = problem or sponsor_name_problem(sub.sponsor, language)
         if problem:
             reasons.append(_reason(ErrorCode.sponsor_name, "sponsor", problem))
     for alias in sub.sponsor_aliases:
         problem = rules.validate_sponsor_name(alias, "sponsor alias")
+        if problem is None and sub.sponsor is not None:
+            problem = alias_problem(alias, sub.sponsor, language)
         if problem:
             reasons.append(_reason(ErrorCode.sponsor_name, "sponsor_aliases", problem))
 
