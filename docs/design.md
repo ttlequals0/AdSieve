@@ -127,7 +127,7 @@ backend/
     models/          request and response schemas
     services/        gates, sanitize, strikes, rate_limits, notifications
     utils/
-  migrations/        SQL files for D1
+migrations/          SQL files for D1
 tests/               pytest suite, kept out of the Worker bundle
 jobs/                backup, mirror export, dedupe, ad scope refresh
 docs/

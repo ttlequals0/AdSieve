@@ -22,7 +22,7 @@ BODY_MAX_BYTES = 16 * 1024
 VARIANT_CAP = 5  # MinusPod's VARIANT_CAP in pattern_variants.py
 MAX_TAGS = 10  # open: the design sets no tag cap
 MAX_SIGNATURES = 20  # open: the design sets no signature cap
-INSTANCE_ID_HEADER = "X-Instance-ID"
+INSTANCE_ID_HEADER = "X-Instance-ID"  # Settled: the instance ID travels in this header.
 
 _HEX64 = r"^[0-9a-f]{64}$"
 _UUID = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
@@ -58,7 +58,7 @@ Language = Annotated[
     StringConstraints(pattern=r"^[a-z]{2,3}$"),
     Field(description="Lowercased primary language subtag, as stored and compared."),
 ]
-# open: MinusPod's accepted shape (valid_language), not the design's strict ISO 639-1.
+# Settled: MinusPod's tag shape (valid_language) is accepted; the lowercased primary subtag is stored.
 LanguageTag = Annotated[
     str,
     StringConstraints(pattern=r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$"),

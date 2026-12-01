@@ -1,5 +1,5 @@
 """
-Apply the plain SQL files in backend/migrations to a Database, in name order.
+Apply the plain SQL files in the repo-root migrations/ directory, in name order.
 
 For tests and local tools. On D1, `pywrangler d1 migrations apply` does this and
 keeps its own bookkeeping. Files must hold one statement per `;` at a line end
