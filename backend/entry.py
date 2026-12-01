@@ -52,9 +52,9 @@ class Default(asgi.entrypoint(app)):  # type: ignore[misc]
     async def fetch(self, request):  # type: ignore[no-untyped-def]
         """Refuse an oversize or unsized body before the adapter buffers it."""
         refusal = length_refusal(
-            request.method,
             request.headers.get("content-length"),
             request.headers.get("transfer-encoding"),
+            request.body is not None,  # the adapter reads the body whenever the request has one
         )
         if refusal:
             status, raw, headers = refusal

@@ -2575,6 +2575,7 @@
             "required": true,
             "schema": {
               "description": "Cursor. 0 returns every active pattern, paged.",
+              "maximum": 9223372036854775807,
               "minimum": 0,
               "title": "Since",
               "type": "integer"

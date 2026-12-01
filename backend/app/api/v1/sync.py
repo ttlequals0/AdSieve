@@ -19,6 +19,7 @@ from app.services import catalog
 router = APIRouter()
 
 MAX_PAGE_SIZE = 100  # at most 100 changes per page
+MAX_CURSOR = 2**63 - 1  # the largest integer SQLite stores
 DEFAULT_PAGE_SIZE = 100
 
 # open: the design says full-sync pages are cached at the edge and sets no lifetimes.
@@ -35,7 +36,8 @@ STALE_CURSOR_MAX_AGE_S = 60
 )
 async def get_changes(
     since: Annotated[
-        int, Query(ge=0, description="Cursor. 0 returns every active pattern, paged.")
+        int,
+        Query(ge=0, le=MAX_CURSOR, description="Cursor. 0 returns every active pattern, paged."),
     ],
     db: Annotated[Database, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
