@@ -3,20 +3,22 @@ Show-tier lookup by hash prefix.
 
 `GET /v1/shows/{prefix}`: every show whose guid hash starts with the
 prefix. See docs/design.md, "Decision: show tier".
-
-Stub: returns 501 until the server is built.
 """
 
 from typing import Annotated
 
-from fastapi import APIRouter, Path
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, Path
+from fastapi.responses import Response
 
-from app.api.errors import error_responses, not_implemented
+from app.api.errors import cached_json, error_responses
+from app.core.database import Database, get_db
 from app.models.common import HashPrefix
 from app.models.shows import ShowsResponse
+from app.services import catalog
 
 router = APIRouter()
+
+SHOWS_MAX_AGE_S = 300  # open: the design says edge-cached and sets no lifetime
 
 
 @router.get(
@@ -25,6 +27,8 @@ router = APIRouter()
     response_model=ShowsResponse,
     responses=error_responses(422),
 )
-async def get_shows(prefix: Annotated[HashPrefix, Path()]) -> JSONResponse:
+async def get_shows(
+    prefix: Annotated[HashPrefix, Path()], db: Annotated[Database, Depends(get_db)]
+) -> Response:
     """Every show in the bucket with its patterns. Public and cacheable; no instance ID."""
-    return not_implemented()
+    return cached_json(await catalog.get_shows(db, prefix), SHOWS_MAX_AGE_S)

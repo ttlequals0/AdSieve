@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
+from app.core.database import Database, SqliteDatabase, get_db
 from app.main import app
 from app.models import ad_scopes, admin, common, patterns, shows, sync, votes
 from app.models.common import CONTRACT_VERSION, ErrorCode, ErrorResponse
@@ -21,6 +22,8 @@ CONTRACT = ROOT / "contract"
 FIXTURES = CONTRACT / "fixtures"
 INDEX = json.loads((FIXTURES / "index.json").read_text(encoding="ascii"))
 ENTRIES: list[dict[str, Any]] = INDEX["fixtures"]
+# Routes with real logic; their valid fixtures run against a seeded database in test_read_routes.py.
+IMPLEMENTED = {"get_changes", "get_ad_scopes", "get_shows"}
 MODELS = {
     name: obj
     for module in (admin, ad_scopes, common, patterns, shows, sync, votes)
@@ -129,7 +132,14 @@ def test_request_fixture_against_app(entry: dict[str, Any]) -> None:
     if kind == "oversize":
         assert request["body"] is None and request["body_size_bytes"] > 16 * 1024
         return
+    if kind == "valid" and entry["operation_id"] in IMPLEMENTED:
+        return
     path = entry["route"].format(**request["path_params"])
+
+    async def empty_db() -> Database:
+        return SqliteDatabase()
+
+    app.dependency_overrides[get_db] = empty_db
     client = TestClient(app)
     response = client.request(
         entry["method"],
@@ -138,6 +148,7 @@ def test_request_fixture_against_app(entry: dict[str, Any]) -> None:
         params=request["query"],
         json=request["body"],
     )
+    app.dependency_overrides.clear()
     body = response.json()
     if kind == "valid":
         assert response.status_code == 501, body  # parsed and routed; stub answers

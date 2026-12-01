@@ -1,0 +1,237 @@
+"""
+The read routes against a migrated, seeded database: every fixture end to end,
+plus paging, the compaction floor, filtering and query plans.
+"""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from httpx import AsyncClient
+
+from app.core.database import SqliteDatabase
+from app.services import catalog
+from tests import seed_helpers as seed
+
+FIXTURES = Path(__file__).resolve().parent.parent / "contract" / "fixtures"
+INDEX = json.loads((FIXTURES / "index.json").read_text(encoding="ascii"))["fixtures"]
+READ_OPS = {"get_changes", "get_ad_scopes", "get_shows"}
+READ = [e for e in INDEX if e["operation_id"] in READ_OPS and e["request_kind"] == "valid"]
+
+
+def load(name: str) -> dict[str, Any]:
+    data: dict[str, Any] = json.loads((FIXTURES / name).read_text(encoding="ascii"))
+    return data
+
+
+async def scopes_for(db: SqliteDatabase, patterns: list[dict[str, Any]]) -> None:
+    for i, p in enumerate(patterns):
+        if p["network_id"]:
+            entry = {
+                "id": p["network_id"],
+                "name": "Example Network",
+                "signatures": [],
+                "added_in": 1,
+                "retired": False,
+            }
+            await seed.put_scope(db, "network", entry, i)
+
+
+async def seed_changes(db: SqliteDatabase, body: dict[str, Any]) -> None:
+    await seed.set_setting(db, "ad_scopes_version", str(body["ad_scopes_version"]))
+    await seed.set_setting(db, "vocabulary_version", str(body["vocabulary_version"]))
+    patterns = [c["pattern"] for c in body["changes"] if c["op"] == "upsert"]
+    await scopes_for(db, patterns)
+    template = {**load("get_changes/200_full_page.response.json")["body"]["changes"][0]["pattern"]}
+    for change in body["changes"]:
+        if change["op"] == "upsert":
+            await seed.put_pattern(db, change["pattern"])
+        else:
+            gone = {**template, "community_id": change["community_id"], "text_template": ""}
+            await seed.put_pattern(db, gone, status="removed", removal_reason=change["reason"])
+        await seed.put_change(db, change["seq"], change["op"], change["community_id"])
+    if body["has_more"]:
+        extra = {
+            **template,
+            "community_id": "ffffffff-0000-4000-8000-000000000001",
+            "tier": "all",
+            "network_id": None,
+        }
+        await seed.put_pattern(db, extra)
+        await seed.put_change(db, body["next"] + 1, "upsert", extra["community_id"])
+
+
+async def seed_for(
+    db: SqliteDatabase, entry: dict[str, Any], request: dict[str, Any], body: dict[str, Any]
+) -> None:
+    op = entry["operation_id"]
+    if op == "get_changes":
+        await seed_changes(db, body)
+    elif op == "get_shows":
+        for show in body["shows"]:
+            await seed.put_show(db, show["show_hash"])
+            for p in show["patterns"]:
+                await seed.put_pattern(db, p, show_hash=show["show_hash"])
+    else:
+        await seed.set_setting(db, "ad_scopes_version", str(body["ad_scopes_version"]))
+        await seed.set_setting(db, "ad_scopes_published_at", body["published_at"])
+        for kind, key in (("ad_platform", "ad_platforms"), ("network", "networks")):
+            for i, item in enumerate(body[key]):
+                await seed.put_scope(db, kind, item, i)
+
+
+@pytest.mark.parametrize(
+    "entry", READ, ids=[f"{e['operation_id']}-{e['status']}-{e['name']}" for e in READ]
+)
+async def test_fixture_end_to_end(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase, entry: dict[str, Any]
+) -> None:
+    request, expected = load(entry["request"]), load(entry["response"])
+    if entry["status"] == 410:
+        await seed.set_setting(migrated_db, "changes_floor", str(expected["body"]["oldest_seq"]))
+    elif entry["status"] == 200:
+        await seed_for(migrated_db, entry, request, expected["body"])
+    path = entry["route"].format(**request["path_params"])
+    response = await migrated_client.get(path, params=request["query"])
+    assert response.status_code == entry["status"]
+    assert response.json() == expected["body"]
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["content-type"] == "application/json"
+    control = response.headers["cache-control"]
+    assert control.startswith("public, max-age=") if entry["status"] != 422 else True
+
+
+async def test_invalid_read_requests_are_refused(migrated_client: AsyncClient) -> None:
+    for path, params in (
+        ("/v1/changes", {"since": -1}),
+        ("/v1/changes", {"since": 0, "limit": 501}),
+        ("/v1/shows/zz", {}),
+    ):
+        response = await migrated_client.get(path, params=params)
+        assert response.status_code == 422 and response.json()["code"] == "invalid_request"
+
+
+async def test_changes_pages_and_filters(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    base = load("get_changes/200_full_page.response.json")["body"]["changes"][0]["pattern"]
+    ids = [f"00000000-0000-4000-8000-{i:012d}" for i in range(7)]
+    for i, cid in enumerate(ids):
+        pattern = {**base, "community_id": cid, "text_template": f"text {i}"}
+        status = {3: "hidden", 4: "removed"}.get(i, "active")
+        tier = "show" if i == 5 else "all"
+        show = None
+        if tier == "show":
+            await seed.put_show(migrated_db, seed.sha("show"))
+            show = seed.sha("show")
+        pattern["tier"] = tier
+        await seed.put_pattern(
+            migrated_db,
+            pattern,
+            status=status,
+            removal_reason="strikes" if status == "removed" else None,
+            show_hash=show,
+        )
+        await seed.put_change(
+            migrated_db, i + 1, "remove" if status == "removed" else "upsert", cid
+        )
+    seen: list[tuple[str, str]] = []
+    since = 0
+    while True:
+        body = (
+            await migrated_client.get("/v1/changes", params={"since": since, "limit": 2})
+        ).json()
+        seen += [(c["community_id"], c["op"]) for c in body["changes"]]
+        since = body["next"]
+        if not body["has_more"]:
+            break
+    # Hidden (3) and show-tier (5) rows never appear. The first page, since=0, has no tombstones;
+    # later pages are deltas and carry the removal (4).
+    assert seen == [
+        (ids[0], "upsert"),
+        (ids[1], "upsert"),
+        (ids[2], "upsert"),
+        (ids[4], "remove"),
+        (ids[6], "upsert"),
+    ]
+    full = (await migrated_client.get("/v1/changes", params={"since": 0})).json()
+    assert [c["community_id"] for c in full["changes"]] == [ids[0], ids[1], ids[2], ids[6]]
+
+
+async def test_empty_catalog_and_stale_cursor(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    body = (await migrated_client.get("/v1/changes", params={"since": 0})).json()
+    assert body == {
+        "changes": [],
+        "next": 0,
+        "has_more": False,
+        "vocabulary_version": 1,
+        "ad_scopes_version": 1,
+    }
+    await seed.set_setting(migrated_db, "changes_floor", "50")
+    assert (await migrated_client.get("/v1/changes", params={"since": 0})).status_code == 200
+    assert (await migrated_client.get("/v1/changes", params={"since": 50})).status_code == 200
+    stale = await migrated_client.get("/v1/changes", params={"since": 49})
+    assert stale.status_code == 410 and stale.json()["oldest_seq"] == 50
+
+
+async def test_cache_headers(migrated_client: AsyncClient) -> None:
+    full = await migrated_client.get("/v1/changes", params={"since": 0})
+    delta = await migrated_client.get("/v1/changes", params={"since": 5})
+    assert full.headers["cache-control"] == "public, max-age=300"
+    assert delta.headers["cache-control"] == "public, max-age=60"
+    scopes = await migrated_client.get("/v1/ad-scopes")
+    assert scopes.headers["cache-control"] == "public, max-age=300"
+    assert scopes.json()["ad_platforms"] == [] and scopes.json()["ad_scopes_version"] == 1
+
+
+async def test_candidate_scopes_are_not_published(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    entry = {
+        "id": "example_media",
+        "name": "Example Media",
+        "signatures": ["x"],
+        "added_in": 1,
+        "retired": False,
+    }
+    await seed.put_scope(migrated_db, "network", entry, 0)
+    await migrated_db.execute("UPDATE ad_scope_networks SET status = 'candidate'")
+    assert (await migrated_client.get("/v1/ad-scopes")).json()["networks"] == []
+
+
+PLANS = {
+    "settings": (catalog.SETTINGS_SQL, [], "SEARCH settings USING PRIMARY KEY"),
+    "changes_full": (
+        catalog.CHANGES_FULL_SQL,
+        [0, 101],
+        "SEARCH c USING INTEGER PRIMARY KEY (rowid>?)",
+    ),
+    "changes_delta": (
+        catalog.CHANGES_DELTA_SQL,
+        [5, 101],
+        "SEARCH c USING INTEGER PRIMARY KEY (rowid>?)",
+    ),
+    "shows": (
+        catalog.SHOWS_SQL,
+        ["a" * 64, "b" * 64],
+        "SEARCH p USING INDEX idx_patterns_show (show_hash=? AND status=?)",
+    ),
+    "ad_scopes": (
+        catalog.AD_SCOPES_SQL,
+        [],
+        "SEARCH ad_scope_networks USING INDEX idx_ad_scope_networks_status_position",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", PLANS)
+async def test_query_plans_use_an_index(migrated_db: SqliteDatabase, name: str) -> None:
+    sql, params, expected = PLANS[name]
+    rows = await migrated_db.fetch_all("EXPLAIN QUERY PLAN " + sql, params)
+    plan = " | ".join(r["detail"] for r in rows)
+    print(name, "::", plan)
+    assert expected in plan
+    assert "SCAN" not in plan.replace("SCAN CONSTANT ROW", "")  # no full table scans

@@ -3,19 +3,25 @@ Catalog sync for the all, network and ad platform tiers.
 
 `GET /v1/changes?since=<seq>`: upserts and removals in sequence order.
 Carries no instance ID. See docs/design.md, "Decision: sync".
-
-Stub: returns 501 until the server is built.
 """
 
 from typing import Annotated
 
-from fastapi import APIRouter, Query
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import Response
 
-from app.api.errors import error_responses, not_implemented
+from app.api.errors import cached_json, error_json, error_responses
+from app.core.database import Database, get_db
+from app.models.common import ErrorCode, ErrorResponse
 from app.models.sync import ChangesResponse
+from app.services import catalog
 
 router = APIRouter()
+
+# open: the design says full-sync pages are cached at the edge and sets no lifetimes.
+FULL_SYNC_MAX_AGE_S = 300
+DELTA_MAX_AGE_S = 60
+STALE_CURSOR_MAX_AGE_S = 60
 
 
 @router.get(
@@ -28,7 +34,16 @@ async def get_changes(
     since: Annotated[
         int, Query(ge=0, description="Cursor. 0 returns every active pattern, paged.")
     ],
+    db: Annotated[Database, Depends(get_db)],
     limit: Annotated[int, Query(ge=1, le=500)] = 100,  # open: the design sets no page size
-) -> JSONResponse:
+) -> Response:
     """Changes after `since`, in sequence order. Public and cacheable; no instance ID."""
-    return not_implemented()
+    page = await catalog.get_changes(db, since, limit)
+    if page.body is None:
+        error = ErrorResponse(
+            code=ErrorCode.cursor_expired,
+            message="The cursor is older than the compaction floor. Page from since=0.",
+            oldest_seq=page.floor,
+        )
+        return error_json(410, error, cache=f"public, max-age={STALE_CURSOR_MAX_AGE_S}")
+    return cached_json(page.body, DELTA_MAX_AGE_S if since else FULL_SYNC_MAX_AGE_S)

@@ -1,5 +1,5 @@
 {
-  "contract_version": "0.2.0",
+  "contract_version": "0.2.1",
   "fixtures": [
     {
       "operation_id": "get_changes",
@@ -9,6 +9,16 @@
       "name": "full_page",
       "request": "get_changes/200_full_page.request.json",
       "response": "get_changes/200_full_page.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "get_changes",
+      "method": "GET",
+      "route": "/v1/changes",
+      "status": 200,
+      "name": "delta_removal",
+      "request": "get_changes/200_delta_removal.request.json",
+      "response": "get_changes/200_delta_removal.response.json",
       "request_kind": "valid"
     },
     {

@@ -64,15 +64,9 @@
           "last_confirmed_at": "2026-11-20T08:00:00Z",
           "upvotes": 4
         }
-      },
-      {
-        "seq": 413,
-        "op": "remove",
-        "community_id": "c7e30a95-b1d2-4e68-a4f3-90d85b2c6e11",
-        "reason": "strikes"
       }
     ],
-    "next": 413,
+    "next": 412,
     "has_more": false,
     "vocabulary_version": 1,
     "ad_scopes_version": 7

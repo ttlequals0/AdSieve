@@ -2,11 +2,12 @@
 The one error body, helpers to document it, and the 501 stub response.
 """
 
+import json
 from typing import Any
 
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from app.models.common import (
     INSTANCE_ID_HEADER,
@@ -76,3 +77,26 @@ async def validation_error_handler(request: Request, exc: Exception) -> JSONResp
         reasons=reasons if submit else None,
     )
     return JSONResponse(status_code=422, content=body.model_dump(mode="json", exclude_none=True))
+
+
+NOSNIFF = {"X-Content-Type-Options": "nosniff"}
+
+
+def cached_json(body: dict[str, Any], max_age: int, s_maxage: int | None = None) -> Response:
+    """A JSON response the edge may cache. Compact encoding, nosniff, explicit Cache-Control."""
+    control = f"public, max-age={max_age}"
+    if s_maxage is not None:
+        control += f", s-maxage={s_maxage}"
+    return Response(
+        content=json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode("utf-8"),
+        media_type="application/json",
+        headers={"Cache-Control": control, **NOSNIFF},
+    )
+
+
+def error_json(status: int, error: ErrorResponse, cache: str = "no-store") -> JSONResponse:
+    return JSONResponse(
+        status_code=status,
+        content=error.model_dump(mode="json", exclude_none=True),
+        headers={"Cache-Control": cache, **NOSNIFF},
+    )
