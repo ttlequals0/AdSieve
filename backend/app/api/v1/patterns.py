@@ -14,13 +14,19 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
 
-from app.api.deps import get_id_factory, get_notifier, get_now, get_settings, make_writer
+from app.api.deps import (
+    charge_attempt,
+    get_id_factory,
+    get_notifier,
+    get_now,
+    get_settings,
+    make_writer,
+)
 from app.api.errors import NOSNIFF, error_responses
 from app.config import Settings
 from app.core.database import Database, get_db
 from app.models.common import INSTANCE_ID_HEADER, InstanceId
 from app.models.patterns import PatternSubmission, SubmitResponse
-from app.services.limits import load_limits
 from app.services.notifications import Notifier
 from app.services.submit import submit_pattern
 
@@ -30,6 +36,7 @@ router = APIRouter()
 @router.post(
     "/patterns",
     operation_id="submit_pattern",
+    dependencies=[Depends(charge_attempt)],
     status_code=201,
     response_model=SubmitResponse,
     responses={
@@ -37,7 +44,7 @@ router = APIRouter()
             "model": SubmitResponse,
             "description": "Exact duplicate. Not stored; counted as a confirm.",
         },
-        **error_responses(400, 413, 422, 429),
+        **error_responses(400, 411, 413, 422, 429, 503),
     },
 )
 async def submit(
@@ -56,7 +63,6 @@ async def submit(
         db,
         pattern,
         writer,
-        limits=await load_limits(db),
         now=now,
         new_id=new_id(),
         notifier=notifier,

@@ -12,13 +12,12 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Path, Request
 from fastapi.responses import JSONResponse
 
-from app.api.deps import get_notifier, get_now, get_settings, make_writer
+from app.api.deps import charge_attempt, get_notifier, get_now, get_settings, make_writer
 from app.api.errors import NOSNIFF, error_responses
 from app.config import Settings
 from app.core.database import Database, get_db
 from app.models.common import INSTANCE_ID_HEADER, CommunityId, InstanceId
 from app.models.votes import VoteRequest, VoteResponse
-from app.services.limits import load_limits
 from app.services.notifications import Notifier
 from app.services.voting import cast_vote
 
@@ -28,8 +27,9 @@ router = APIRouter()
 @router.post(
     "/patterns/{community_id}/vote",
     operation_id="vote_pattern",
+    dependencies=[Depends(charge_attempt)],
     response_model=VoteResponse,
-    responses=error_responses(400, 404, 413, 422, 429),
+    responses=error_responses(400, 404, 411, 413, 422, 429, 503),
 )
 async def vote_pattern(
     request: Request,
@@ -48,7 +48,6 @@ async def vote_pattern(
         community_id,
         body,
         writer,
-        limits=await load_limits(db),
         now=now,
         notifier=notifier,
     )

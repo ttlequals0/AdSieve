@@ -149,7 +149,7 @@ async def test_text_with_no_letters_or_digits_is_refused(migrated_client: AsyncC
             sponsor=None,
             sponsor_aliases=[],
             tier="show",
-            show_guid="g",
+            show_guid="00000000-0000-4000-8000-0000000000a1",
         ),
     )
     assert "text_length" in codes(response)
@@ -290,7 +290,7 @@ async def test_tiers_and_category_rules(
             sponsor=None,
             sponsor_aliases=[],
             tier="show",
-            show_guid="show-1",
+            show_guid="00000000-0000-4000-8000-0000000000a2",
             text_template="Welcome to The Daily Tech Show, your daily look at technology news and gadgets.",
         ),
     )
@@ -313,7 +313,7 @@ async def test_tiers_and_category_rules(
             sponsor_aliases=[],
             sponsor_tags=[],
             tier="show",
-            show_guid="show-1",
+            show_guid="00000000-0000-4000-8000-0000000000a2",
             text_template="Support The Daily Tech Show on Patreon, where members get ad-free episodes and bonus content.",
         ),
     )
@@ -383,7 +383,10 @@ async def test_gate_failures_do_not_use_the_cap(
     migrated_client: AsyncClient, migrated_db: SqliteDatabase
 ) -> None:
     await post(migrated_client, body(sponsor_tags=[]))
-    assert await migrated_db.fetch_all("SELECT 1 FROM rate_counters") == []
+    kept = await migrated_db.fetch_all(
+        "SELECT key FROM rate_counters WHERE key NOT LIKE 'attempts:%'"
+    )
+    assert kept == []  # only the attempt counter charges a refused request
 
 
 async def test_submit_statement_budget(
@@ -426,6 +429,7 @@ async def test_banned_submitter_sees_created_and_nobody_else_sees_anything(
     migrated_client: AsyncClient, migrated_db: SqliteDatabase, notifier: RecordingNotifier
 ) -> None:
     await post(migrated_client, body(), INSTANCE_B, IP_B)
+    await notifier.drain()
     await migrated_db.execute(
         "INSERT OR IGNORE INTO submitters (public_id, first_seen) VALUES (?, 'x')",
         [pub(INSTANCE_C)],
@@ -449,7 +453,6 @@ async def test_banned_submitter_sees_created_and_nobody_else_sees_anything(
     assert len(rows) == 2 and all(r["status"] == "hidden" and r["hidden_at"] for r in rows)
     feed = (await migrated_client.get("/v1/changes", params={"since": 0})).json()
     assert len(feed["changes"]) == 1
-    assert notifier.events == []
     await notifier.drain()
     assert notifier.events == []
 
@@ -520,4 +523,4 @@ async def test_oversize_body_is_refused_before_parsing(migrated_client: AsyncCli
             yield b"x" * 8000
 
     chunked = await migrated_client.post("/v1/patterns", content=pieces(), headers=headers())
-    assert chunked.status_code == 413
+    assert chunked.status_code == 411  # an unsized body is refused; the length check comes first

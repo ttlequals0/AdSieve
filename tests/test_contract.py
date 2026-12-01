@@ -132,6 +132,9 @@ def test_request_fixture_against_app(entry: dict[str, Any]) -> None:
     if kind == "oversize":
         assert request["body"] is None and request["body_size_bytes"] > 16 * 1024
         return
+    if kind == "unsized":
+        assert request["body"] is None and "Content-Length" in request["body_note"]
+        return
     if kind == "valid":
         return  # run end to end in the read, write and admin fixture tests
     path = entry["route"].format(**request["path_params"])

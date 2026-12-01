@@ -173,6 +173,7 @@ async def test_empty_catalog_and_stale_cursor(
         "vocabulary_version": 1,
         "ad_scopes_version": 1,
     }
+    await migrated_db.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('changes', 80)")
     await seed.set_setting(migrated_db, "changes_floor", "50")
     assert (await migrated_client.get("/v1/changes", params={"since": 0})).status_code == 200
     assert (await migrated_client.get("/v1/changes", params={"since": 50})).status_code == 200
@@ -209,21 +210,20 @@ async def test_candidate_scopes_are_not_published(
 
 
 PLANS = {
-    "settings": (catalog.SETTINGS_SQL, [], "SEARCH settings USING PRIMARY KEY"),
     "changes_full": (
         catalog.CHANGES_FULL_SQL,
-        [0, 101],
+        [0, 101, 100],
         "SEARCH c USING INTEGER PRIMARY KEY (rowid>?)",
     ),
     "changes_delta": (
         catalog.CHANGES_DELTA_SQL,
-        [5, 101],
+        [5, 101, 100],
         "SEARCH c USING INTEGER PRIMARY KEY (rowid>?)",
     ),
     "shows": (
         catalog.SHOWS_SQL,
         ["a" * 64, "b" * 64],
-        "SEARCH p USING INDEX idx_patterns_show (show_hash=? AND status=?)",
+        "SEARCH p USING INDEX idx_patterns_show (show_hash>? AND show_hash<?)",
     ),
     "ad_scopes": (
         catalog.AD_SCOPES_SQL,
@@ -240,7 +240,10 @@ async def test_query_plans_use_an_index(migrated_db: SqliteDatabase, name: str) 
     plan = " | ".join(r["detail"] for r in rows)
     print(name, "::", plan)
     assert expected in plan
-    assert "SCAN" not in plan.replace("SCAN CONSTANT ROW", "")  # no full table scans
+    scans = plan
+    for harmless in ("SCAN CONSTANT ROW", "SCAN page", "SCAN sqlite_sequence"):
+        scans = scans.replace(harmless, "")
+    assert "SCAN" not in scans.replace("SCAN (subquery-2)", "")  # no full table scans
 
 
 async def test_negative_cursor_is_422_on_every_spelling_the_app_routes(
@@ -249,11 +252,14 @@ async def test_negative_cursor_is_422_on_every_spelling_the_app_routes(
     for url in ("/v1/changes?since=-1", "/v1/changes?since=-1&r=1", "/v1/changes?since=-1&limit=5"):
         response = await migrated_client.get(url)
         assert response.status_code == 422
-    # A trailing slash redirects, it never answers 404; the app's own 404 body is 22 bytes.
+    # A trailing slash redirects, it never answers 404; the app's own 404 is the contract error body.
     slash = await migrated_client.get("/v1/changes/?since=-1")
     assert slash.status_code == 307 and slash.headers["location"].endswith("/v1/changes?since=-1")
     missing = await migrated_client.get("//v1/changes?since=-1")
-    assert missing.status_code == 404 and missing.content == b'{"detail":"Not found"}'
+    assert missing.status_code == 404 and missing.json() == {
+        "code": "not_found",
+        "message": "Not found.",
+    }
 
 
 def test_a_whole_number_duration_stays_a_float_whatever_the_driver_returns() -> None:
@@ -285,3 +291,22 @@ def test_a_whole_number_duration_stays_a_float_whatever_the_driver_returns() -> 
         }
     )
     assert nothing["avg_duration"] is None
+
+
+async def test_a_cursor_ahead_of_the_log_is_expired_like_a_stale_one(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    await migrated_db.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('changes', 7)")
+    assert (await migrated_client.get("/v1/changes", params={"since": 7})).status_code == 200
+    ahead = await migrated_client.get("/v1/changes", params={"since": 8})
+    assert ahead.status_code == 410 and ahead.json()["code"] == "cursor_expired"
+    assert (await migrated_client.get("/v1/changes", params={"since": 0})).status_code == 200
+
+
+async def test_a_show_with_no_active_pattern_is_not_listed(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    await migrated_db.execute(
+        "INSERT INTO shows (show_hash, first_seen) VALUES (?, 'x')", ["ab" * 32]
+    )
+    assert (await migrated_client.get("/v1/shows/abab")).json()["shows"] == []

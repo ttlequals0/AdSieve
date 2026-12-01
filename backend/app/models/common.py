@@ -12,7 +12,7 @@ from typing import Annotated
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 # Bump on any change to openapi.json or the fixtures. See contract/README.md.
-CONTRACT_VERSION = "0.7.0"
+CONTRACT_VERSION = "0.9.0"
 
 # Limits from docs/design.md, "Decision: submission" and "Decision: abuse limits".
 TEXT_MIN_CHARS = 50
@@ -143,6 +143,7 @@ class VoteReason(StrEnum):
 class RateKind(StrEnum):
     submissions = "submissions"
     votes = "votes"
+    attempts = "attempts"
 
 
 class RateScope(StrEnum):
@@ -158,11 +159,14 @@ class ErrorCode(StrEnum):
     invalid_request = "invalid_request"
     invalid_instance_id = "invalid_instance_id"
     payload_too_large = "payload_too_large"
+    length_required = "length_required"
     unauthorized = "unauthorized"
     not_found = "not_found"
     invalid_state = "invalid_state"
     cursor_expired = "cursor_expired"
     rate_limited = "rate_limited"
+    unavailable = "unavailable"
+    internal_error = "internal_error"
     # Submission refusal (422) and the gate reasons inside it
     rejected = "rejected"
     shape_invalid = "shape_invalid"

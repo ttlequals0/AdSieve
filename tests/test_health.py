@@ -25,4 +25,43 @@ async def test_readiness_check(client: AsyncClient) -> None:
 async def test_unknown_route_is_404(client: AsyncClient) -> None:
     response = await client.get("/nope")
     assert response.status_code == 404
-    assert response.json() == {"detail": "Not found"}
+    assert response.json() == {"code": "not_found", "message": "Not found."}
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["cache-control"] == "no-store"
+
+
+async def test_readiness_failure_does_not_leak_the_error_text(client: AsyncClient) -> None:
+    # No migrations: the query on a missing table fails inside the database.
+    from app.core.database import Database, get_db
+    from app.main import app
+
+    class Broken:
+        async def fetch_one(self, sql: str, params: object = ()) -> None:
+            raise RuntimeError("secret-table-name is missing at /srv/db")
+
+    async def override() -> Database:
+        return Broken()  # type: ignore[return-value]
+
+    app.dependency_overrides[get_db] = override
+    data = (await client.get("/health/ready")).json()
+    assert data["status"] == "not_ready" and "secret" not in str(data) and "error" not in data
+
+
+async def test_a_server_error_answers_with_the_contract_body(client: AsyncClient) -> None:
+    from httpx import ASGITransport
+
+    from app.core.database import Database, get_db
+    from app.main import app
+
+    async def boom() -> Database:
+        raise RuntimeError("secret detail")
+
+    app.dependency_overrides[get_db] = boom
+    async with AsyncClient(
+        transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test"
+    ) as quiet:
+        response = await quiet.get("/v1/ad-scopes")
+    assert response.status_code == 500
+    assert response.json() == {"code": "internal_error", "message": "Internal server error."}
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["cache-control"] == "no-store"

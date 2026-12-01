@@ -10,7 +10,7 @@ submission" and "Decision: dedupe".
 
 import json
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Any
 
@@ -21,13 +21,14 @@ from app.models.patterns import PatternSubmission, SubmitResponse, SubmitResult
 from app.services import notifications as events
 from app.services import rate_limits, similarity, strikes
 from app.services.gates import Prepared, static_gates
-from app.services.limits import Limits
+from app.services.limits import LIMIT_COLUMNS, limits_from_row
 from app.services.notifications import Notifier
 
 WRITER_STATE_SQL = (
     "SELECT (EXISTS (SELECT 1 FROM submitters WHERE public_id = ?1 AND shadowbanned = 1) "
     "OR EXISTS (SELECT 1 FROM ip_bans WHERE ip_hash = ?2)) AS banned, "
-    "EXISTS (SELECT 1 FROM patterns WHERE submitter_id = ?1 AND status <> 'hidden') AS published"
+    "EXISTS (SELECT 1 FROM patterns WHERE submitter_id = ?1 AND status <> 'hidden') AS published, "
+    + LIMIT_COLUMNS
 )
 # ?1 canonical hash, ?2 language, ?3 sponsor key, ?4 writer, ?5 writer is banned, ?6 the hash
 # under the other stopword mode.
@@ -61,6 +62,11 @@ INSERT_PATTERN = (
     "source_language, tier, network_id, ad_platform_id, show_hash, canonical_hash, variant_of, "
     "submitter_id, sponsor_match, submitted_app_version, status, created_at, last_confirmed_at, "
     "hidden_at, ip_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+)
+# One counter per event and hour, kept in rate_counters (the cleanup task clears old windows).
+NOTIFY_SQL = (
+    "INSERT INTO rate_counters (key, window, count) VALUES (?1, ?2, 1) "
+    "ON CONFLICT (key, window) DO UPDATE SET count = count + 1 RETURNING count"
 )
 LOG_UPSERT = "INSERT OR REPLACE INTO changes (op, community_id, changed_at) VALUES ('upsert', ?, ?)"
 SIMILAR_SQL = (
@@ -211,7 +217,7 @@ def _create_statements(
 
 
 async def _confirm_existing(
-    db: Database, existing_id: str, prepared: Prepared, writer: Writer, now: str, limits: Limits
+    db: Database, existing_id: str, prepared: Prepared, writer: Writer, now: str, threshold: int
 ) -> SubmitOutcome:
     """An exact duplicate counts as an upvote on the pattern it duplicates."""
     statements, _, _ = strikes.vote_statements(
@@ -221,7 +227,7 @@ async def _confirm_existing(
         "up",
         None,
         now,
-        limits.strike_threshold,
+        threshold,
         False,
     )
     await db.batch(statements)
@@ -240,6 +246,7 @@ async def _similarity_signal(
     prepared: Prepared,
     community_id: str,
     writer: Writer,
+    window: str,
 ) -> None:
     rows = await db.fetch_all(
         SIMILAR_SQL,
@@ -254,7 +261,9 @@ async def _similarity_signal(
         if score > best:
             best_id, best = row["community_id"], score
     if best_id and best >= similarity.THRESHOLD:
-        notifier.notify(
+        await _notify_limited(
+            db,
+            notifier,
             events.EVENT_POSSIBLE_DUPLICATE,
             {
                 "pattern_id": community_id,
@@ -264,6 +273,7 @@ async def _similarity_signal(
                 "language": prepared.language,
                 "submitter": writer.public_id,
             },
+            window,
         )
 
 
@@ -272,7 +282,6 @@ async def submit_pattern(
     sub: PatternSubmission,
     writer: Writer,
     *,
-    limits: Limits,
     now: datetime,
     new_id: str,
     notifier: Notifier,
@@ -283,6 +292,7 @@ async def submit_pattern(
     stamp = _stamp(now)
     state = await db.fetch_one(WRITER_STATE_SQL, [writer.public_id, writer.ip_hash])
     banned = bool(state and state["banned"])
+    limits = limits_from_row(state)
     first_time = not (state and state["published"])
     reasons, duplicate = await _db_gates(db, sub, prepared, writer, banned)
     if reasons:
@@ -293,7 +303,9 @@ async def submit_pattern(
     if refusal:
         raise rate_limited(refusal)
     if duplicate:
-        return await _confirm_existing(db, duplicate["id"], prepared, writer, stamp, limits)
+        return await _confirm_existing(
+            db, duplicate["id"], prepared, writer, stamp, limits.strike_threshold
+        )
     try:
         await db.batch(_create_statements(sub, prepared, writer, new_id, stamp, banned))
     except IntegrityViolation:
@@ -312,7 +324,9 @@ async def submit_pattern(
         twin = next((r for r in rows if r["kind"] == "duplicate"), None)
         if twin is None:
             raise
-        return await _confirm_existing(db, twin["id"], prepared, writer, stamp, limits)
+        return await _confirm_existing(
+            db, twin["id"], prepared, writer, stamp, limits.strike_threshold
+        )
     variant = bool(sub.variant_of)
     result = SubmitResult.variant if variant else SubmitResult.created
     response = SubmitResponse(
@@ -322,8 +336,20 @@ async def submit_pattern(
         variant_of=sub.variant_of,
     )
     if not banned:
-        _announce(db, notifier, sub, prepared, new_id, writer, first_time, variant)
+        _announce(db, notifier, sub, prepared, new_id, writer, first_time, variant, now)
     return SubmitOutcome(201, response)
+
+
+async def _notify_limited(
+    db: Database, notifier: Notifier, event: str, fields: dict[str, Any], window: str
+) -> None:
+    """Send an event unless its hourly allowance is spent; the first one over sends one notice."""
+    rows = await db.fetch_all(NOTIFY_SQL, [f"notify:{event}", window])
+    count = int(rows[0]["count"])
+    if count <= events.MAX_PER_EVENT_PER_HOUR:
+        notifier.notify(event, fields)
+    elif count == events.MAX_PER_EVENT_PER_HOUR + 1:
+        notifier.notify(events.EVENT_SUPPRESSED, {"event": event, "per_hour": count - 1})
 
 
 def _announce(
@@ -335,18 +361,31 @@ def _announce(
     writer: Writer,
     first_time: bool,
     variant: bool,
+    now: datetime,
 ) -> None:
     if not notifier.enabled:
         return
+    window = now.astimezone(UTC).strftime("%Y-%m-%dT%H")
     fields = {
         "pattern_id": community_id,
         "sponsor": sub.sponsor or "",
         "language": prepared.language,
         "submitter": writer.public_id,
     }
-    if first_time:
-        notifier.notify(events.EVENT_FIRST_PUBLISH, fields)
-    if sub.sponsor and prepared.sponsor_match.value == "unknown":
-        notifier.notify(events.EVENT_UNKNOWN_SPONSOR, fields)
+    queue = [
+        (name, fields)
+        for name, due in (
+            (events.EVENT_FIRST_PUBLISH, first_time),
+            (
+                events.EVENT_UNKNOWN_SPONSOR,
+                bool(sub.sponsor) and prepared.sponsor_match.value == "unknown",
+            ),
+        )
+        if due
+    ]
+    for name, payload in queue:
+        notifier.schedule(_notify_limited(db, notifier, name, payload, window))
     if not variant:
-        notifier.schedule(_similarity_signal(db, notifier, sub, prepared, community_id, writer))
+        notifier.schedule(
+            _similarity_signal(db, notifier, sub, prepared, community_id, writer, window)
+        )

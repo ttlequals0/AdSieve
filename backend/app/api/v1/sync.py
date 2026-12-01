@@ -45,7 +45,7 @@ async def get_changes(
     if page.body is None:
         error = ErrorResponse(
             code=ErrorCode.cursor_expired,
-            message="The cursor is older than the compaction floor. Page from since=0.",
+            message="The cursor is not in this log: it is older than the floor or ahead of it. Page from since=0.",
             oldest_seq=page.floor,
         )
         return error_json(410, error, cache=f"public, max-age={STALE_CURSOR_MAX_AGE_S}")

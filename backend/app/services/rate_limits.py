@@ -67,6 +67,30 @@ async def charge(
     scope, cap = (
         (RateScope.submitter, submitter_cap) if over_submitter else (RateScope.ip_hash, ip_cap)
     )
+    return refusal_until_midnight(kind, scope, cap, now)
+
+
+# ?1 key, ?2 window, ?3 default cap. Always counts, and returns the count with the cap in force,
+# so one query both charges and decides; a refused attempt stays counted.
+ATTEMPT_SQL = (
+    "INSERT INTO rate_counters (key, window, count) VALUES (?1, ?2, 1) "
+    "ON CONFLICT (key, window) DO UPDATE SET count = count + 1 "
+    "RETURNING count, COALESCE((SELECT CAST(value AS INTEGER) FROM settings "
+    "WHERE key = 'cap_attempts_per_ip_hash'), ?3) AS cap"
+)
+
+
+async def charge_attempt(db: Database, ip_hash: str, now: datetime) -> Refusal | None:
+    """Count one write request from a network before any gate; refuse it over the cap."""
+    key = f"{RateKind.attempts}:{RateScope.ip_hash}:{ip_hash}"
+    rows = await db.fetch_all(ATTEMPT_SQL, [key, window_of(now), Limits().cap_attempts_per_ip_hash])
+    count, cap = int(rows[0]["count"]), int(rows[0]["cap"])
+    if count <= cap:
+        return None
+    return refusal_until_midnight(RateKind.attempts, RateScope.ip_hash, cap, now)
+
+
+def refusal_until_midnight(kind: RateKind, scope: RateScope, cap: int, now: datetime) -> Refusal:
     midnight = (now.astimezone(UTC) + timedelta(days=1)).replace(
         hour=0, minute=0, second=0, microsecond=0
     )

@@ -27,7 +27,17 @@ EVENT_FIRST_PUBLISH = "Pattern Published First Time"
 EVENT_REMOVED = "Pattern Removed"
 EVENT_UNKNOWN_SPONSOR = "Unknown Sponsor"
 EVENT_POSSIBLE_DUPLICATE = "Possible Duplicate"
-EVENTS = (EVENT_FIRST_PUBLISH, EVENT_REMOVED, EVENT_UNKNOWN_SPONSOR, EVENT_POSSIBLE_DUPLICATE)
+EVENT_SUPPRESSED = "Notifications Suppressed"
+EVENTS = (
+    EVENT_FIRST_PUBLISH,
+    EVENT_REMOVED,
+    EVENT_UNKNOWN_SPONSOR,
+    EVENT_POSSIBLE_DUPLICATE,
+    EVENT_SUPPRESSED,
+)
+# The coalescing rule: at most this many webhooks per event name per UTC hour. The first one
+# over sends a single "Notifications Suppressed" notice and the rest are dropped.
+MAX_PER_EVENT_PER_HOUR = 5
 SIGNATURE_HEADER = "X-MinusPod-Signature"
 MAX_ATTEMPTS = 2
 

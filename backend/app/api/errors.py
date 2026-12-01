@@ -21,10 +21,12 @@ _DESCRIPTIONS = {
     401: "Missing or wrong admin token.",
     404: "No such pattern, submitter or entry.",
     409: "The target is not in a state that allows this action.",
-    410: "The cursor is older than the compaction floor; run a full resync.",
+    410: "The cursor is older than the compaction floor or ahead of the log; run a full resync.",
+    411: "A body without a valid Content-Length. Rejected before parsing.",
     413: "Body over 16 KB. Rejected before parsing.",
     422: "Refused. `code` says why; `reasons` lists gate failures.",
     429: "Over a daily cap. Carries Retry-After.",
+    503: "Writes are unavailable: the server is missing its secret.",
 }
 _RETRY_AFTER = {
     "Retry-After": {
@@ -194,13 +196,18 @@ def _gate_reason(error: Any) -> GateReason:
 NOSNIFF = {"X-Content-Type-Options": "nosniff"}
 
 
-def cached_json(body: dict[str, Any], max_age: int, s_maxage: int | None = None) -> Response:
+def cached_json(body: dict[str, Any] | str, max_age: int, s_maxage: int | None = None) -> Response:
     """A JSON response the edge may cache. Compact encoding, nosniff, explicit Cache-Control."""
     control = f"public, max-age={max_age}"
     if s_maxage is not None:
         control += f", s-maxage={s_maxage}"
+    text = (
+        body
+        if isinstance(body, str)
+        else json.dumps(body, separators=(",", ":"), ensure_ascii=False)
+    )
     return Response(
-        content=json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode("utf-8"),
+        content=text.encode("utf-8"),
         media_type="application/json",
         headers={"Cache-Control": control, **NOSNIFF},
     )

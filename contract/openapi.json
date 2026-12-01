@@ -543,11 +543,14 @@
           "invalid_request",
           "invalid_instance_id",
           "payload_too_large",
+          "length_required",
           "unauthorized",
           "not_found",
           "invalid_state",
           "cursor_expired",
           "rate_limited",
+          "unavailable",
+          "internal_error",
           "rejected",
           "shape_invalid",
           "characters",
@@ -838,15 +841,13 @@
           "show_guid": {
             "anyOf": [
               {
-                "maxLength": 200,
-                "minLength": 1,
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Upstream podcast:guid of the show. Show tier only.",
+            "description": "Upstream podcast:guid, a UUID; upper case is folded to lower. Show tier only.",
             "title": "Show Guid"
           },
           "source_language": {
@@ -1091,7 +1092,8 @@
       "RateKind": {
         "enum": [
           "submissions",
-          "votes"
+          "votes",
+          "attempts"
         ],
         "title": "RateKind",
         "type": "string"
@@ -1662,7 +1664,7 @@
   "info": {
     "description": "Community pattern server for MinusPod",
     "title": "AdSieve",
-    "version": "0.7.0"
+    "version": "0.9.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -2610,7 +2612,7 @@
                 }
               }
             },
-            "description": "The cursor is older than the compaction floor; run a full resync."
+            "description": "The cursor is older than the compaction floor or ahead of the log; run a full resync."
           },
           "422": {
             "content": {
@@ -2688,6 +2690,16 @@
             },
             "description": "Missing or malformed instance ID."
           },
+          "411": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A body without a valid Content-Length. Rejected before parsing."
+          },
           "413": {
             "content": {
               "application/json": {
@@ -2725,6 +2737,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Writes are unavailable: the server is missing its secret."
           }
         },
         "summary": "Submit",
@@ -2804,6 +2826,16 @@
             },
             "description": "No such pattern, submitter or entry."
           },
+          "411": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A body without a valid Content-Length. Rejected before parsing."
+          },
           "413": {
             "content": {
               "application/json": {
@@ -2841,6 +2873,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Writes are unavailable: the server is missing its secret."
           }
         },
         "summary": "Vote Pattern",

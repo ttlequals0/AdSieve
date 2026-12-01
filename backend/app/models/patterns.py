@@ -7,7 +7,7 @@ See docs/design.md, "Decision: submission", "Decision: dedupe" and "Decision: ti
 from enum import StrEnum
 from typing import Annotated, Self
 
-from pydantic import AwareDatetime, Field, StringConstraints, model_validator
+from pydantic import AwareDatetime, BeforeValidator, Field, StringConstraints, model_validator
 
 from app.models.common import (
     AVG_DURATION_MAX_S,
@@ -27,6 +27,12 @@ from app.models.common import (
 )
 from app.utils.shared_rules import MAX_ALIASES, MAX_SPONSOR_NAME_CHARS, NAME_PUNCTUATION
 
+_UUID_RE = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+ShowGuid = Annotated[
+    str,
+    BeforeValidator(lambda v: v.lower() if isinstance(v, str) else v),
+    StringConstraints(pattern=_UUID_RE),
+]
 SponsorText = Annotated[str, StringConstraints(max_length=MAX_SPONSOR_NAME_CHARS)]
 Phrase = Annotated[str, StringConstraints(max_length=TEXT_MAX_CHARS)]
 _NAME_PUNCT = " ".join(sorted(NAME_PUNCTUATION))
@@ -61,11 +67,9 @@ class PatternSubmission(ContractModel):
     tier: Tier
     network_id: ScopeId | None = None
     ad_platform_id: ScopeId | None = None
-    show_guid: str | None = Field(
+    show_guid: ShowGuid | None = Field(
         default=None,
-        min_length=1,
-        max_length=200,  # open: the design sets no guid length
-        description="Upstream podcast:guid of the show. Show tier only.",
+        description="Upstream podcast:guid, a UUID; upper case is folded to lower. Show tier only.",
     )
     variant_of: CommunityId | None = None
     canonical_hash: Sha256Hex | None = Field(

@@ -3,13 +3,17 @@ Every submit and vote fixture end to end against a migrated database.
 """
 
 import json
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 from httpx import AsyncClient
 
+from app.api.deps import get_settings
+from app.config import Settings
 from app.core.database import SqliteDatabase
+from app.main import app
 from tests import seed_helpers as seed
 from tests.write_helpers import (
     INSTANCE_A,
@@ -22,6 +26,11 @@ from tests.write_helpers import (
     iph,
     pub,
 )
+
+
+async def chunks() -> AsyncIterator[bytes]:
+    yield b"{}"
+
 
 FIXTURES = Path(__file__).resolve().parent.parent / "contract" / "fixtures"
 INDEX = json.loads((FIXTURES / "index.json").read_text(encoding="ascii"))["fixtures"]
@@ -104,7 +113,11 @@ async def test_fixture_end_to_end(
     if entry["status"] == 201:
         ids.queue.append(expected["body"]["community_id"])
     path = entry["route"].format(**request["path_params"])
-    if entry["request_kind"] == "oversize":
+    if entry["name"] == "no_secret":
+        app.dependency_overrides[get_settings] = lambda: Settings()
+    if entry["request_kind"] == "unsized":
+        response = await migrated_client.post(path, content=chunks(), headers=request["headers"])
+    elif entry["request_kind"] == "oversize":
         response = await migrated_client.post(
             path, content=b"x" * request["body_size_bytes"], headers=request["headers"]
         )

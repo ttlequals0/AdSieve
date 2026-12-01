@@ -10,13 +10,14 @@ from app.models.common import RateKind, VoteValue
 from app.models.votes import VoteRequest, VoteResponse
 from app.services import notifications as events
 from app.services import rate_limits, strikes
-from app.services.limits import Limits
+from app.services.limits import LIMIT_COLUMNS, limits_from_row
 from app.services.notifications import Notifier
 from app.services.submit import Writer
 
 PATTERN_SQL = (
-    "SELECT status, removal_reason, submitter_id, sponsor, source_language "
-    "FROM patterns WHERE community_id = ?1"
+    "SELECT p.status, p.removal_reason, p.submitter_id, p.sponsor, p.source_language, "
+    + LIMIT_COLUMNS
+    + " FROM (SELECT ?1 AS id) q LEFT JOIN patterns p ON p.community_id = q.id"
 )
 
 
@@ -26,11 +27,13 @@ async def cast_vote(
     request: VoteRequest,
     writer: Writer,
     *,
-    limits: Limits,
     now: datetime,
     notifier: Notifier,
 ) -> VoteResponse:
     pattern = await db.fetch_one(PATTERN_SQL, [community_id])
+    limits = limits_from_row(pattern)
+    if pattern is not None and pattern["status"] is None:
+        pattern = None  # no such pattern
     owner = pattern is not None and pattern["submitter_id"] == writer.public_id
     # Taken-down and hidden patterns do not exist for anyone but a hidden pattern's own submitter.
     if (

@@ -11,11 +11,11 @@ from fastapi.responses import JSONResponse
 from app.api.admin.router import admin_router
 from app.api.body_limit import BodyLimitMiddleware
 from app.api.docs import router as docs_router
-from app.api.errors import ApiError, api_error_handler, validation_error_handler
+from app.api.errors import ApiError, api_error_handler, error_json, validation_error_handler
 from app.api.health import router as health_router
 from app.api.v1.router import api_router as v1_router
 from app.config import settings
-from app.models.common import CONTRACT_VERSION
+from app.models.common import CONTRACT_VERSION, ErrorCode, ErrorResponse
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -40,12 +40,11 @@ app.include_router(admin_router, prefix="/admin")
 
 @app.exception_handler(404)
 async def not_found_handler(request: Request, exc: Exception) -> JSONResponse:
-    """Custom 404 handler."""
-    return JSONResponse(status_code=404, content={"detail": "Not found"})
+    return error_json(404, ErrorResponse(code=ErrorCode.not_found, message="Not found."))
 
 
 @app.exception_handler(500)
 async def internal_error_handler(request: Request, exc: Exception) -> JSONResponse:
-    """Custom 500 handler."""
-    logger.error("Internal server error: %s", exc)
-    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
+    logger.error("Internal server error: %s", type(exc).__name__)
+    body = ErrorResponse(code=ErrorCode.internal_error, message="Internal server error.")
+    return error_json(500, body)

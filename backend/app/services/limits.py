@@ -8,7 +8,7 @@ deploy; migration 0001 seeds the same values.
 
 from dataclasses import dataclass, fields
 
-from app.core.database import Database
+from app.core.database import Database, Row
 
 SETTING_KEYS = (
     "cap_submissions_per_submitter",
@@ -17,6 +17,7 @@ SETTING_KEYS = (
     "cap_votes_per_ip_hash",
     "strike_threshold",
     "hidden_retention_days",
+    "cap_attempts_per_ip_hash",
 )
 
 
@@ -28,6 +29,19 @@ class Limits:
     cap_votes_per_ip_hash: int = 400
     strike_threshold: int = 3
     hidden_retention_days: int = 90
+    # open: the design sets no attempt cap; this is above the 500 writes a network may make a day.
+    cap_attempts_per_ip_hash: int = 1000
+
+
+# The settings as columns of another query, so a request reads them without its own round trip.
+LIMIT_COLUMNS = ", ".join(
+    f"(SELECT value FROM settings WHERE key = '{k}') AS {k}" for k in SETTING_KEYS
+)
+
+
+def limits_from_row(row: Row | None) -> Limits:
+    known = {f.name for f in fields(Limits)}
+    return Limits(**{k: int(v) for k, v in (row or {}).items() if k in known and v is not None})
 
 
 async def load_limits(db: Database) -> Limits:
