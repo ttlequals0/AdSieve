@@ -177,7 +177,7 @@ def _gate_reason(error: Any) -> GateReason:
     field = ".".join(str(p) for p in loc) or None
     kind = str(error["type"])
     name = str(loc[0]) if loc else ""
-    if kind in _SHAPE_TYPES or kind.endswith("_type"):
+    if kind in _SHAPE_TYPES or kind.endswith(("_type", "_parsing")):
         code = ErrorCode.shape_invalid
     elif not loc and kind == "value_error":
         code = ErrorCode.tier  # the tier and scope id model check

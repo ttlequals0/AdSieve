@@ -69,3 +69,29 @@ class IdSource:
             return self.queue.pop(0)
         self.count += 1
         return f"00000000-0000-4000-8000-{self.count:012d}"
+
+
+class Interleaver:
+    """A Database that runs one competing action just before the next batch, to force a race."""
+
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+        self.hook: Any = None
+
+    def arm(self, hook: Any) -> None:
+        self.hook = hook
+
+    async def batch(self, statements: Any) -> Any:
+        if self.hook is not None:
+            hook, self.hook = self.hook, None
+            await hook()
+        return await self._inner.batch(statements)
+
+    async def fetch_all(self, sql: str, params: Any = ()) -> Any:
+        return await self._inner.fetch_all(sql, params)
+
+    async def fetch_one(self, sql: str, params: Any = ()) -> Any:
+        return await self._inner.fetch_one(sql, params)
+
+    async def execute(self, sql: str, params: Any = ()) -> None:
+        await self._inner.execute(sql, params)
