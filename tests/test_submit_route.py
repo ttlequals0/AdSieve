@@ -34,7 +34,6 @@ TEXT = (
 
 
 def body(**changes: Any) -> dict[str, Any]:
-    text = changes.get("text_template", TEXT)
     base: dict[str, Any] = {
         "text_template": TEXT,
         "intro_variants": [],
