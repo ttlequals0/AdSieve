@@ -3,9 +3,8 @@
 Status: draft work plan. Nothing here is built.
 
 Companion to the
-[AdSieve design](design.md). That
-document holds the decisions and the reasons. This one turns the first two
-build steps into work items.
+[AdSieve design](design.md). That document holds the decisions and the reasons. The first two build steps
+are broken into work items here.
 
 ## Scope
 
@@ -36,10 +35,9 @@ titles.
 
 ### 1A. Remove the pull request submission path
 
-The read side stays. `src/community_sync.py`, `patterns/community/` and the
-index keep working until the server's read side replaces them, because a new
-install that turns sync on gets 197 patterns today and should keep getting
-them.
+The read side stays. `src/community_sync.py`, `patterns/community/` and the index keep working until
+the server's read side replaces them. A new install that turns sync on gets
+197 patterns today and should keep getting them.
 
 - [ ] **R1. Replace "Submit to community" with "Check readiness".**
   - Problem: `PatternExportDialog.tsx` offers a "Submit to community"
@@ -93,9 +91,9 @@ them.
     from every script. Apply the English stopword, day, month and
     relative-time lists only when the pattern's language is English or
     unknown. Add a `language` argument, defaulting to the current behavior.
-  - Done when: tests cover accented Latin, Cyrillic, Arabic and CJK text and
-    none canonicalizes to empty; and the canonical form of every one of the 197
-    seed patterns is byte-identical before and after, which pins English.
+  - Done when: tests cover accented Latin, Cyrillic, Arabic and CJK text, and
+    none canonicalizes to empty. The canonical form of each of the 197 seed
+    patterns is byte-identical before and after, which pins English.
   - Changes for existing installs: dedupe and merge results change for
     non-English patterns. English is unchanged.
 
@@ -179,8 +177,8 @@ offline before the import to the server.
   - A frontend test that pattern text, sponsor name and aliases containing
     markup render as text.
   - A unit test that feeds regex metacharacters and very long alternations as
-    sponsor names and aliases into `word_boundary_re` and the brand matchers,
-    and asserts no error and no runaway match time.
+    sponsor names and aliases into `word_boundary_re` and the brand matchers.
+    It asserts no error and no runaway match time.
 
 ### 1D. Readiness checks
 
@@ -217,10 +215,10 @@ numbers in the pull request. That run is the acceptance test for this section.
 
 - [ ] **G4. One definition of "another advertiser is in this text".**
   - Problem: the gate calls `find_foreign_sponsors`, which rejects on a single
-    whole-word hit of any sponsor name. Pattern learning has used a stricter
-    test since #1023, `_contaminating_brands` in `src/text_pattern_matcher.py`:
-    at least two mentions, and a one-word name needs brand evidence (a domain,
-    a spoken "dot com", a promo code, or a sponsorship cue).
+    whole-word hit of any sponsor name. Pattern learning has used a stricter test since #1023, `_contaminating_brands`
+    in `src/text_pattern_matcher.py`. It needs at least two mentions, and a
+    one-word name needs brand evidence: a domain, a spoken "dot com", a promo
+    code, or a sponsorship cue.
   - Change: the gate calls `_contaminating_brands`.
   - Done when: an ad that says "it's simple" or "your privacy" is no longer
     rejected because sponsors named Simple and Privacy exist.
@@ -288,8 +286,9 @@ numbers in the pull request. That run is the acceptance test for this section.
 ### 1E. Matching performance
 
 Already in place from earlier work: scope, tag and language filtering before
-scoring; pattern vectors built once at load; window transforms batched per
-bucket; the pattern list read once per run; RapidFuzz alignment (#766).
+scoring, pattern vectors built once at load, window transforms batched per
+bucket, and the pattern list read once per run. Fuzzy matching uses RapidFuzz
+alignment (#766).
 
 - [ ] **P1. Benchmark first.**
   - Change: a script under `benchmarks/` that builds a synthetic catalog from
@@ -386,7 +385,7 @@ bucket; the pattern list read once per run; RapidFuzz alignment (#766).
     was declared or derived. Private and paid feeds get none.
   - It fills in as feeds refresh. No separate backfill.
   - Done when: tests cover a declared guid, a derived one, a feed behind a
-    permanent redirect, and a private feed; and a test asserts the stored
+    permanent redirect, and a private feed. A further test asserts the stored
     source guid never equals the served one.
 
 - [ ] **T5. Which tiers a pattern can use.**
@@ -400,7 +399,7 @@ bucket; the pattern list read once per run; RapidFuzz alignment (#766).
 
 - [ ] **T6. Pattern Cleanup reviews sponsor names.**
   - Problem: sponsor names learned from transcripts carry transcription
-    errors (Verbo, Thinks Canary, ThreadLocker, Cashfly), shows and networks
+    errors (Verbo, Thinks Canary, ThreadLocker, Cashfly). Shows and networks
     get stored as sponsors (Security Now, TWiT), and one company ends up under
     two rows (Rocket Mortgage and Quicken Loans, GRC and SpinRite).
   - Change: new proposal kinds in the LLM-based cleanup: rename a sponsor,

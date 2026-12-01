@@ -1,6 +1,6 @@
 # AdSieve, the community pattern server: design
 
-Status: design reviewed section by section and agreed. Nothing here is built.
+Status: design agreed. Only the project skeleton is built.
 The app-side work for build steps 1 and 2 is itemized in
 [MinusPod app work, steps 1 and 2](minuspod-app-steps-1-2.md).
 
@@ -27,10 +27,10 @@ committer. Three things hold it back:
   leaves the catalog only through another pull request.
 - Sync is off by default and nothing tells the operator it exists.
 
-MinusPod already talks to a server of this shape for YouTube feeds:
-`src/youtube/sponsorblock.py` and `src/youtube/sponsorblock_submit.py` read
-and submit SponsorBlock segments with an anonymous user ID and handle 409, 403
-and 429 outcomes.
+MinusPod already talks to a server of this shape for YouTube feeds.
+`src/youtube/sponsorblock.py` and `src/youtube/sponsorblock_submit.py` read and
+submit SponsorBlock segments with an anonymous user ID, and handle 409, 403 and
+429 outcomes.
 
 ## Goal
 
@@ -93,7 +93,7 @@ self-hosted server or a fork.
 
 Python with FastAPI, laid out after
 [python-webapp-template](https://github.com/ttlequals0/python-webapp-template).
-The template is the source for structure and conventions, not for hosting.
+The template supplies structure and conventions. Hosting stays on Workers.
 
 Kept from the template:
 
@@ -141,19 +141,18 @@ Tests run against the standard library's SQLite behind the same `Database`
 interface. D1 is SQLite, so the same SQL and the same migration files run on
 both.
 
-Checked so far: the skeleton runs under `pywrangler dev`, serves its health
-routes, and reads from a local D1 database.
+The skeleton runs under `pywrangler dev`, serves its health routes, and reads
+from a local D1 database.
 
-Not checked: CPU time per request on the deployed free tier. Python starts
+CPU time per request on the deployed free tier has not been measured. Python starts
 slower than JavaScript, and the free tier allows 10 ms. The first server task
 is to deploy the skeleton and measure. If it does not fit, Workers Paid at $5
 a month is the fallback and nothing else in the design changes.
 
-Because both sides are Python, the small rule functions that client and
-server must agree on (dedupe canonicalization and its hash, the character
-rules, the sponsor name rule) are written once and vendored into both
-repositories with one set of test vectors, in place of two implementations
-kept in step by hand. The heavy similarity comparison still runs on the
+Both sides are Python, so the small rules that client and server must agree
+on are written once: dedupe canonicalization and its hash, the character
+rules, and the sponsor name rule. That one module is vendored into both
+repositories with a single set of test vectors. The heavy similarity comparison still runs on the
 client, because of the CPU limit.
 
 ## Decision: identity
@@ -223,9 +222,10 @@ test pattern learning uses (`_contaminating_brands`), and the server runs a
 cheap version as a notification signal, so the two do not have to agree
 exactly.
 
-The client's review step is where a person looks at each pattern: the cleaned
-text, the dedupe result, the tier, a "long" flag from 120 to 300 seconds, a
-"new sponsor, check the spelling" flag, and the per-pattern confirm. The
+The client's review step is where a person looks at each pattern. It shows
+the cleaned text, the dedupe result, the tier, a "long" flag from 120 to 300
+seconds, and a "new sponsor, check the spelling" flag. Each pattern gets its
+own confirm. The
 automatic checks cannot tell a clean pattern from a stitched one, which is why
 the confirm is required.
 
@@ -365,8 +365,7 @@ so it has no language handling.
 
 ## Main app to-do
 
-Work in the main app that the pattern server depends on. Each item is a bug or
-gap in released code found during this review. They ship before the server.
+Work in the main app that the pattern server depends on. Each item is a bug or gap in released code. They ship before the server.
 
 ### Languages
 
@@ -429,11 +428,12 @@ local patterns, 166 ready, 833 rejected. Most rejections are not bad patterns.
 - [ ] `confirmation_count must be >= 1` is the most common rejection. It is
   replaced by the per-pattern confirm in the submit review.
 - [ ] The foreign-sponsor gate is mostly false alarms, of three kinds:
-  sponsor names that are ordinary words (Simple, Privacy, Keeps, Jobs, Calm,
-  Native, Sync, Session, Ring, Levels); the show's or network's own name in a
-  host read (Security Now, TWiT); and one company under two sponsor rows
-  (Rocket Mortgage and Quicken Loans, Progressive and Progressive Insurance,
-  GRC and SpinRite, DraftKings and DraftKings Sportsbook, Hims and Hims.com).
+  - Sponsor names that are ordinary words: Simple, Privacy, Keeps, Jobs, Calm,
+    Native, Sync, Session, Ring, Levels.
+  - The show's or network's own name in a host read: Security Now, TWiT.
+  - One company under two sponsor rows: Rocket Mortgage and Quicken Loans,
+    Progressive and Progressive Insurance, GRC and SpinRite, DraftKings and
+    DraftKings Sportsbook, Hims and Hims.com.
 - [ ] `avg_duration` over 120 seconds rejects long host reads, many by a few
   seconds. The submit gate hard-codes 120 and ignores the
   `learning_max_pattern_duration` setting. New rule: ready up to 120 seconds;
@@ -441,39 +441,39 @@ local patterns, 166 ready, 833 rejected. Most rejections are not bad patterns.
   review step; over 300 rejected.
 - [ ] Sponsor names learned from transcripts carry transcription errors
   (Verbo, Thinks Canary, ThreadLocker, Cashfly, Zip Recruiter, Mintmobile).
-  Submitting them would spread junk sponsors. Before submission, run the name
-  through the existing canonical lookup (`canonical_sponsor`,
-  `SPONSOR_ALIASES`), and show a sponsor that is not in the seed list as "new
-  sponsor, check the spelling" with the name editable in the review step.
+  Submitting them would spread junk sponsors. Before submission, run the name through the existing canonical lookup
+  (`canonical_sponsor`, `SPONSOR_ALIASES`). In the review step, show a sponsor
+  that is not in the seed list as "new sponsor, check the spelling", with the
+  name editable.
 
 - [ ] The submit gate (`_quality_gates` in `src/community_export.py`) rejects
-  on any single whole-word hit of another sponsor's name. Pattern learning
-  has had a stricter test since #1023 (`_contaminating_brands` in
-  `src/text_pattern_matcher.py`): at least two mentions, and a one-word name
-  needs brand evidence (a domain, a spoken "dot com", a promo code, or a
-  sponsorship cue). Make the submit gate call the same function. On the
+  on any single whole-word hit of another sponsor's name. Pattern learning has had a stricter test since #1023, `_contaminating_brands`
+  in `src/text_pattern_matcher.py`. It needs at least two mentions, and a
+  one-word name needs brand evidence: a domain, a spoken "dot com", a promo
+  code, or a sponsorship cue. Make the submit gate call the same function. On the
   server this check is a notification signal, not a rejection.
-- [ ] The category rules: sponsor required and named for `sponsor`; a name
-  required and named, not checked against the sponsor list, for `cross_promo`
-  and `self_promo`; no sponsor, show tier only, for `intro`, `outro`, `recap`
-  and `interaction`.
+- [ ] The category rules:
+  - `sponsor`: sponsor required and named in the text.
+  - `cross_promo`, `self_promo`: a name required and named, not checked
+    against the sponsor list.
+  - `intro`, `outro`, `recap`, `interaction`: no sponsor, show tier only.
 - [ ] Drop the confirmation-count gate. Keep the rejection for more false
   positives than confirmations.
-- [ ] Leave disabled and retired patterns out of the submit list, and
+- [ ] Leave disabled and retired patterns out of the submit list. Also leave out
   patterns not matched within Pattern Cleanup's "Retire after (days unused)"
   setting, counting from creation for a pattern that never matched.
 
-- [ ] When checking a pattern for other advertisers, ignore the name of the
-  show it was learned from and of that show's network, as the sponsor-label
-  gate already refuses those as sponsor names.
+- [ ] When checking a pattern for other advertisers, ignore the name of the show
+  it was learned from and of that show's network. The sponsor-label gate
+  already refuses those as sponsor names.
 - [ ] When one sponsor name contains the pattern's own sponsor name, or the
   reverse (Progressive and Progressive Insurance, Hims and Hims.com), do not
   treat it as another advertiser. Related names with no containment (Rocket
   Mortgage and Quicken Loans, GRC and SpinRite) are fixed by linking them as
   aliases, not by loosening the gate.
-- [ ] Extend the LLM-based Pattern Cleanup to review sponsor names, not only
-  pattern text: transcription misspellings (Verbo, Thinks Canary,
-  ThreadLocker, Cashfly), a show or network name stored as a sponsor
+- [ ] Extend the LLM-based Pattern Cleanup to review sponsor names as well as
+  pattern text. It should catch transcription misspellings (Verbo, Thinks
+  Canary, ThreadLocker, Cashfly), a show or network name stored as a sponsor
   (Security Now, TWiT), and one company under two sponsor rows. Proposals go
   through the same approve, reject and undo flow.
 
@@ -487,9 +487,9 @@ Found in a sample bundle of the 166 patterns that pass today:
 - [ ] 77 of 166 have no tags. An untagged pattern is eligible on every
   podcast, so nearly half the set bypasses the tag filter. These are sponsor
   rows created before tagging existed. Require at least one tag, or
-  `universal`, for the all tier. At submit time the payload takes the seed
-  list's tags for a known sponsor, and the review step asks "add a tag" only
-  for a sponsor the seed list does not know. No backfill of the instance's own
+  `universal`, for the all tier. At submit time the payload takes the seed list's tags for a known sponsor.
+  The review step asks "add a tag" only for a sponsor the seed list does not
+  know. No backfill of the instance's own
   sponsor table.
 - [ ] 14 of 166 have no `source_language` and 14 have no `avg_duration`.
 - [ ] `sponsor_match` is `exact` on all 166 because it is checked against the
@@ -506,9 +506,10 @@ Found in a sample bundle of the 166 patterns that pass today:
 
 ### Matching performance
 
-Earlier work already filters by scope, tag and language before scoring, reuses
-pattern vectors built at load, batches window transforms per bucket, reads the
-pattern list once per run, and uses RapidFuzz alignment (#766). What remains:
+Earlier work already covers the indexing side: scope, tag and language
+filtering before scoring, pattern vectors built once at load, window
+transforms batched per bucket, and the pattern list read once per run. Fuzzy
+matching uses RapidFuzz alignment (#766). What remains:
 
 - [ ] Benchmark the text matcher at 1,000, 10,000 and 50,000 synced patterns
   against the benchmark transcripts, measuring time per episode, load time
@@ -554,10 +555,10 @@ operator, or was not detected, can be submitted as all or show, not network.
 ## Decision: show tier
 
 Identifier. A show is identified by the `podcast:guid` of its upstream source
-feed. When the source feed declares none, the guid is derived from the
-canonical source feed URL with the standard UUIDv5 method
-(`compute_feed_guid` in `src/utils/feed_guid.py`), where canonical means after
-permanent redirects and any moved-feed notice in the feed.
+feed. When the source feed declares none, the guid is derived from the canonical
+source feed URL with the standard UUIDv5 method (`compute_feed_guid` in
+`src/utils/feed_guid.py`). Canonical means after permanent redirects and any
+moved-feed notice in the feed.
 
 The guid MinusPod puts in the feed it serves must never be used. It is minted
 from the instance's own served URL, so it differs on every instance and
@@ -685,8 +686,9 @@ Pruning:
   nothing on reads.
 
 All of this is documented publicly, in the pattern repository README and a
-new MinusPod docs page on community patterns: what is stored, for how long, what a takedown deletes, and what a kept
-hash is used for.
+new MinusPod docs page on community patterns. The documentation covers what
+is stored, for how long, what a takedown deletes, and what a kept hash is
+used for.
 
 ## Decision: votes and strikes
 
@@ -754,10 +756,10 @@ across syncs.
 cached at the edge, so a full sync rarely reads from D1. The client stores
 `next` as its cursor and asks for changes after it on later syncs.
 
-The change log is compacted. When a client's cursor is older than the
-compaction floor the server answers 410, and the client runs a full resync:
-it pages from `since=0` and then reconciles deletes, with the existing guard
-that refuses to delete more than half of the non-protected community rows.
+The change log is compacted. When a client's cursor is older than the compaction floor, the server answers
+410 and the client runs a full resync. It pages from `since=0` and then
+reconciles deletes. The existing guard still applies: it refuses to delete
+more than half of the non-protected community rows.
 
 The client keeps the whole catalog and filters locally, as it does today:
 `protected_from_sync`, the per-category acceptance setting, and tag
@@ -820,11 +822,11 @@ Per-category bans, VIP moderators and warnings, which SponsorBlock has, are
 not built.
 
 Notifications. With no queue, the server tells the maintainer when something
-needs a look. It follows MinusPod's own webhooks (`src/webhook_service.py`):
-a default JSON payload posted to one webhook URL, each with an `event` name
-and a timestamp plus fields for that event (pattern ID, sponsor, language,
-submitter public ID, reason), and an optional signing secret that produces the
-same HMAC signature header MinusPod sends. Pushover ingests this directly with
+needs a look. It follows MinusPod's own webhooks (`src/webhook_service.py`). The server
+posts a default JSON payload to one webhook URL. Each payload has an `event`
+name, a timestamp, and fields for that event: pattern ID, sponsor, language,
+submitter public ID, reason. An optional signing secret produces the same
+HMAC signature header MinusPod sends. Pushover ingests this directly with
 its own field extraction, as documented for MinusPod. There are no custom
 payload templates at first; MinusPod's use Jinja2, which does not run in a
 Worker.
@@ -859,9 +861,9 @@ Over a cap the server answers 429 with a `Retry-After` header and a JSON body:
 ```
 
 On the client a 429 uses the existing hold mechanism
-(`src/rate_limit_hold.py`): it stamps a hold-until time for the pattern
-server, queued submissions and votes stay in the outbox until it passes, and
-the status bar shows it in the existing style ("Pattern server rate limit.
+(`src/rate_limit_hold.py`). It stamps a hold-until time for the pattern
+server, and queued submissions and votes stay in the outbox until it passes.
+The status bar shows it in the existing style ("Pattern server rate limit.
 Resumes 6:40 PM."). The banner can be dismissed. Dismissing hides the message
 only; the hold stays in effect, and a later hold shows the banner again.
 
@@ -977,10 +979,12 @@ votes and strikes section lists which operator actions send a vote.
   community removal reason.
 - New API route to vote on a synced pattern. The pattern's data carries the
   current vote.
-- Status API: a pattern server block with reachability and when it was last
-  checked, mode (off, receive, receive and contribute), last successful sync
-  and how many patterns changed, any active hold and when it resumes, and the
-  outbox count.
+- Status API: a pattern server block with:
+  - reachability and when it was last checked
+  - mode: off, receive, or receive and contribute
+  - last successful sync and how many patterns changed
+  - any active hold and when it resumes
+  - the outbox count
 - Settings: `community_server_url`, `community_instance_id` (secret),
   `community_consent`, `community_sync_cursor`, sync frequency.
 - Demo mode stubs every write.
@@ -1020,11 +1024,11 @@ rows. See the main app to-do.
 - The "Submit to community" destination with its bundle download and git
   instructions is removed. Until submission exists it is a read-only "Check
   readiness" view with three lists: ready, warnings, rejected.
-- Review step, once submission exists. Each ready pattern shows its cleaned
-  text, its dedupe result, its tier with the narrowest allowed one
-  preselected, and any warnings: "long, check for more than one ad", "new
-  sponsor, check the spelling" with the name editable, "add a tag", a web
-  domain that is not the sponsor's, ragged edges. Each pattern has its own
+- Review step, once submission exists. Each ready pattern shows its cleaned text, its dedupe result, and its tier
+  with the narrowest allowed one preselected. It also shows any warnings:
+  "long, check for more than one ad", "new sponsor, check the spelling" with
+  the name editable, "add a tag", a web domain that is not the sponsor's, and
+  ragged edges. Each pattern has its own
   confirm. The optional cleanup pass sits before the confirm. Results come
   back from the server per pattern.
 - Patterns page and pattern detail: a "Submitted" badge on local rows. On
@@ -1054,13 +1058,15 @@ into work items in the companion document for the MinusPod app.
    network and platform lists in tables, the upstream show guid, sponsor-name
    review in Pattern Cleanup.
 3. **Server.** Starts with deploying the skeleton to measure CPU time on the
-   free tier. Then built as one piece, with moderation from the first day:
-   database, seed import with tags and language fixed offline, sync, ad
-   scopes, show lookup, submit with its gates, votes and strikes, admin API,
-   shadowban, notifications, the `data` branch mirror, the B2 backup, the
-   scheduled dedupe job, the ad scope refresh from Podcast Index. An API
-   contract with request and response fixtures comes first, and both
-   repositories test against it.
+   free tier. An API contract with request and response fixtures comes next, and both
+   repositories test against it. The server is then built as one piece, with
+   moderation from the first day:
+   - database and seed import, with tags and language fixed offline
+   - sync, ad scopes and show lookup
+   - submit with its gates, votes and strikes
+   - admin API, shadowban and notifications
+   - the `data` branch mirror and the B2 backup
+   - the scheduled dedupe job and the ad scope refresh from Podcast Index
 4. **App sync against the server,** with the consent prompt and the System
    health row.
 5. **App submit.** The review step with cleanup and client-side dedupe.
@@ -1074,20 +1080,31 @@ submission opens.
 ## Tests
 
 - Contract fixtures run in both repositories.
-- Main app: Unicode canonicalization on Latin with accents, Cyrillic, Arabic
-  and CJK text; the sponsor-named gate on unspaced scripts; hostile sponsor
-  names against the sanitizer, the regex builder and the prompt list.
+- Main app:
+  - Unicode canonicalization on Latin with accents, Cyrillic, Arabic and CJK
+    text
+  - the sponsor-named gate on unspaced scripts
+  - hostile sponsor names against the sanitizer, the regex builder and the
+    prompt list
 - Server tests run on SQLite behind the `Database` interface, with the
   migration files applied.
-- Server: every gate, sanitization rejects, exact-duplicate hash on non-Latin
-  text, variant-link check, the similarity signal, strike counting across shared
-  IDs and shared IP hashes, own-submitter withdrawal, locked patterns,
-  shadowban hiding and restore, cursor paging, 410 on a compacted cursor.
-- Client: cursor sync insert, update and remove, protected rows, category
-  filter, the mass-delete guard on full resync, own-submission skip, outbox
-  retry, no network call before consent, a pattern server hold or outage
-  leaving the episode queue running, the removed-from-community badge on
-  protected rows, a downvoted row staying disabled across syncs.
+- Server:
+  - every gate, and sanitization rejects
+  - exact-duplicate hash on non-Latin text, and the variant-link check
+  - the similarity signal
+  - strike counting across shared IDs and shared IP hashes
+  - own-submitter withdrawal and locked patterns
+  - shadowban hiding and restore
+  - cursor paging, and 410 on a compacted cursor
+- Client:
+  - cursor sync insert, update and remove
+  - protected rows and the category filter
+  - the mass-delete guard on full resync
+  - own-submission skip and outbox retry
+  - no network call before consent
+  - a pattern server hold or outage leaving the episode queue running
+  - the removed-from-community badge on protected rows
+  - a downvoted row staying disabled across syncs
 
 ## Docs
 
@@ -1096,10 +1113,13 @@ submission opens.
   section. It replaces `patterns/README.md` and `patterns/CONTRIBUTING.md`,
   which carry a short "submissions are closed, in-app submission is coming"
   notice from step 1 until then.
-- The privacy section states: the server sees the instance's IP address on
-  writes and stores a salted hash of it; a show-tier submission names the
-  show; what is kept and for how long; what a takedown deletes; the 30-day
-  backup window. The current text says no IP or podcast is shared, which stops
+- The privacy section states:
+  - the server sees the instance's IP address on writes and stores a salted
+    hash of it
+  - a show-tier submission names the show
+  - what is kept and for how long
+  - what a takedown deletes
+  - the 30-day backup window The current text says no IP or podcast is shared, which stops
   being true.
 - `docs/pattern-cleanup.md`: the submit dialog step.
 - `docs/configuration.md`: the new settings.
@@ -1158,7 +1178,7 @@ submission opens.
 - The Worker bundle currently includes `backend/tests/`. Exclude it from the
   deploy.
 - Measure real pattern sizes on the live instance before fixing the 16 KB
-  request cap: the largest serialized submission payload (text, variants,
+  request cap. Take the largest serialized submission payload (text, variants,
   aliases, tags) across all local patterns, and the 95th percentile. Set the
   cap from that with headroom.
 
