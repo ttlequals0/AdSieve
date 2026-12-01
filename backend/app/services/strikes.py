@@ -24,9 +24,11 @@ def numbered(sql: str, params: Params) -> Statement:
     return sql, list(params)[:highest]
 
 
-# A downvote that can count: visible, not void, from a submitter and network that are not banned.
+# A downvote that can count: visible, not void, not the pattern owner's own, from a submitter and
+# network that are not banned.
 _ELIGIBLE = (
     "{a}.value = 'down' AND {a}.hidden = 0 AND {a}.void = 0 "
+    "AND NOT EXISTS (SELECT 1 FROM patterns own WHERE own.community_id = {a}.community_id AND own.submitter_id = {a}.submitter_id) "
     "AND NOT EXISTS (SELECT 1 FROM submitters s WHERE s.public_id = {a}.submitter_id AND s.shadowbanned = 1) "
     "AND NOT EXISTS (SELECT 1 FROM ip_bans b WHERE b.ip_hash = {a}.ip_hash)"
 )
@@ -48,41 +50,23 @@ def settle(scope: str) -> list[str]:
     ]
 
 
-def other_strikes(p: str) -> str:
-    """Counted strikes on pattern alias `p` from networks other than its owner's (pattern and vote)."""
-    return (
-        f"(SELECT COUNT(*) FROM votes x WHERE x.community_id = {p}.community_id "  # noqa: S608 - the alias is a fixed constant
-        f"AND x.counted = 1 AND x.hidden = 0 AND x.ip_hash <> COALESCE({p}.ip_hash, '') "
-        f"AND x.ip_hash NOT IN (SELECT w.ip_hash FROM votes w WHERE w.community_id = {p}.community_id "
-        f"AND w.submitter_id = {p}.submitter_id))"
-    )
+# Counted strikes from networks other than the one recorded on the owner's submission.
+OTHER_STRIKES = (
+    "(SELECT COUNT(*) FROM votes x WHERE x.community_id = ?1 AND x.counted = 1 AND x.hidden = 0 "
+    "AND x.ip_hash <> COALESCE((SELECT ip_hash FROM patterns WHERE community_id = ?1), ''))"
+)
 
 
-def struck_floor(threshold: str) -> str:
-    """Recorded strikes at which a withdrawal counts as dodging a removal: one short of it."""
-    return f"MAX(1, {threshold} - 1)"
-
-
-def struck_flag(threshold: str) -> str:
-    """The value of withdrawn_struck: recorded strikes whose striker and network are not banned."""
-    return (
-        "CASE WHEN status = 'removed' AND removal_reason = 'withdrawn' AND "  # noqa: S608 - interpolates fixed constants only, never input
-        "(SELECT COUNT(*) FROM withdrawal_strikes z WHERE z.community_id = patterns.community_id "
-        "AND NOT EXISTS (SELECT 1 FROM submitters s WHERE s.public_id = z.submitter_id AND s.shadowbanned = 1) "
-        "AND NOT EXISTS (SELECT 1 FROM ip_bans b WHERE b.ip_hash = z.ip_hash)) >= "
-        + struck_floor(threshold)
-        + " THEN 1 ELSE 0 END"
-    )
-
-
-def recount(scope: str, threshold: str, confirm: str = "") -> str:
+def recount(scope: str, confirm: str = "") -> str:
     """Recount the counters of the patterns in the scope; an upvote is one per network."""
     return (
         "UPDATE patterns SET "  # noqa: S608 - interpolates fixed constants only, never input
         "upvotes = (SELECT COUNT(DISTINCT v.ip_hash) FROM votes v WHERE v.community_id = patterns.community_id AND v.value = 'up' AND v.hidden = 0), "
         "downvotes = (SELECT COUNT(*) FROM votes v WHERE v.community_id = patterns.community_id AND v.value = 'down' AND v.hidden = 0), "
-        "counted_strikes = (SELECT COUNT(*) FROM votes v WHERE v.community_id = patterns.community_id AND v.counted = 1 AND v.hidden = 0), "
-        "withdrawn_struck = " + struck_flag(threshold) + confirm + " WHERE " + scope
+        "counted_strikes = (SELECT COUNT(*) FROM votes v WHERE v.community_id = patterns.community_id AND v.counted = 1 AND v.hidden = 0)"
+        + confirm
+        + " WHERE "
+        + scope
     )
 
 
@@ -114,39 +98,21 @@ LOG_CONFIRM = (
 )
 RECOUNT = recount(
     "community_id = ?1",
-    "?7",
     ", last_confirmed_at = CASE WHEN " + STALE_CONFIRM + " THEN ?6 ELSE last_confirmed_at END",
 )
-# The owner withdraws at once, banned or not; a hidden pattern is marked withdrawn the same way.
-# open: a withdrawal made when counted strikes from other networks were within one of the removal
-# threshold (at least one) keeps the text refused (withdrawn_struck), so an owner cannot dodge an
-# imminent removal. Those strikes are recorded; only banning a striker or its network frees the
-# text, and lifting the ban blocks it again. It stays 'withdrawn' to clients.
+# The owner's downvote withdraws the pattern, and a withdrawal always frees the text. It does not
+# while counted strikes from other networks are within one of the removal threshold (at least
+# one): the vote is then stored as an ordinary vote and the pattern waits for removal.
+# open: this guard against an owner dodging an imminent removal is a proposal, not yet agreed.
 WITHDRAW = (
-    "UPDATE patterns SET status = 'removed', removal_reason = 'withdrawn', removed_at = ?6, "
-    "withdrawn_struck = 0, withdrawing = 1 "
-    "WHERE community_id = ?1 AND submitter_id = ?2 AND status = 'active' RETURNING community_id"
-)
-RECORD_STRIKES = (
-    "INSERT OR IGNORE INTO withdrawal_strikes (community_id, submitter_id, ip_hash) "  # noqa: S608 - interpolates fixed constants only, never input
-    "SELECT x.community_id, x.submitter_id, x.ip_hash FROM votes x JOIN patterns patterns "
-    "ON patterns.community_id = x.community_id WHERE patterns.community_id = ?1 "
-    "AND patterns.submitter_id = ?2 AND patterns.withdrawing = 1 "
-    "AND x.counted = 1 AND x.hidden = 0 AND x.ip_hash <> COALESCE(patterns.ip_hash, '') "
-    "AND x.ip_hash NOT IN (SELECT w.ip_hash FROM votes w WHERE w.community_id = patterns.community_id "
-    "AND w.submitter_id = patterns.submitter_id) AND "
-    + other_strikes("patterns")
-    + " >= "
-    + struck_floor("?7")
-)
-SET_STRUCK = (
-    "UPDATE patterns SET withdrawn_struck = "  # noqa: S608 - interpolates fixed constants only, never input
-    + struck_flag("?7")
-    + ", withdrawing = 0 WHERE community_id = ?1 AND submitter_id = ?2 AND withdrawing = 1"
+    "UPDATE patterns SET status = 'removed', removal_reason = 'withdrawn', removed_at = ?6 "  # noqa: S608 - interpolates fixed constants only, never input
+    "WHERE community_id = ?1 AND submitter_id = ?2 AND status = 'active' AND "
+    + OTHER_STRIKES
+    + " < MAX(1, ?7 - 1) RETURNING community_id"
 )
 WITHDRAW_HIDDEN = (
     "UPDATE patterns SET removal_reason = 'withdrawn', removed_at = ?6 "
-    "WHERE community_id = ?1 AND submitter_id = ?2 AND status = 'hidden'"
+    "WHERE community_id = ?1 AND submitter_id = ?2 AND status = 'hidden' RETURNING community_id"
 )
 STRIKE_REMOVAL = (
     "UPDATE patterns SET status = 'removed', removal_reason = 'strikes', removed_at = ?6 "
@@ -178,25 +144,28 @@ def vote_statements(
     now: str,
     threshold: int,
     is_owner: bool,
-) -> tuple[list[Statement], int | None, int | None]:
+) -> tuple[list[Statement], tuple[int, ...], int | None]:
     """The batch for one vote and the positions of the withdrawal and strike removal results."""
     params = [community_id, submitter, ip_hash, value, reason, now, threshold]
     sql = [ENSURE_SUBMITTER, DELETE_VOTE if value == "undo" else UPSERT_VOTE]
     if value == "up":
         sql.append(LOG_CONFIRM)
     sql += [*settle(VOTE_SCOPE), RECOUNT]
-    withdraw_at = strike_at = None
+    withdraw_at: tuple[int, ...] = ()
+    strike_at = None
     if value == "down":
         if is_owner:
-            sql.append(WITHDRAW)
-            withdraw_at = len(sql) - 1
-            sql += [RECORD_STRIKES, SET_STRUCK]
-            sql.append(WITHDRAW_HIDDEN)
+            sql += [WITHDRAW, WITHDRAW_HIDDEN]
+            withdraw_at = (len(sql) - 2, len(sql) - 1)
         sql.append(STRIKE_REMOVAL)
         strike_at = len(sql) - 1
         sql.append(LOG_REMOVAL)
     return [numbered(s, params) for s in sql], withdraw_at, strike_at
 
 
-def removed_in(results: list[Result], position: int | None) -> bool:
-    return position is not None and bool(results[position].rows)
+def removed_in(results: list[Result], position: int | tuple[int, ...] | None) -> bool:
+    """Whether any statement at the position (or positions) returned a row."""
+    if position is None:
+        return False
+    positions = (position,) if isinstance(position, int) else position
+    return any(results[i].rows for i in positions)

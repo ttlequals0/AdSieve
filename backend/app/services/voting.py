@@ -48,7 +48,7 @@ async def cast_vote(
     if refusal:
         raise rate_limited(refusal)
     value = request.vote.value
-    statements, _, strike_at = strikes.vote_statements(
+    statements, withdraw_at, strike_at = strikes.vote_statements(
         community_id,
         writer.public_id,
         writer.ip_hash,
@@ -73,5 +73,7 @@ async def cast_vote(
     return VoteResponse(
         community_id=community_id,
         vote=request.vote,
-        withdrawn=owner and request.vote == VoteValue.down,
+        withdrawn=owner
+        and request.vote == VoteValue.down
+        and strikes.removed_in(results, withdraw_at),
     )

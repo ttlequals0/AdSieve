@@ -39,10 +39,6 @@ TAKEDOWN_ROWS_SQL = (
     "removal_reason = 'takedown', removed_at = ?2, removal_note = ?3, text_template = '', "
     "intro_variants = '[]', outro_variants = '[]', canonical_text = NULL WHERE " + SAME_HASH
 )
-TAKEDOWN_FORGET_SQL = (
-    "DELETE FROM withdrawal_strikes WHERE community_id IN "  # noqa: S608 - interpolates fixed constants only, never input
-    "(SELECT community_id FROM patterns WHERE " + SAME_HASH + ")"
-)
 TAKEDOWN_LOG_SQL = (
     "INSERT OR REPLACE INTO changes (op, community_id, changed_at) "  # noqa: S608 - interpolates fixed constants only, never input
     "SELECT 'remove', community_id, ?2 FROM patterns WHERE status = 'removed' "
@@ -62,12 +58,12 @@ TAKEDOWN_HASH_CHECK = (
 PUBLISHED_COPY_CHECK = (
     "SELECT 1 AS found FROM patterns WHERE community_id <> ?4 AND canonical_hash = ?1 "
     "AND source_language = ?2 AND sponsor_key = ?3 AND status <> 'hidden' "
-    "AND NOT (status = 'removed' AND removal_reason = 'withdrawn' AND withdrawn_struck = 0)"
+    "AND NOT (status = 'removed' AND removal_reason = 'withdrawn')"
 )
 LOG_REMOVAL_SQL = strikes.LOG_REMOVAL.replace("?6", "?2")
 RESTORE_SQL = (
     "UPDATE patterns SET status = 'active', removal_reason = NULL, removed_at = NULL, "
-    "removal_note = NULL, counted_strikes = 0, locked = 1, withdrawn_struck = 0 WHERE community_id = ?1 AND status = 'removed' "
+    "removal_note = NULL, counted_strikes = 0, locked = 1 WHERE community_id = ?1 AND status = 'removed' "
     "AND removal_reason <> 'takedown' RETURNING community_id"
 )
 # A restore clears the strikes for good: earlier downvotes are void and the pattern is locked.
@@ -157,7 +153,6 @@ async def remove_pattern(
         statements = [
             strikes.numbered(TAKEDOWN_HASH_SQL, note),
             strikes.numbered(TAKEDOWN_ROWS_SQL, note),
-            strikes.numbered(TAKEDOWN_FORGET_SQL, note),
             strikes.numbered(TAKEDOWN_LOG_SQL, note),
         ]
     elif row["status"] == "hidden":
@@ -191,10 +186,6 @@ async def _restore(db: Database, community_id: str, now: str) -> None:
         [
             (RESTORE_SQL, [community_id]),
             (CLEAR_STRIKES_SQL, [community_id]),
-            (
-                "DELETE FROM withdrawal_strikes WHERE community_id = ?1 AND (SELECT status FROM patterns WHERE community_id = ?1) = 'active'",
-                [community_id],
-            ),
             (LOG_UPSERT_SQL, [community_id, now]),
         ]
     )

@@ -11,11 +11,8 @@ def taken_down(h: str, o: str) -> str:
 
 
 def removed(h: str, o: str) -> str:
-    """Condition on `patterns r`: removed text, except a withdrawal that dodged no removal."""
-    return (
-        f"r.canonical_hash IN ({h}, {o}) AND r.status = 'removed' "
-        "AND (r.removal_reason <> 'withdrawn' OR r.withdrawn_struck = 1)"
-    )
+    """Condition on `patterns r`: removed text, except a withdrawal, which frees it."""
+    return f"r.canonical_hash IN ({h}, {o}) AND r.status = 'removed' AND r.removal_reason <> 'withdrawn'"
 
 
 def duplicate(h: str, language: str, sponsor: str, alias: str = "d") -> str:

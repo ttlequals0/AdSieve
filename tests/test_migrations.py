@@ -20,7 +20,6 @@ TABLES = {
     "submitters",
     "takedown_hashes",
     "votes",
-    "withdrawal_strikes",
 }
 
 

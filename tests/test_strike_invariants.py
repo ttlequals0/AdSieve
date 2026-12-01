@@ -145,42 +145,9 @@ VOTERS = [
 IPS = sorted({ip for _, ip in VOTERS})
 
 
-async def justified(db: SqliteDatabase, cid: str) -> set[tuple[str, str]] | None:
-    """The other-network strikes counted now, or None when too few to make a withdrawal struck."""
-    rows = await db.fetch_all(
-        "SELECT submitter_id, ip_hash FROM votes WHERE community_id = ? AND counted = 1 AND hidden = 0 "
-        "AND ip_hash <> ?",
-        [cid, iph(IP_B)],
-    )
-    mine = {(r["submitter_id"], r["ip_hash"]) for r in rows}
-    return mine if len(mine) >= max(1, THRESHOLD - 1) else None
-
-
-async def banned(db: SqliteDatabase, submitter: str, ip: str) -> bool:
-    row = await db.fetch_one(
-        "SELECT (SELECT shadowbanned FROM submitters WHERE public_id = ?) AS s, "
-        "EXISTS (SELECT 1 FROM ip_bans WHERE ip_hash = ?) AS i",
-        [submitter, ip],
-    )
-    return bool(row and (row["s"] or row["i"]))
-
-
-async def check_struck(db: SqliteDatabase, record: dict[str, set[tuple[str, str]]]) -> None:
-    """withdrawn_struck is 1 exactly when enough of the strikes at withdrawal are still unbanned."""
-    for p in await db.fetch_all(
-        "SELECT community_id, status, removal_reason, withdrawn_struck FROM patterns"
-    ):
-        live = 0
-        for sub, ip in record.get(p["community_id"], set()):
-            live += not await banned(db, sub, ip)
-        withdrawn = p["status"] == "removed" and p["removal_reason"] == "withdrawn"
-        expected = withdrawn and live >= max(1, THRESHOLD - 1)
-        assert bool(p["withdrawn_struck"]) == expected, p
-
-
 async def check(db: SqliteDatabase) -> None:
     for p in await db.fetch_all(
-        "SELECT community_id, status, locked, counted_strikes FROM patterns"
+        "SELECT community_id, status, locked, counted_strikes, submitter_id FROM patterns"
     ):
         votes = await db.fetch_all(
             "SELECT v.submitter_id, v.ip_hash, v.counted, v.value, v.hidden, v.void, "
@@ -190,12 +157,16 @@ async def check(db: SqliteDatabase) -> None:
             [p["community_id"]],
         )
         counted = [v for v in votes if v["counted"]]
+        assert pub(INSTANCE_B) not in {
+            v["submitter_id"] for v in counted
+        }, "the owner's vote counted"
         networks = [v["ip_hash"] for v in counted]
         assert len(networks) == len(set(networks)), "two counted strikes from one network"
         eligible = [
             v
             for v in votes
             if v["value"] == "down"
+            and v["submitter_id"] != p["submitter_id"]
             and not v["hidden"]
             and not v["void"]
             and not v["sb"]
@@ -212,15 +183,10 @@ async def check(db: SqliteDatabase) -> None:
             assert p["counted_strikes"] < THRESHOLD
 
 
-async def withdraw_with_strikers(
-    client: AsyncClient,
-    db: SqliteDatabase,
-    rng: random.Random,
-    cid: str,
-    record: dict[str, set[tuple[str, str]]],
-    chance: float,
-) -> None:
-    """Optionally put two unbanned strikers on other networks, then the owner withdraws."""
+async def owner_votes_down(
+    client: AsyncClient, db: SqliteDatabase, rng: random.Random, cid: str, chance: float
+) -> bool | None:
+    """Optionally put two unbanned strikers on other networks, then the owner votes down."""
     if rng.random() < chance:
         for helper in rng.sample([v for v in VOTERS if v[1] != IP_B], 2):
             await vote(client, cid, "up", helper)  # makes the submitter known
@@ -230,8 +196,20 @@ async def withdraw_with_strikers(
             ):
                 await admin(client, "POST", path, {"banned": False})
             await vote(client, cid, "down", helper)
-    record[cid] = await justified(db, cid) or set()
-    await vote(client, cid, "down", OWNER)
+    before = await pattern(db, cid)
+    others = await db.fetch_one(
+        "SELECT COUNT(*) AS n FROM votes WHERE community_id = ? AND counted = 1 AND hidden = 0 "
+        "AND ip_hash <> ?",
+        [cid, iph(IP_B)],
+    )
+    answer = await vote(client, cid, "down", OWNER)
+    after = await pattern(db, cid)
+    if before["status"] == "active":
+        withdrew = others is not None and others["n"] < max(1, THRESHOLD - 1)
+        assert answer.json()["withdrawn"] is withdrew
+        assert (after["removal_reason"] == "withdrawn") is withdrew
+        return withdrew
+    return None
 
 
 async def test_random_votes_bans_restores_and_purges_keep_one_strike_per_network(
@@ -239,55 +217,20 @@ async def test_random_votes_bans_restores_and_purges_keep_one_strike_per_network
 ) -> None:
     rng = random.Random(20261130)
     patterns = [await admin_publish(migrated_client, n) for n in range(3)]
-    record: dict[str, set[tuple[str, str]]] = {}
-    seen_struck = 0
+    outcomes: set[bool | None] = set()
     for _ in range(160):
         op = rng.choice(
             ["vote"] * 8
-            + [
-                "ban",
-                "unban",
-                "ipban",
-                "ipunban",
-                "restore",
-                "lock",
-                "withdraw",
-                "withdraw",
-                "withdraw",
-                *["flip_then_ban"] * 4,
-                *["same_tick"] * 2,
-            ]
+            + ["ban", "unban", "ipban", "ipunban", "restore", "lock", *["owner_down"] * 4]
         )
         who = rng.choice(VOTERS)
         if op == "vote":
             value = rng.choice(["up", "down", "down", "down", "undo"])
             await vote(migrated_client, rng.choice(patterns), value, who)
-        elif op == "withdraw":
+        elif op == "owner_down":
             cid = rng.choice(patterns)
             if (await pattern(migrated_db, cid))["status"] == "active":
-                await withdraw_with_strikers(migrated_client, migrated_db, rng, cid, record, 0.6)
-        elif op == "same_tick":
-            struck = [c for c, members in record.items() if members]
-            if struck:
-                cid = rng.choice(struck)
-                await vote(
-                    migrated_client, cid, rng.choice(["up", "undo", "down"]), rng.choice(VOTERS)
-                )
-                await vote(migrated_client, cid, "down", OWNER)
-        elif op == "flip_then_ban":
-            cid = rng.choice(patterns)
-            if (await pattern(migrated_db, cid))["status"] == "active":
-                await withdraw_with_strikers(migrated_client, migrated_db, rng, cid, record, 1.0)
-                members = sorted(record[cid])
-                if members:
-                    sub, ip = rng.choice(members)
-                    striker = next(v for v in VOTERS if pub(v[0]) == sub)
-                    await vote(migrated_client, cid, rng.choice(["undo", "up"]), striker)
-                    ban = rng.choice([f"/admin/submitters/{sub}", f"/admin/ip-hashes/{ip}"])
-                    await admin(migrated_client, "POST", ban + "/shadowban", {"banned": True})
-                    await check_struck(migrated_db, record)
-                    if rng.random() < 0.7:
-                        await admin(migrated_client, "POST", ban + "/shadowban", {"banned": False})
+                outcomes.add(await owner_votes_down(migrated_client, migrated_db, rng, cid, 0.6))
         elif op in ("ban", "unban"):
             known = await migrated_db.fetch_one(
                 "SELECT 1 AS k FROM submitters WHERE public_id = ?", [pub(who[0])]
@@ -311,16 +254,9 @@ async def test_random_votes_bans_restores_and_purges_keep_one_strike_per_network
             path = f"/admin/ip-hashes/{iph(rng.choice(IPS))}/shadowban"
             await admin(migrated_client, "POST", path, {"banned": op == "ipban", **flags})
         elif op == "restore":
-            cid = rng.choice(patterns)
-            await admin(migrated_client, "POST", f"/admin/patterns/{cid}/restore")
-            record.pop(cid, None)
+            await admin(migrated_client, "POST", f"/admin/patterns/{rng.choice(patterns)}/restore")
         else:
             method = rng.choice(["POST", "DELETE"])
             await admin(migrated_client, method, f"/admin/patterns/{rng.choice(patterns)}/lock")
         await check(migrated_db)
-        await check_struck(migrated_db, record)
-        flagged = await migrated_db.fetch_one(
-            "SELECT COUNT(*) AS n FROM patterns WHERE withdrawn_struck = 1"
-        )
-        seen_struck += flagged["n"] if flagged else 0
-    assert seen_struck, "the run never produced a struck withdrawal"
+    assert {True, False} <= outcomes, "the run saw only one outcome of an owner downvote"
