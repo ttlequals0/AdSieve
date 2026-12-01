@@ -38,6 +38,6 @@ async def get_shows(
         body = json.dumps(
             await catalog.get_shows(db, prefix), separators=(",", ":"), ensure_ascii=False
         )
-        return 200, body, f"public, max-age={SHOWS_MAX_AGE_S}"
+        return 200, body, f"public, max-age={SHOWS_MAX_AGE_S}", True
 
     return await cached(f"shows:{prefix}", SHOWS_MAX_AGE_S, produce)

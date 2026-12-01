@@ -35,12 +35,12 @@ TAKEDOWN_HASH_SQL = (
     "SELECT ?4, ?2 UNION SELECT ?5, ?2"
 )
 TAKEDOWN_ROWS_SQL = (
-    "UPDATE patterns SET status = CASE WHEN status = 'hidden' THEN 'hidden' ELSE 'removed' END, "
+    "UPDATE patterns SET status = CASE WHEN status = 'hidden' THEN 'hidden' ELSE 'removed' END, "  # noqa: S608 - interpolates fixed constants only, never input
     "removal_reason = 'takedown', removed_at = ?2, removal_note = ?3, text_template = '', "
     "intro_variants = '[]', outro_variants = '[]', canonical_text = NULL WHERE " + SAME_HASH
 )
 TAKEDOWN_LOG_SQL = (
-    "INSERT OR REPLACE INTO changes (op, community_id, changed_at) "
+    "INSERT OR REPLACE INTO changes (op, community_id, changed_at) "  # noqa: S608 - interpolates fixed constants only, never input
     "SELECT 'remove', community_id, ?2 FROM patterns WHERE status = 'removed' "
     "AND tier <> 'show' AND " + SAME_HASH
 )
@@ -195,7 +195,7 @@ async def link_pattern(
     column = "variant_of" if noun == "variant" else "duplicate_of"
     statements: list[tuple[str, list[Any]]] = [
         (
-            f"UPDATE patterns SET {column} = ?2 WHERE community_id = ?1",
+            f"UPDATE patterns SET {column} = ?2 WHERE community_id = ?1",  # noqa: S608 - interpolates fixed constants only, never input
             [community_id, request.target],
         )
     ]

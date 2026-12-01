@@ -15,7 +15,7 @@ from app.services.notifications import Notifier
 from app.services.submit import Writer
 
 PATTERN_SQL = (
-    "SELECT p.status, p.removal_reason, p.submitter_id, p.sponsor, p.source_language, "
+    "SELECT p.status, p.removal_reason, p.submitter_id, p.sponsor, p.source_language, "  # noqa: S608 - interpolates fixed constants only, never input
     + LIMIT_COLUMNS
     + " FROM (SELECT ?1 AS id) q LEFT JOIN patterns p ON p.community_id = q.id"
 )

@@ -12,7 +12,7 @@ from httpx import AsyncClient
 
 from app.core.database import SqliteDatabase
 
-MINUSPOD = Path(os.environ.get("MINUSPOD_DIR", "/home/dkrachtus/repos/MinusPod"))
+MINUSPOD = Path(os.environ.get("MINUSPOD_DIR", "/nonexistent-set-MINUSPOD_DIR"))
 SEED_FILE = Path(os.environ.get("MINUSPOD_AD_SCOPE_SEED", MINUSPOD / "src" / "ad_scope_seed.py"))
 
 # Pinned copy of MinusPod's src/ad_scope_seed.py: id -> signatures, in order.
@@ -50,7 +50,7 @@ NETWORKS = {
 
 async def seeded(db: SqliteDatabase, table: str) -> dict[str, list[str]]:
     rows = await db.fetch_all(
-        f"SELECT id, signatures FROM {table} WHERE status = 'published' ORDER BY position"
+        f"SELECT id, signatures FROM {table} WHERE status = 'published' ORDER BY position"  # noqa: S608 - interpolates fixed constants only, never input
     )
     return {r["id"]: json.loads(r["signatures"]) for r in rows}
 
@@ -63,7 +63,10 @@ async def test_seeded_lists_equal_the_pinned_copy(migrated_db: SqliteDatabase) -
     assert list(got_networks.items()) == list(NETWORKS.items())
 
 
-@pytest.mark.skipif(not SEED_FILE.exists(), reason="MinusPod ad_scope_seed.py not present")
+@pytest.mark.skipif(
+    not SEED_FILE.exists(),
+    reason="MINUSPOD_DIR is unset: the seeded lists were checked against the pinned copy only",
+)
 async def test_seeded_lists_equal_minuspod(migrated_db: SqliteDatabase) -> None:
     spec = importlib.util.spec_from_file_location("ad_scope_seed", SEED_FILE)
     assert spec and spec.loader

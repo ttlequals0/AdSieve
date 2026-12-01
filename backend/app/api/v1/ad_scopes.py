@@ -28,6 +28,6 @@ async def get_ad_scopes(db: Annotated[Database, Depends(get_db)]) -> Response:
         body = json.dumps(
             await catalog.get_ad_scopes(db), separators=(",", ":"), ensure_ascii=False
         )
-        return 200, body, f"public, max-age={AD_SCOPES_MAX_AGE_S}"
+        return 200, body, f"public, max-age={AD_SCOPES_MAX_AGE_S}", True
 
     return await cached("ad-scopes", AD_SCOPES_MAX_AGE_S, produce)

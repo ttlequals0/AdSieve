@@ -24,7 +24,7 @@ _PARAM = re.compile(r"\?(\d+)")
 
 def numbered(sql: str, params: Params) -> Statement:
     """Bind only the parameters a statement names; sqlite and D1 count the highest index."""
-    highest = max(int(m) for m in _PARAM.findall(sql))
+    highest = max((int(m) for m in _PARAM.findall(sql)), default=0)
     return sql, list(params)[:highest]
 
 
@@ -36,7 +36,7 @@ _ELIGIBLE = (
 )
 # Of the eligible downvotes on one network, the lowest submitter ID counts.
 _LOWEST = (
-    "votes.submitter_id = (SELECT MIN(o.submitter_id) FROM votes o "
+    "votes.submitter_id = (SELECT MIN(o.submitter_id) FROM votes o "  # noqa: S608 - interpolates fixed constants only, never input
     "WHERE o.community_id = votes.community_id AND o.ip_hash = votes.ip_hash AND "
     + _ELIGIBLE.format(a="o")
     + ")"
@@ -47,15 +47,15 @@ _SHOULD_COUNT = "(" + _ELIGIBLE.format(a="votes") + " AND " + _LOWEST + ")"
 def settle(scope: str) -> list[str]:
     """Statements that make `counted` true for exactly the votes that should count in the scope."""
     return [
-        f"UPDATE votes SET counted = 0 WHERE counted = 1 AND {scope} AND NOT {_SHOULD_COUNT}",  # noqa: S608
-        f"UPDATE votes SET counted = 1 WHERE counted = 0 AND {scope} AND {_SHOULD_COUNT}",  # noqa: S608
+        f"UPDATE votes SET counted = 0 WHERE counted = 1 AND {scope} AND NOT {_SHOULD_COUNT}",  # noqa: S608 - interpolates fixed constants only, never input
+        f"UPDATE votes SET counted = 1 WHERE counted = 0 AND {scope} AND {_SHOULD_COUNT}",  # noqa: S608 - interpolates fixed constants only, never input
     ]
 
 
 def recount(scope: str, confirm: str = "") -> str:
     """Recount the counters of the patterns in the scope; an upvote is one per network."""
     return (
-        "UPDATE patterns SET "
+        "UPDATE patterns SET "  # noqa: S608 - interpolates fixed constants only, never input
         "upvotes = (SELECT COUNT(DISTINCT v.ip_hash) FROM votes v WHERE v.community_id = patterns.community_id AND v.value = 'up' AND v.hidden = 0), "
         "downvotes = (SELECT COUNT(*) FROM votes v WHERE v.community_id = patterns.community_id AND v.value = 'down' AND v.hidden = 0), "
         "counted_strikes = (SELECT COUNT(*) FROM votes v WHERE v.community_id = patterns.community_id AND v.counted = 1 AND v.hidden = 0)"
@@ -67,7 +67,7 @@ def recount(scope: str, confirm: str = "") -> str:
 
 VOTE_SCOPE = "votes.community_id = ?1"
 UPSERT_VOTE = (
-    "INSERT INTO votes (community_id, submitter_id, ip_hash, value, reason, counted, hidden, void, "
+    "INSERT INTO votes (community_id, submitter_id, ip_hash, value, reason, counted, hidden, void, "  # noqa: S608 - interpolates fixed constants only, never input
     "created_at, hidden_at) VALUES (?1, ?2, ?3, ?4, ?5, 0, "
     "CASE WHEN " + BANNED + " THEN 1 ELSE 0 END, "
     "CASE WHEN ?4 = 'down' AND ((SELECT locked FROM patterns WHERE community_id = ?1) = 1 "
@@ -87,7 +87,7 @@ STALE_CONFIRM = (
     + "')"
 )
 LOG_CONFIRM = (
-    "INSERT OR REPLACE INTO changes (op, community_id, changed_at) "
+    "INSERT OR REPLACE INTO changes (op, community_id, changed_at) "  # noqa: S608 - interpolates fixed constants only, never input
     "SELECT 'upsert', community_id, ?6 FROM patterns WHERE community_id = ?1 AND tier <> 'show' AND "
     + STALE_CONFIRM
 )

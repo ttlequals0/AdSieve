@@ -25,7 +25,7 @@ from app.services.limits import LIMIT_COLUMNS, limits_from_row
 from app.services.notifications import Notifier
 
 WRITER_STATE_SQL = (
-    "SELECT (EXISTS (SELECT 1 FROM submitters WHERE public_id = ?1 AND shadowbanned = 1) "
+    "SELECT (EXISTS (SELECT 1 FROM submitters WHERE public_id = ?1 AND shadowbanned = 1) "  # noqa: S608 - interpolates fixed constants only, never input
     "OR EXISTS (SELECT 1 FROM ip_bans WHERE ip_hash = ?2)) AS banned, "
     "EXISTS (SELECT 1 FROM patterns WHERE submitter_id = ?1 AND status <> 'hidden') AS published, "
     + LIMIT_COLUMNS

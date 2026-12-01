@@ -46,12 +46,12 @@ RESTORABLE = (
     "AND patterns.removed_at IS NULL"
 )
 STRIKE_REMOVAL = (
-    "UPDATE patterns SET status = 'removed', removal_reason = 'strikes', removed_at = ?2 "
+    "UPDATE patterns SET status = 'removed', removal_reason = 'strikes', removed_at = ?2 "  # noqa: S608 - interpolates fixed constants only, never input
     "WHERE status = 'active' AND locked = 0 AND counted_strikes >= ?3 AND community_id IN "
     + THEIR_PATTERNS
 )
 LOG_STRIKE_REMOVAL = (
-    "INSERT OR REPLACE INTO changes (op, community_id, changed_at) "
+    "INSERT OR REPLACE INTO changes (op, community_id, changed_at) "  # noqa: S608 - interpolates fixed constants only, never input
     "SELECT 'remove', community_id, ?2 FROM patterns WHERE status = 'removed' "
     "AND removal_reason = 'strikes' AND removed_at = ?2 AND tier <> 'show' AND community_id IN "
     + THEIR_PATTERNS
@@ -92,7 +92,7 @@ def _ban(
         strikes.numbered(_sql(RECOUNT, col), params),
         strikes.numbered(LOG_UPSERT_WHERE + _sql(UNDO_STRIKE_PREDICATE, col), params),
         strikes.numbered(
-            "UPDATE patterns SET status = 'active', removal_reason = NULL, removed_at = NULL WHERE "
+            "UPDATE patterns SET status = 'active', removal_reason = NULL, removed_at = NULL WHERE "  # noqa: S608 - interpolates fixed constants only, never input
             + _sql(UNDO_STRIKE_PREDICATE, col)
             + " RETURNING community_id",
             params,
@@ -102,7 +102,7 @@ def _ban(
     if purge:
         statements.append(
             strikes.numbered(
-                "INSERT OR REPLACE INTO changes (op, community_id, changed_at) "
+                "INSERT OR REPLACE INTO changes (op, community_id, changed_at) "  # noqa: S608 - interpolates fixed constants only, never input
                 f"SELECT 'remove', community_id, ?2 FROM patterns WHERE {col} = ?1 "
                 "AND status = 'active' AND tier <> 'show'",
                 params,
@@ -110,7 +110,7 @@ def _ban(
         )
         statements.append(
             strikes.numbered(
-                "UPDATE patterns SET status = 'hidden', removal_reason = 'abuse', hidden_at = ?2 "
+                "UPDATE patterns SET status = 'hidden', removal_reason = 'abuse', hidden_at = ?2 "  # noqa: S608 - interpolates fixed constants only, never input
                 f"WHERE {col} = ?1 AND status = 'active' RETURNING community_id",
                 params,
             )
@@ -149,7 +149,7 @@ def _unban(
         statements.append(strikes.numbered(LOG_UPSERT_WHERE + _sql(RESTORABLE, col), params))
         statements.append(
             strikes.numbered(
-                "UPDATE patterns SET status = 'active', removal_reason = NULL, hidden_at = NULL WHERE "
+                "UPDATE patterns SET status = 'active', removal_reason = NULL, hidden_at = NULL WHERE "  # noqa: S608 - interpolates fixed constants only, never input
                 + _sql(RESTORABLE, col)
                 + " RETURNING community_id",
                 params,

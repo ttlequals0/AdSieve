@@ -21,7 +21,7 @@ def voter(n: int) -> str:
 async def pattern(db: SqliteDatabase, cid: str, status: str = "active", locked: int = 0) -> None:
     reason = "'strikes'" if status == "removed" else "NULL"
     await db.execute(
-        "INSERT INTO patterns (community_id, text_template, source_language, tier, "
+        "INSERT INTO patterns (community_id, text_template, source_language, tier, "  # noqa: S608 - interpolates fixed constants only, never input
         "canonical_hash, submitter_id, status, removal_reason, locked, created_at, "
         "last_confirmed_at, hidden_at) VALUES (?, 't', 'en', 'all', ?, ?, ?, "
         + reason

@@ -47,16 +47,13 @@ async def get_changes(
     async def produce() -> Produced:
         page = await catalog.get_changes(db, since, limit)
         if page.body is None:
+            message = "The cursor is not in this log: it is older than the floor or ahead of it. Page from since=0."
             error = ErrorResponse(
-                code=ErrorCode.cursor_expired,
-                message="The cursor is not in this log: it is older than the floor or ahead of it. Page from since=0.",
-                oldest_seq=page.floor,
+                code=ErrorCode.cursor_expired, message=message, oldest_seq=page.floor
             )
-            return (
-                410,
-                error.model_dump_json(exclude_none=True),
-                f"public, max-age={STALE_CURSOR_MAX_AGE_S}",
-            )
-        return 200, page.body, f"public, max-age={max_age}"
+            control = "no-store" if page.ahead else f"public, max-age={STALE_CURSOR_MAX_AGE_S}"
+            return 410, error.model_dump_json(exclude_none=True), control, not page.ahead
+        return 200, page.body, f"public, max-age={max_age}", True
 
+    # A cursor past the head must not create entries: the key space stays the real cursors.
     return await cached(f"changes:{since}:{limit}", max_age, produce)

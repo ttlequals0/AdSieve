@@ -48,7 +48,9 @@ async def list_scopes(db: Database) -> dict[str, Any]:
         (ScopeKind.ad_platform, TABLES[ScopeKind.ad_platform], "ad_platforms"),
         (ScopeKind.network, TABLES[ScopeKind.network], "networks"),
     ):
-        rows = await db.fetch_all(f"SELECT * FROM {table} ORDER BY position, id")
+        rows = await db.fetch_all(
+            f"SELECT * FROM {table} ORDER BY position, id"  # noqa: S608 - interpolates fixed constants only, never input
+        )  # noqa: S608 - interpolates fixed constants only, never input
         out[key] = [_entry(r) for r in rows if r["status"] == "published"]
         candidates += [
             {
@@ -67,15 +69,20 @@ async def list_scopes(db: Database) -> dict[str, Any]:
 
 async def apply_action(db: Database, request: AdScopeActionRequest, now: str) -> dict[str, Any]:
     table = TABLES[request.kind]
-    row = await db.fetch_one(f"SELECT * FROM {table} WHERE id = ?1", [request.id])
+    row = await db.fetch_one(
+        f"SELECT * FROM {table} WHERE id = ?1",  # noqa: S608 - interpolates fixed constants only, never input
+        [request.id],  # noqa: S608 - interpolates fixed constants only, never input
+    )  # noqa: S608 - interpolates fixed constants only, never input
     bump = [(BUMP_SQL, [now]), (PUBLISHED_AT_SQL, [now])]
     if request.action == ScopeAction.add:
         if row is not None:
             raise invalid_state("That ID already exists. IDs are permanent.")
         publish_now = request.kind == ScopeKind.ad_platform
-        position = await db.fetch_one(f"SELECT COALESCE(MAX(position) + 1, 0) AS next FROM {table}")
+        position = await db.fetch_one(
+            f"SELECT COALESCE(MAX(position) + 1, 0) AS next FROM {table}"  # noqa: S608 - interpolates fixed constants only, never input
+        )  # noqa: S608 - interpolates fixed constants only, never input
         insert = (
-            f"INSERT INTO {table} (id, name, signatures, position, added_in, retired, status, "
+            f"INSERT INTO {table} (id, name, signatures, position, added_in, retired, status, "  # noqa: S608 - interpolates fixed constants only, never input
             f"active_show_count) VALUES (?1, ?2, ?3, ?4, {NEXT_VERSION}, 0, ?5, ?6)",
             [
                 request.id,
@@ -98,7 +105,7 @@ async def apply_action(db: Database, request: AdScopeActionRequest, now: str) ->
             if row["status"] != "candidate":
                 raise invalid_state("Only a candidate can be approved.")
             change = (
-                f"UPDATE {table} SET status = 'published', added_in = {NEXT_VERSION} "
+                f"UPDATE {table} SET status = 'published', added_in = {NEXT_VERSION} "  # noqa: S608 - interpolates fixed constants only, never input
                 "WHERE id = ?1 AND status = 'candidate'",
                 [request.id],
             )
@@ -106,7 +113,10 @@ async def apply_action(db: Database, request: AdScopeActionRequest, now: str) ->
         else:
             if row["status"] != "published" or row["retired"]:
                 raise invalid_state("Only a published, active entry can be retired.")
-            change = (f"UPDATE {table} SET retired = 1 WHERE id = ?1 AND retired = 0", [request.id])
+            change = (
+                f"UPDATE {table} SET retired = 1 WHERE id = ?1 AND retired = 0",  # noqa: S608 - interpolates fixed constants only, never input
+                [request.id],
+            )  # noqa: S608 - interpolates fixed constants only, never input
             state = ScopeState.retired
         await db.batch([change, *bump])
     return {

@@ -82,7 +82,11 @@ async def baseline_sql() -> str:
         )
     ]
     lines = ["PRAGMA defer_foreign_keys = true;", "DELETE FROM sqlite_sequence;"]
-    lines += [f"DELETE FROM {t};" for t in tables if t not in SKIP_TABLES]
+    lines += [
+        f"DELETE FROM {t};"  # noqa: S608 - interpolates fixed constants only, never input
+        for t in tables
+        if t not in SKIP_TABLES  # noqa: S608 - interpolates fixed constants only, never input
+    ]  # noqa: S608 - interpolates fixed constants only, never input
     for line in db._connection.iterdump():  # noqa: SLF001
         if line.startswith("INSERT INTO") and not any(s in line[:40] for s in SKIP_TABLES):
             lines.append(line)

@@ -15,7 +15,7 @@ from app.core.database import SqliteDatabase
 from app.models.patterns import PublicPattern
 
 ROOT = Path(__file__).resolve().parent.parent
-MINUSPOD = Path(os.environ.get("MINUSPOD_DIR", "/home/dkrachtus/repos/MinusPod"))
+MINUSPOD = Path(os.environ.get("MINUSPOD_DIR", "/nonexistent-set-MINUSPOD_DIR"))
 
 spec = importlib.util.spec_from_file_location(
     "import_seed", ROOT / "scripts" / "import_seed_patterns.py"
@@ -134,7 +134,8 @@ async def test_small_corpus_round_trip(
 
 
 @pytest.mark.skipif(
-    not (MINUSPOD / "patterns" / "community").is_dir(), reason="MinusPod checkout not found"
+    not (MINUSPOD / "patterns" / "community").is_dir(),
+    reason="MINUSPOD_DIR is unset or not a MinusPod checkout: the bundled catalog check did not run",
 )
 async def test_bundled_catalog_round_trip(
     migrated_db: SqliteDatabase, migrated_client: AsyncClient

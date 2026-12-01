@@ -3,6 +3,7 @@ Pytest configuration and fixtures.
 """
 
 from collections.abc import AsyncGenerator
+from typing import Any
 
 import pytest
 import pytest_asyncio
@@ -73,3 +74,13 @@ async def migrated_client(
     ) as c:
         yield c
     app.dependency_overrides.clear()
+
+
+def pytest_terminal_summary(terminalreporter: Any) -> None:
+    """Name every skipped check, so a check that did not run is never silent."""
+    skipped = terminalreporter.stats.get("skipped", [])
+    if skipped:
+        terminalreporter.section("checks that did NOT run")
+        for report in skipped:
+            reason = report.longrepr[2] if isinstance(report.longrepr, tuple) else report.longrepr
+            terminalreporter.write_line(f"{report.nodeid}: {reason}")

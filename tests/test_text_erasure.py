@@ -33,8 +33,10 @@ async def holders(db: SqliteDatabase) -> list[str]:
     )
     for table in tables:
         name = table["name"]
-        for column in await db.fetch_all(f"PRAGMA table_info({name})"):  # noqa: S608
-            sql = f'SELECT 1 AS hit FROM "{name}" WHERE lower(CAST("{column["name"]}" AS TEXT)) LIKE ?'  # noqa: S608
+        for column in await db.fetch_all(
+            f"PRAGMA table_info({name})"
+        ):  # noqa: S608 - interpolates fixed constants only, never input
+            sql = f'SELECT 1 AS hit FROM "{name}" WHERE lower(CAST("{column["name"]}" AS TEXT)) LIKE ?'  # noqa: S608 - interpolates fixed constants only, never input
             if await db.fetch_one(sql, [f"%{MARKER}%"]):
                 found.append(f"{name}.{column['name']}")
     return found

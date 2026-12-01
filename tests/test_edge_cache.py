@@ -109,3 +109,61 @@ async def test_without_a_working_cache_every_read_goes_to_the_database(
         await migrated_client.get("/v1/ad-scopes")
     assert counting.queries == 3
     assert INSTANCE_C and IP_C
+
+
+async def test_a_cursor_ahead_of_the_log_plants_nothing_and_becomes_valid_when_the_log_grows(
+    migrated_client: AsyncClient, counting: CountingDatabase, clock: Clock
+) -> None:
+    head = 0
+    ahead = await migrated_client.get("/v1/changes", params={"since": head + 1})
+    assert ahead.status_code == 410 and ahead.headers["cache-control"] == "no-store"
+    assert await runtime.cache.get(f"changes:{head + 1}:100") is None
+    await publish(migrated_client)  # the log grows: cursor 1 is now the head
+    now_valid = await migrated_client.get("/v1/changes", params={"since": head + 1})
+    assert now_valid.status_code == 200 and now_valid.json()["changes"] == []
+
+
+async def test_an_empty_delta_page_is_stale_for_one_lifetime_at_most(
+    migrated_client: AsyncClient, clock: Clock
+) -> None:
+    await publish(migrated_client)
+    empty = await migrated_client.get("/v1/changes", params={"since": 1})
+    assert empty.json()["changes"] == []
+    from tests.test_admin_routes import publish as publish_n
+
+    await publish_n(migrated_client, 5)
+    assert (await migrated_client.get("/v1/changes", params={"since": 1})).json()["changes"] == []
+    clock.now += sync.DELTA_MAX_AGE_S
+    assert (
+        len((await migrated_client.get("/v1/changes", params={"since": 1})).json()["changes"]) >= 1
+    )
+
+
+async def test_out_of_range_cursors_and_limits_create_no_entries(
+    migrated_client: AsyncClient, clock: Clock
+) -> None:
+    await publish(migrated_client)
+    for params in (
+        {"since": 500},
+        {"since": 1, "limit": 0},
+        {"since": 1, "limit": 101},
+        {"since": -3},
+    ):
+        await migrated_client.get("/v1/changes", params=params)
+    cache = runtime.cache
+    assert isinstance(cache, MemoryCache)
+    assert list(cache._items) == []  # noqa: SLF001
+
+
+async def test_the_below_floor_410_is_cached_with_the_short_lifetime(
+    migrated_client: AsyncClient,
+    migrated_db: SqliteDatabase,
+    counting: CountingDatabase,
+    clock: Clock,
+) -> None:
+    await migrated_db.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('changes', 9)")
+    await migrated_db.execute("UPDATE settings SET value = '5' WHERE key = 'changes_floor'")
+    first = await migrated_client.get("/v1/changes", params={"since": 2})
+    assert first.status_code == 410 and first.headers["cache-control"] == "public, max-age=60"
+    await migrated_client.get("/v1/changes", params={"since": 2})
+    assert counting.queries == 1

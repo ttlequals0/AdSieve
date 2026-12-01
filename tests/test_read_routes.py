@@ -91,7 +91,11 @@ async def test_fixture_end_to_end(
 ) -> None:
     request, expected = load(entry["request"]), load(entry["response"])
     if entry["status"] == 410:
-        await seed.set_setting(migrated_db, "changes_floor", str(expected["body"]["oldest_seq"]))
+        floor = expected["body"]["oldest_seq"]
+        await seed.set_setting(migrated_db, "changes_floor", str(floor))
+        await migrated_db.execute(
+            "INSERT INTO sqlite_sequence (name, seq) VALUES ('changes', ?)", [floor + 10]
+        )
     elif entry["status"] == 200:
         await seed_for(migrated_db, entry, request, expected["body"])
     path = entry["route"].format(**request["path_params"])
@@ -181,7 +185,8 @@ async def test_empty_catalog_and_stale_cursor(
     assert stale.status_code == 410 and stale.json()["oldest_seq"] == 50
 
 
-async def test_cache_headers(migrated_client: AsyncClient) -> None:
+async def test_cache_headers(migrated_client: AsyncClient, migrated_db: SqliteDatabase) -> None:
+    await migrated_db.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('changes', 9)")
     full = await migrated_client.get("/v1/changes", params={"since": 0})
     delta = await migrated_client.get("/v1/changes", params={"since": 5})
     assert full.headers["cache-control"] == "public, max-age=300"

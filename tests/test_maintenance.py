@@ -72,7 +72,12 @@ async def put_vote(db: SqliteDatabase, community_id: str, who: str, age_days: fl
 
 
 async def ids(db: SqliteDatabase, table: str) -> set[str]:
-    return {r["community_id"] for r in await db.fetch_all(f"SELECT community_id FROM {table}")}
+    return {
+        r["community_id"]
+        for r in await db.fetch_all(
+            f"SELECT community_id FROM {table}"  # noqa: S608 - interpolates fixed constants only, never input
+        )  # noqa: S608 - interpolates fixed constants only, never input
+    }  # noqa: S608 - interpolates fixed constants only, never input
 
 
 async def test_hidden_patterns_past_retention_go_with_their_votes_and_change_rows(
@@ -237,3 +242,13 @@ def test_wrangler_registers_exactly_the_scheduled_tasks() -> None:
 
 def test_now_is_utc_in_the_fixture_clock() -> None:
     assert NOW.tzinfo is UTC
+
+
+async def test_a_show_known_only_through_a_purged_hidden_pattern_is_forgotten(
+    migrated_db: SqliteDatabase,
+) -> None:
+    await migrated_db.execute(
+        "INSERT INTO shows (show_hash, first_seen) VALUES (?, 'x')", ["c" * 64]
+    )
+    await maintenance.purge_hidden(migrated_db, NOW)
+    assert await migrated_db.fetch_all("SELECT 1 FROM shows") == []

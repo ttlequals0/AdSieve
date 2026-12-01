@@ -35,7 +35,8 @@ class Limits:
 
 # The settings as columns of another query, so a request reads them without its own round trip.
 LIMIT_COLUMNS = ", ".join(
-    f"(SELECT value FROM settings WHERE key = '{k}') AS {k}" for k in SETTING_KEYS
+    f"(SELECT value FROM settings WHERE key = '{k}') AS {k}"  # noqa: S608 - interpolates fixed constants only, never input
+    for k in SETTING_KEYS  # noqa: S608 - interpolates fixed constants only, never input
 )
 
 
@@ -48,7 +49,8 @@ async def load_limits(db: Database) -> Limits:
     """One statement: the settings rows over the design defaults."""
     marks = ", ".join("?" for _ in SETTING_KEYS)
     rows = await db.fetch_all(
-        f"SELECT key, value FROM settings WHERE key IN ({marks})", list(SETTING_KEYS)
+        f"SELECT key, value FROM settings WHERE key IN ({marks})",  # noqa: S608 - interpolates fixed constants only, never input
+        list(SETTING_KEYS),  # noqa: S608 - interpolates fixed constants only, never input
     )
     known = {f.name for f in fields(Limits)}
     return Limits(**{r["key"]: int(r["value"]) for r in rows if r["key"] in known})

@@ -41,7 +41,9 @@ _CHANGE_JSON = (
 def _page_sql(condition: str) -> str:
     """?1 cursor, ?2 limit plus one, ?3 limit. One row: the page JSON, its size and the settings."""
     return (
-        "WITH page AS MATERIALIZED (SELECT c.seq AS seq, " + _CHANGE_JSON + " AS j "
+        "WITH page AS MATERIALIZED (SELECT c.seq AS seq, "  # noqa: S608 - interpolates fixed constants only, never input
+        + _CHANGE_JSON
+        + " AS j "  # noqa: S608 - interpolates fixed constants only, never input
         "FROM changes c CROSS JOIN patterns p ON p.community_id = c.community_id "
         "WHERE c.seq > ?1 AND " + condition + " ORDER BY c.seq LIMIT ?2) "
         "SELECT (SELECT json_group_array(json(j)) FROM (SELECT j FROM page ORDER BY seq LIMIT ?3)) AS changes, "
@@ -60,7 +62,7 @@ CHANGES_FULL_SQL = _page_sql("c.op = 'upsert' AND p.status = 'active' AND p.tier
 CHANGES_DELTA_SQL = _page_sql("p.tier <> 'show' AND (c.op = 'remove' OR p.status = 'active')")
 
 SHOWS_SQL = (
-    f"SELECT s.show_hash, {PATTERN_COLUMNS} "
+    f"SELECT s.show_hash, {PATTERN_COLUMNS} "  # noqa: S608 - interpolates fixed constants only, never input
     "FROM shows s JOIN patterns p INDEXED BY idx_patterns_show "
     "ON p.show_hash = s.show_hash AND p.status = 'active' "
     "WHERE s.show_hash BETWEEN ? AND ? "
@@ -107,6 +109,7 @@ def pattern_dict(row: Row) -> dict[str, Any]:
 class ChangesPage:
     body: str | None  # the response JSON; None when the cursor is stale or ahead
     floor: int
+    ahead: bool = False  # the cursor is past the log's head: true only until the log grows
 
 
 async def get_changes(db: Database, since: int, limit: int) -> ChangesPage:
@@ -114,7 +117,9 @@ async def get_changes(db: Database, since: int, limit: int) -> ChangesPage:
     sql = CHANGES_FULL_SQL if since == 0 else CHANGES_DELTA_SQL
     row = (await db.fetch_all(sql, [since, limit + 1, limit]))[0]
     floor = int(row["floor"] or 0)
-    if 0 < since < floor or since > int(row["max_seq"]):
+    if since > int(row["max_seq"]):
+        return ChangesPage(None, floor, ahead=True)
+    if 0 < since < floor:
         return ChangesPage(None, floor)
     next_seq = row["last"] if row["last"] is not None else since
     more = "true" if row["n"] > limit else "false"

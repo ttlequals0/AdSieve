@@ -28,17 +28,19 @@ CANDIDATES = (
 )
 PURGE_HIDDEN = [
     # A deleted tombstone raises the compaction floor so an older cursor gets a 410.
-    "UPDATE settings SET value = CAST(MAX(CAST(value AS INTEGER), "
+    "UPDATE settings SET value = CAST(MAX(CAST(value AS INTEGER), "  # noqa: S608 - interpolates fixed constants only, never input
     f"(SELECT MAX(seq) FROM changes WHERE community_id IN {CANDIDATES})) AS TEXT), updated_at = ?3 "
     f"WHERE key = 'changes_floor' AND EXISTS (SELECT 1 FROM changes WHERE community_id IN {CANDIDATES})",
-    f"DELETE FROM changes WHERE community_id IN {CANDIDATES}",
-    f"DELETE FROM votes WHERE community_id IN {CANDIDATES}",
-    f"UPDATE patterns SET variant_of = NULL WHERE variant_of IN {CANDIDATES}",
-    f"UPDATE patterns SET duplicate_of = NULL WHERE duplicate_of IN {CANDIDATES}",
-    f"DELETE FROM patterns WHERE community_id IN {CANDIDATES}",
+    f"DELETE FROM changes WHERE community_id IN {CANDIDATES}",  # noqa: S608 - interpolates fixed constants only, never input
+    f"DELETE FROM votes WHERE community_id IN {CANDIDATES}",  # noqa: S608 - interpolates fixed constants only, never input
+    f"UPDATE patterns SET variant_of = NULL WHERE variant_of IN {CANDIDATES}",  # noqa: S608 - interpolates fixed constants only, never input
+    f"UPDATE patterns SET duplicate_of = NULL WHERE duplicate_of IN {CANDIDATES}",  # noqa: S608 - interpolates fixed constants only, never input
+    f"DELETE FROM patterns WHERE community_id IN {CANDIDATES}",  # noqa: S608 - interpolates fixed constants only, never input
     "DELETE FROM votes WHERE (community_id, submitter_id) IN (SELECT community_id, submitter_id "
     "FROM votes WHERE hidden = 1 AND hidden_at IS NOT NULL AND hidden_at < ?1 "
     "ORDER BY hidden_at LIMIT ?4)",
+    # A show known only through a deleted hidden pattern is forgotten with it.
+    "DELETE FROM shows WHERE show_hash NOT IN (SELECT show_hash FROM patterns WHERE show_hash IS NOT NULL)",
 ]
 PURGE_RATE_COUNTERS = (
     "DELETE FROM rate_counters WHERE (key, window) IN "

@@ -26,7 +26,7 @@ from app.services.notifications import (
 )
 
 ROOT = Path(__file__).resolve().parent.parent
-MINUSPOD = Path(os.environ.get("MINUSPOD_DIR", "/home/dkrachtus/repos/MinusPod"))
+MINUSPOD = Path(os.environ.get("MINUSPOD_DIR", "/nonexistent-set-MINUSPOD_DIR"))
 CLOCK = datetime(2026, 11, 30, 12, 0, 5, tzinfo=UTC)
 
 
