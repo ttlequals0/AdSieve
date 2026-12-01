@@ -67,6 +67,13 @@ _BAD_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
 _PLAIN_RE = re.compile(r"[\x20-\x3b\x3d\x3f-\x7e]*")
 _PLAIN_WS_RE = re.compile(r"[\t\n\r\x20-\x3b\x3d\x3f-\x7e]*")
 _TAG_RE = re.compile(r"<[^<>]*>")
+# Characters isprintable() accepts but the rules refuse: default-ignorables, blank braille, brackets.
+_SUSPECT_RE = re.compile(
+    "[<>\\u2800"
+    + "".join(f"{re.escape(chr(lo))}-{re.escape(chr(hi))}" for lo, hi in _DEFAULT_IGNORABLE)
+    + "]"
+)
+_JOINER_RE = re.compile("[\u200c\u200d]")
 
 _CANONICAL_STOPWORDS = frozenset(
     {
@@ -101,7 +108,8 @@ _WHITESPACE_RUN_RE = re.compile(r"\s+")
 
 
 def _nfkc(text: str) -> str:
-    return unicodedata.normalize("NFKC", text)
+    # is_normalized quick-checks, so already-NFKC text skips the copy.
+    return text if unicodedata.is_normalized("NFKC", text) else unicodedata.normalize("NFKC", text)
 
 
 # Dedupe canonicalization
@@ -176,9 +184,7 @@ def _bad_char_reason(text: str, i: int, allow_whitespace: bool = True) -> str | 
     return None
 
 
-def _first_bad(text: str, allow_whitespace: bool = True) -> str | None:
-    if (_PLAIN_WS_RE if allow_whitespace else _PLAIN_RE).fullmatch(text):
-        return None
+def _first_bad_slow(text: str, allow_whitespace: bool) -> str | None:
     for i in range(len(text)):
         reason = _bad_char_reason(text, i, allow_whitespace)
         if reason:
@@ -186,9 +192,36 @@ def _first_bad(text: str, allow_whitespace: bool = True) -> str | None:
     return None
 
 
+def _passes(text: str, allow_whitespace: bool) -> bool:
+    """True when every character passes, judged per distinct character at C speed."""
+    joiners = _JOINER_RE.findall(text)
+    probe = _JOINER_RE.sub("", text) if joiners else text
+    if _SUSPECT_RE.search(probe):
+        return False
+    chars = set(probe)
+    if not "".join(chars).isprintable():
+        for ch in chars:
+            if ch.isprintable():
+                continue
+            if allow_whitespace and ch in _TEXT_WHITESPACE:
+                continue
+            # Not a joiner here, so the verdict depends on the character alone.
+            if _bad_char_reason(ch, 0, False) is not None:
+                return False
+    return not joiners or all(_joiner_ok(text, m.start()) for m in _JOINER_RE.finditer(text))
+
+
+def _first_bad(text: str, allow_whitespace: bool = True) -> str | None:
+    if (_PLAIN_WS_RE if allow_whitespace else _PLAIN_RE).fullmatch(text):
+        return None
+    if _passes(text, allow_whitespace):
+        return None
+    return _first_bad_slow(text, allow_whitespace)
+
+
 def _clean_once(text: str) -> str:
     text = _TAG_RE.sub("", _nfkc(text))
-    if _PLAIN_WS_RE.fullmatch(text):
+    if _PLAIN_WS_RE.fullmatch(text) or _passes(text, True):
         return text
     # Joiners are judged by their neighbors, so drop everything else first.
     text = "".join(ch for ch in text if ch in _JOINERS or _bad_char_reason(ch, 0) is None)
