@@ -2,7 +2,8 @@
 
 Plain SQL files for D1, applied in name order: `0001_identity_and_scopes.sql`,
 `0002_patterns_and_changes.sql`, `0003_votes_and_rate_limits.sql`,
-`0004_seed_ad_scopes.sql`.
+`0004_seed_ad_scopes.sql`, `0005_writer_hash_and_removal_note.sql`, then `0006` to `0009` for
+vote voiding, withdrawn rows, the attempt cap and the stored canonical text.
 
 D1 is SQLite, so the same files run against the in-memory database the tests
 use (`app.core.migrations.apply_migrations`). Apply them to D1 with:

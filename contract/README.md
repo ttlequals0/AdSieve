@@ -51,10 +51,12 @@ fields it does not know.
   `language`, `category`, `tags`, `sponsor_name`, `category_rule`, `pii`,
   `variants`, `taken_down`, `previously_removed`, `variant_link`, `tier`) or
   `shape_invalid`. Reasons come in the order of the design's gate table.
+- A body-carrying request needs a valid `Content-Length`: 411 `length_required` without one, 413
+  `payload_too_large` over 16 KB. A write on a server without its secret is 503 `unavailable`.
 - A 429 carries `Retry-After` in seconds and the same value as `retry_after`.
 - `GET /v1/changes` pages hold at most 100 changes, and 100 is the default.
   Edge caching keys on `since` and `limit`, so a client should send one fixed
-  limit.
+  limit. A cursor older than the floor or ahead of the log is 410; only the first is cached.
 
 ## Versioning
 

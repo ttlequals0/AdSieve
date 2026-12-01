@@ -125,7 +125,7 @@ backend/
       admin/         patterns, submitters, ip_bans, ad_scopes
     core/            database (D1), security (ID and IP hashing, admin token)
     models/          request and response schemas
-    services/        gates, sanitize, strikes, rate_limits, notifications
+    services/        gates, strikes, rate_limits, notifications, moderation, catalog
     utils/
 migrations/          SQL files for D1
 tests/               pytest suite, kept out of the Worker bundle
@@ -168,8 +168,9 @@ the input is 256 random bits, not a user-chosen string.
 Reads carry no ID. The server cannot tell which instance synced.
 
 The server also stores `HMAC-SHA256(IP, server secret)` on each write, taken
-from `CF-Connecting-IP`. An IPv6 address is reduced to its /64 first. The raw
-address is never stored or logged.
+from `CF-Connecting-IP`. An IPv6 address is reduced to its /48 first, so one
+network is a /48 for strikes and for caps. The raw address is never stored or
+logged.
 
 Settings shows the ID for copying and accepts a pasted one, so an operator can
 keep an identity across a reinstall and still withdraw earlier submissions.
@@ -214,6 +215,7 @@ written to D1:
 | Category rules | `sponsor`: sponsor required and named in the text. `cross_promo`, `self_promo`: a name required and named, not checked against the sponsor list. `intro`, `outro`, `recap`, `interaction`: no sponsor, show tier only |
 | PII | Consumer-domain email or non-toll-free phone number rejects the pattern |
 | Exact duplicate | Hash of the canonical text is not already published for that sponsor and language |
+| Variants | Each intro and outro variant is at least 20 characters after trimming, and at least 60 percent of its canonical words appear in a window at the start (intro) or end (outro) of the text. The window is the variant's length plus 4 words, or 8 character chunks for scripts written without spaces |
 | Variant link | A claimed `variant_of` is an active pattern with the same sponsor and language |
 | Tier | All, network, ad platform or show. A network or ad platform ID must be a published, non-retired ad scope |
 
@@ -250,8 +252,11 @@ Results:
 | `rejected` | 422 | Failed a gate. Reasons listed |
 | `rate_limited` | 429 | With `Retry-After` |
 
-A shadowbanned submitter always receives `created` with a `community_id` that
-is never published.
+A shadowbanned submitter receives the answer an unbanned one would get for the
+same request. A duplicate of a published pattern answers `duplicate`, repeating
+their own held text answers `duplicate` with the earlier ID, and a new text
+answers `created` or `variant` with a `community_id` that is never published.
+Their writes are stored hidden and count for nothing.
 
 ## Decision: dedupe
 
@@ -303,12 +308,14 @@ Character rules for every text field:
 - Unicode is normalized to one form first, so lookalike encodings cannot dodge
   the exact-duplicate hash.
 - Rejected: HTML tags and angle brackets, control characters, null bytes,
-  zero-width and other invisible characters, direction-override characters.
+  zero-width and other invisible characters, direction-override characters,
+  and a word that mixes Latin letters with Cyrillic or Greek ones. The last
+  rule is server-only, so older local text on a client is never hidden by it.
 
 Sponsor name and alias rule:
 
 - Letters, marks and digits from any script, spaces, and a small punctuation
-  set (`& . ' - + !`).
+  set (`& . ' - + ! / , ( )`).
 - At most 60 characters and 6 words. At most 10 aliases.
 
 Per destination:
@@ -681,7 +688,8 @@ Pruning:
   so the content is gone and the same text is still refused. The text leaves
   the public mirror on the next export and the private backups within 30 days.
 - Submissions and votes stored hidden under a shadowban are deleted after 90
-  days.
+  days, by a cleanup task on a Worker cron trigger that also clears old rate
+  counters.
 - The server stores a hashed instance ID and a salted IP hash on writes, and
   nothing on reads.
 
@@ -700,8 +708,9 @@ downvote may carry a reason from a fixed list: `false_positive`,
 
 One vote per submitter per pattern. A new vote replaces the old one.
 
-An upvote updates the pattern's `last_confirmed_at`, which clients already use
-to badge a stale pattern (`compute_pattern_trust` in `src/pattern_service.py`).
+An upvote updates the pattern's `last_confirmed_at` and its change row at most
+once every 24 hours per pattern, and upvotes count once per network. Clients
+already use the date to badge a stale pattern (`compute_pattern_trust` in `src/pattern_service.py`).
 Upvotes do not cancel strikes.
 
 A downvote is a counted strike when all of these hold:
@@ -791,7 +800,7 @@ the maintainer uses curl or a small script in the server repository.
 |---|---|
 | `GET /admin/patterns` | List by status, submitter, sponsor match, or recent downvotes |
 | `POST /admin/patterns/{id}/remove` | Remove with a reason, including `takedown` |
-| `POST /admin/patterns/{id}/restore` | Republish a removed pattern and clear its counted strikes |
+| `POST /admin/patterns/{id}/restore` | Republish a removed pattern, clear its counted strikes and lock it, so the same votes cannot remove it until an admin unlocks |
 | `POST /admin/patterns/{id}/lock` | Make the pattern immune to strikes. `DELETE` unlocks |
 | `GET/POST /admin/ad-scopes` | Read candidates with counts; add, approve or retire a network or ad platform. Used by the refresh job |
 | `POST /admin/patterns/{id}/link` | Mark a pattern as a duplicate or variant of another. Used by the scheduled dedupe job |

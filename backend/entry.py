@@ -22,8 +22,8 @@ async def _post(url: str, body: bytes, headers: dict[str, str]) -> int:
 
 
 class _WorkersCache:
-    """The Workers Cache API through the JS bridge. Functional on custom domains only; on
-    workers.dev the calls succeed but nothing is stored, so every read is a miss."""
+    """The Workers Cache API through the JS bridge. Documented as functional on custom
+    domains only, so expect misses on workers.dev."""
 
     async def get(self, key: str) -> str | None:
         found = await js.caches.default.match(key)
