@@ -10,7 +10,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 
-from app.api.errors import cached_json, error_json, error_responses
+from app.api.edge import Produced, cached
+from app.api.errors import error_responses
 from app.core.database import Database, get_db
 from app.models.common import ErrorCode, ErrorResponse
 from app.models.sync import ChangesResponse
@@ -41,12 +42,21 @@ async def get_changes(
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
 ) -> Response:
     """Changes after `since`, in sequence order. Public and cacheable; no instance ID."""
-    page = await catalog.get_changes(db, since, limit)
-    if page.body is None:
-        error = ErrorResponse(
-            code=ErrorCode.cursor_expired,
-            message="The cursor is not in this log: it is older than the floor or ahead of it. Page from since=0.",
-            oldest_seq=page.floor,
-        )
-        return error_json(410, error, cache=f"public, max-age={STALE_CURSOR_MAX_AGE_S}")
-    return cached_json(page.body, DELTA_MAX_AGE_S if since else FULL_SYNC_MAX_AGE_S)
+    max_age = DELTA_MAX_AGE_S if since else FULL_SYNC_MAX_AGE_S
+
+    async def produce() -> Produced:
+        page = await catalog.get_changes(db, since, limit)
+        if page.body is None:
+            error = ErrorResponse(
+                code=ErrorCode.cursor_expired,
+                message="The cursor is not in this log: it is older than the floor or ahead of it. Page from since=0.",
+                oldest_seq=page.floor,
+            )
+            return (
+                410,
+                error.model_dump_json(exclude_none=True),
+                f"public, max-age={STALE_CURSOR_MAX_AGE_S}",
+            )
+        return 200, page.body, f"public, max-age={max_age}"
+
+    return await cached(f"changes:{since}:{limit}", max_age, produce)

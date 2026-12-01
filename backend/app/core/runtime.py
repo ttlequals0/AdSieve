@@ -7,6 +7,7 @@ The two things a request needs from the Workers runtime, behind interfaces.
 """
 
 import asyncio
+import time
 from collections.abc import Awaitable, Callable
 from typing import Protocol
 
@@ -21,6 +22,41 @@ class HttpSender(Protocol):
     async def post(self, url: str, body: bytes, headers: dict[str, str]) -> int:
         """POST the body and return the HTTP status."""
         ...
+
+
+class EdgeCache(Protocol):
+    """The Workers Cache API behind a seam: text under a key for a number of seconds."""
+
+    async def get(self, key: str) -> str | None: ...
+
+    async def put(self, key: str, body: str, ttl: int) -> None: ...
+
+
+class NullCache:
+    """Plain Python and workers.dev, where the Cache API stores nothing: every read is a miss."""
+
+    async def get(self, key: str) -> str | None:
+        return None
+
+    async def put(self, key: str, body: str, ttl: int) -> None:
+        return
+
+
+class MemoryCache:
+    """A cache with expiry on an injectable clock, for tests and local tools."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._items: dict[str, tuple[float, str]] = {}
+
+    async def get(self, key: str) -> str | None:
+        item = self._items.get(key)
+        if item is None or item[0] <= self._clock():
+            return None
+        return item[1]
+
+    async def put(self, key: str, body: str, ttl: int) -> None:
+        self._items[key] = (self._clock() + ttl, body)
 
 
 class LoopBackground:
@@ -51,13 +87,17 @@ class Runtime:
     def __init__(self) -> None:
         self.background: Background = LoopBackground()
         self.sender: HttpSender = NullSender()
+        self.cache: EdgeCache = NullCache()
 
 
 runtime = Runtime()
 
 
 def install(
-    *, schedule: Callable[[Awaitable[None]], None], post: Callable[..., Awaitable[int]]
+    *,
+    schedule: Callable[[Awaitable[None]], None],
+    post: Callable[..., Awaitable[int]],
+    cache: EdgeCache | None = None,
 ) -> None:
     """Called once by the Worker entry point with the runtime's waitUntil and fetch."""
 
@@ -71,3 +111,5 @@ def install(
 
     runtime.background = _Background()
     runtime.sender = _Sender()
+    if cache is not None:
+        runtime.cache = cache

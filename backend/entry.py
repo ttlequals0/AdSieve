@@ -14,6 +14,8 @@ The same class handles cron triggers: `scheduled` runs the cleanup task that
 
 from datetime import UTC, datetime
 
+import js  # type: ignore[import-not-found]
+from pyodide.ffi import to_js  # type: ignore[import-not-found]
 from workers import Response, asgi, fetch, wait_until  # type: ignore[import-not-found]
 
 from app.api.body_limit import length_refusal
@@ -28,7 +30,27 @@ async def _post(url: str, body: bytes, headers: dict[str, str]) -> int:
     return int(response.status)
 
 
-install(schedule=lambda work: wait_until(asgi.run_in_background(work)), post=_post)
+class _WorkersCache:
+    """The Workers Cache API through the JS bridge. Functional on custom domains only; on
+    workers.dev the calls succeed but nothing is stored, so every read is a miss."""
+
+    async def get(self, key: str) -> str | None:
+        found = await js.caches.default.match(key)
+        return None if found is None else str(await found.text())
+
+    async def put(self, key: str, body: str, ttl: int) -> None:
+        init = to_js(
+            {"headers": {"Cache-Control": f"public, max-age={ttl}"}},
+            dict_converter=js.Object.fromEntries,
+        )
+        await js.caches.default.put(key, js.Response.new(body, init))
+
+
+install(
+    schedule=lambda work: wait_until(asgi.run_in_background(work)),
+    post=_post,
+    cache=_WorkersCache(),
+)
 
 
 class Default(asgi.entrypoint(app)):  # type: ignore[misc]

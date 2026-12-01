@@ -37,7 +37,7 @@ TAKEDOWN_HASH_SQL = (
 TAKEDOWN_ROWS_SQL = (
     "UPDATE patterns SET status = CASE WHEN status = 'hidden' THEN 'hidden' ELSE 'removed' END, "
     "removal_reason = 'takedown', removed_at = ?2, removal_note = ?3, text_template = '', "
-    "intro_variants = '[]', outro_variants = '[]' WHERE " + SAME_HASH
+    "intro_variants = '[]', outro_variants = '[]', canonical_text = NULL WHERE " + SAME_HASH
 )
 TAKEDOWN_LOG_SQL = (
     "INSERT OR REPLACE INTO changes (op, community_id, changed_at) "

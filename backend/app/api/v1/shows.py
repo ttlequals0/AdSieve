@@ -5,12 +5,14 @@ Show-tier lookup by hash prefix.
 prefix. See docs/design.md, "Decision: show tier".
 """
 
+import json
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path
 from fastapi.responses import Response
 
-from app.api.errors import cached_json, error_responses
+from app.api.edge import Produced, cached
+from app.api.errors import error_responses
 from app.core.database import Database, get_db
 from app.models.common import HashPrefix
 from app.models.shows import ShowsResponse
@@ -31,4 +33,11 @@ async def get_shows(
     prefix: Annotated[HashPrefix, Path()], db: Annotated[Database, Depends(get_db)]
 ) -> Response:
     """Every show in the bucket with its patterns. Public and cacheable; no instance ID."""
-    return cached_json(await catalog.get_shows(db, prefix), SHOWS_MAX_AGE_S)
+
+    async def produce() -> Produced:
+        body = json.dumps(
+            await catalog.get_shows(db, prefix), separators=(",", ":"), ensure_ascii=False
+        )
+        return 200, body, f"public, max-age={SHOWS_MAX_AGE_S}"
+
+    return await cached(f"shows:{prefix}", SHOWS_MAX_AGE_S, produce)
