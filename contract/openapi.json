@@ -1661,7 +1661,7 @@
   "info": {
     "description": "Community pattern server for MinusPod",
     "title": "AdSieve",
-    "version": "0.2.1"
+    "version": "0.3.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -2583,7 +2583,7 @@
             "required": false,
             "schema": {
               "default": 100,
-              "maximum": 500,
+              "maximum": 100,
               "minimum": 1,
               "title": "Limit",
               "type": "integer"

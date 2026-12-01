@@ -18,6 +18,9 @@ from app.services import catalog
 
 router = APIRouter()
 
+MAX_PAGE_SIZE = 100  # Settled by the maintainer: at most 100 changes per page.
+DEFAULT_PAGE_SIZE = 100
+
 # open: the design says full-sync pages are cached at the edge and sets no lifetimes.
 FULL_SYNC_MAX_AGE_S = 300
 DELTA_MAX_AGE_S = 60
@@ -35,7 +38,7 @@ async def get_changes(
         int, Query(ge=0, description="Cursor. 0 returns every active pattern, paged.")
     ],
     db: Annotated[Database, Depends(get_db)],
-    limit: Annotated[int, Query(ge=1, le=500)] = 100,  # open: the design sets no page size
+    limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
 ) -> Response:
     """Changes after `since`, in sequence order. Public and cacheable; no instance ID."""
     page = await catalog.get_changes(db, since, limit)

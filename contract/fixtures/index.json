@@ -1,5 +1,5 @@
 {
-  "contract_version": "0.2.1",
+  "contract_version": "0.3.0",
   "fixtures": [
     {
       "operation_id": "get_changes",
@@ -49,6 +49,16 @@
       "name": "bad_since",
       "request": "get_changes/422_bad_since.request.json",
       "response": "get_changes/422_bad_since.response.json",
+      "request_kind": "invalid"
+    },
+    {
+      "operation_id": "get_changes",
+      "method": "GET",
+      "route": "/v1/changes",
+      "status": 422,
+      "name": "limit_over_max",
+      "request": "get_changes/422_limit_over_max.request.json",
+      "response": "get_changes/422_limit_over_max.response.json",
       "request_kind": "invalid"
     },
     {

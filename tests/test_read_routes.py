@@ -105,7 +105,8 @@ async def test_fixture_end_to_end(
 async def test_invalid_read_requests_are_refused(migrated_client: AsyncClient) -> None:
     for path, params in (
         ("/v1/changes", {"since": -1}),
-        ("/v1/changes", {"since": 0, "limit": 501}),
+        ("/v1/changes", {"since": 0, "limit": 101}),
+        ("/v1/changes", {"since": 0, "limit": 0}),
         ("/v1/shows/zz", {}),
     ):
         response = await migrated_client.get(path, params=params)

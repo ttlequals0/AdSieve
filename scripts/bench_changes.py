@@ -106,7 +106,7 @@ async def main() -> None:
     print("patterns | text chars | limit | since | query ms | shape+json ms | total ms | bytes")
     for n, chars in ((197, 1500), (20_000, 1500), (20_000, 3500)):
         db = await build(n, chars)
-        for limit in (100, 500):
+        for limit in (50, 100):
             for since in (0, n // 2):
                 q, s, size = await measure(db, since, min(limit, n - since))
                 print(
