@@ -7,12 +7,19 @@ ASGI adapter the runtime provides and hands the app two runtime services:
 webhook call itself. Nothing else belongs here: the `workers` module exists
 only inside the runtime, so keeping the import in this file lets the app and
 its tests run under plain Python.
+
+The same class handles cron triggers: `scheduled` runs the cleanup task that
+`app/services/maintenance.py` registers for the cron expression.
 """
+
+from datetime import UTC, datetime
 
 from workers import asgi, fetch, wait_until  # type: ignore[import-not-found]
 
+from app.core.database import D1Database
 from app.core.runtime import install
 from app.main import app
+from app.services.maintenance import run_scheduled
 
 
 async def _post(url: str, body: bytes, headers: dict[str, str]) -> int:
@@ -22,4 +29,9 @@ async def _post(url: str, body: bytes, headers: dict[str, str]) -> int:
 
 install(schedule=lambda work: wait_until(asgi.run_in_background(work)), post=_post)
 
-Default = asgi.entrypoint(app)
+
+
+class Default(asgi.entrypoint(app)):  # type: ignore[misc]
+    async def scheduled(self, controller, env, ctx):  # type: ignore[no-untyped-def]
+        """All four parameters are required by the runtime."""
+        await run_scheduled(D1Database(self.env.DB), controller.cron, datetime.now(UTC))

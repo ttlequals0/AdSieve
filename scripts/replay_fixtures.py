@@ -31,6 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT))
 
+from tests import seed_helpers as seed  # noqa: E402
 from tests import write_helpers  # noqa: E402
 from tests.test_admin_fixtures import diff  # noqa: E402
 from tests.test_admin_fixtures import seed_state as seed_admin  # noqa: E402
@@ -44,7 +45,6 @@ from app.config import Settings  # noqa: E402
 from app.core.database import SqliteDatabase, get_db  # noqa: E402
 from app.core.migrations import apply_migrations  # noqa: E402
 from app.main import app  # noqa: E402
-from tests import seed_helpers as seed  # noqa: E402
 
 WRITES = re.compile(r"^\s*(INSERT|UPDATE|DELETE|REPLACE)\b", re.IGNORECASE)
 SKIP_TABLES = ("sqlite_sequence", "d1_migrations", "_cf_KV", "schema_migrations")
