@@ -54,7 +54,7 @@ class Default(asgi.entrypoint(app)):  # type: ignore[misc]
         refusal = length_refusal(
             request.headers.get("content-length"),
             request.headers.get("transfer-encoding"),
-            request.body is not None,  # the adapter reads the body whenever the request has one
+            bool(request.body),  # JS null is falsy, as in the adapter's own check
         )
         if refusal:
             status, raw, headers = refusal
