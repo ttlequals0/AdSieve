@@ -111,7 +111,7 @@ class SubmitterVote(ContractModel):
     created_at: AwareDatetime
     # open: the design says "votes for one submitter", not whether the IP hash shows.
     ip_hash: Sha256Hex = Field(
-        description="The hash of the reduced network: an IPv6 /48 since contract 0.10.0. "
+        description="The hash of the reduced network: an IPv6 /48 since contract 0.9.0. "
         "A hash from an earlier /64 matches nothing now."
     )
 

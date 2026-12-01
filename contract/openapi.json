@@ -1533,7 +1533,7 @@
             "type": "boolean"
           },
           "ip_hash": {
-            "description": "The hash of the reduced network: an IPv6 /48 since contract 0.10.0. A hash from an earlier /64 matches nothing now.",
+            "description": "The hash of the reduced network: an IPv6 /48 since contract 0.9.0. A hash from an earlier /64 matches nothing now.",
             "pattern": "^[0-9a-f]{64}$",
             "title": "Ip Hash",
             "type": "string"
@@ -1796,7 +1796,7 @@
     },
     "/admin/ip-hashes/{hash}/shadowban": {
       "post": {
-        "description": "Ban or unban every write from an IP hash.\n\nThe hash is of the reduced network (an IPv6 /48 since 0.10.0), and the server cannot tell a\nhash it has never seen from one made under the old /64 rule: either matches no writes.",
+        "description": "Ban or unban every write from an IP hash.\n\nThe hash is of the reduced network (an IPv6 /48 since 0.9.0), and the server cannot tell a\nhash it has never seen from one made under the old /64 rule: either matches no writes.",
         "operationId": "admin_shadowban_ip_hash",
         "parameters": [
           {

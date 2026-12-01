@@ -48,7 +48,7 @@ the local database unless `--remote` is added.
 
 ## IPv6 hashes
 
-Contract 0.10.0 hashes an IPv6 address by its /48 (the earlier code used the /64). A stored
+Contract 0.9.0 hashes an IPv6 address by its /48 (the earlier code used the /64). A stored
 `ip_hash` or `ip_bans` row made under the /64 rule no longer matches any request. No deployed
 database has such rows (the deployed one has no votes and no bans), and raw addresses are never
 stored, so no data migration can recompute them. A local database with /64 rows must have its

@@ -34,7 +34,7 @@ async def shadowban_ip_hash(
 ) -> JSONResponse:
     """Ban or unban every write from an IP hash.
 
-    The hash is of the reduced network (an IPv6 /48 since 0.10.0), and the server cannot tell a
+    The hash is of the reduced network (an IPv6 /48 since 0.9.0), and the server cannot tell a
     hash it has never seen from one made under the old /64 rule: either matches no writes.
     """
     limits = await load_limits(db)
