@@ -115,9 +115,14 @@ async def submitter_cap(client: httpx.AsyncClient) -> list[str]:
     statuses = Counter(r.status_code for r in replies)
     if statuses != Counter({201: 3, 429: 7}):
         problems.append(f"submitter cap statuses {dict(statuses)}, want three 201 and seven 429")
-    counts = query("SELECT key, count FROM rate_counters")
+    counts = query("SELECT key, count FROM rate_counters WHERE key NOT LIKE 'attempts:%'")
     if sorted(r["count"] for r in counts) != [3, 3]:
         problems.append(f"counters after the submitter cap: {counts}")
+    attempts = one("SELECT count FROM rate_counters WHERE key LIKE 'attempts:%'")
+    if attempts != 10:
+        problems.append(
+            f"attempt counter {attempts}, want 10: every request counts, refused or not"
+        )
     return problems
 
 

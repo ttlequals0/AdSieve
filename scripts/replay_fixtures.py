@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 from collections import defaultdict
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -187,6 +188,10 @@ def check(
     return problems
 
 
+async def chunks() -> AsyncIterator[bytes]:
+    yield b"{}"
+
+
 async def main() -> int:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     parser = argparse.ArgumentParser()
@@ -198,7 +203,7 @@ async def main() -> int:
     settings = read_dev_vars(args.dev_vars)
     today = datetime.now(UTC).strftime("%Y-%m-%d")
     base = await baseline_sql()
-    passed, failed = 0, []
+    passed, failed, skipped = 0, [], []
     timings: dict[str, list[float]] = defaultdict(list)
     async with httpx.AsyncClient(
         base_url=args.base_url, headers={"CF-Connecting-IP": IP_A}, timeout=60
@@ -206,6 +211,10 @@ async def main() -> int:
         for entry in ENTRIES:
             label = f"{entry['operation_id']}-{entry['status']}-{entry['name']}"
             if args.only not in label:
+                continue
+            if entry["name"] == "no_secret":
+                skipped.append(label)
+                print(f"SKIPPED {label}: needs a Worker started without IP_HASH_SECRET")
                 continue
             statements, expected = await build_state(entry, settings, today)
             d1_execute(args.d1_name, base + "\n".join(statements) + "\n")
@@ -221,6 +230,8 @@ async def main() -> int:
             }
             if entry["request_kind"] == "oversize":
                 kwargs["content"] = b"x" * request["body_size_bytes"]
+            elif entry["request_kind"] == "unsized":
+                kwargs["content"] = chunks()
             elif request.get("body") is not None:
                 kwargs["json"] = request["body"]
             started = time.perf_counter()
@@ -236,7 +247,7 @@ async def main() -> int:
                     print(f"     {problem}")
             else:
                 passed += 1
-    print(f"\npassed {passed}, failed {len(failed)}")
+    print(f"\npassed {passed}, failed {len(failed)}, skipped by name {len(skipped)}")
     print("\nroute | calls | median ms | max ms (one request each, wall clock, includes localhost)")
     for route, values in sorted(timings.items()):
         print(f"{route} | {len(values)} | {statistics.median(values):.0f} | {max(values):.0f}")
