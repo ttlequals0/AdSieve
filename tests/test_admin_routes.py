@@ -282,7 +282,7 @@ async def test_ban_with_purge_hides_published_patterns_and_unban_restore_brings_
     assert await feed(migrated_client) == [("upsert", other)]  # the full sync no longer lists them
     delta = (await migrated_client.get("/v1/changes", params={"since": 4})).json()["changes"]
     assert sorted((c["op"], c["community_id"], c["reason"]) for c in delta) == sorted(
-        ("remove", m, "abuse") for m in mine
+        ("remove", m, "other") for m in mine
     )
     # While banned, a new write is stored hidden and looks successful.
     held = await post(migrated_client, body(text_template=TEXT + " held"), INSTANCE_C, IP_C)
