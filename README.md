@@ -16,8 +16,10 @@ without asking an LLM again. AdSieve lets instances share those patterns. One
 person confirms an ad read, and every instance that opts in recognizes it.
 
 **Status: early.** The design is agreed. The read routes, submission, votes
-and the admin API are built and tested locally. Nothing is deployed, and the
-scheduled jobs are not written. See [docs/design.md](docs/design.md).
+and the admin API are built and run on a local Worker with a local D1
+database. The cleanup tasks run on cron triggers. Backup, mirror export,
+dedupe and the ad scope refresh are not written. See
+[docs/design.md](docs/design.md).
 
 ## How it works
 
@@ -102,20 +104,34 @@ docs/
 ```
 
 Requirements: [uv](https://docs.astral.sh/uv/) 0.13.4 or newer, and Node.js
-for Wrangler.
+for Wrangler. `pywrangler deploy` needs that uv version, so `pyproject.toml`
+sets `required-version` and an older uv stops with a clear error.
 
 ```bash
 uv sync                      # install dependencies
 ./scripts/run_ci_checks.sh   # ruff, black, mypy, pytest
 cp .dev.vars.example .dev.vars
+uv run pywrangler d1 migrations apply adsieve --local
 uv run pywrangler dev        # run locally on http://localhost:8787
 ```
+
+If the dev server cannot bind `localhost`, add `--ip 127.0.0.1`. With the
+server running, `uv run python scripts/replay_fixtures.py http://127.0.0.1:8787`
+sends every contract fixture to it and compares the answers, and
+`scripts/replay_races.py` fires concurrent writes and checks the database
+afterwards. Both write to the local D1 only.
 
 The app serves `/health`, `/health/ready`, the `/v1` routes and the `/admin`
 routes. Secrets for local runs go in `.dev.vars`: `IP_HASH_SECRET` and
 `ADMIN_TOKEN` (32 characters or more), and optionally `WEBHOOK_URL` and
 `WEBHOOK_SECRET`. A write needs the `CF-Connecting-IP` header, which Cloudflare
 sets; add it by hand when you call a local server with curl.
+
+On a Worker, variables and secrets arrive on the `env` object, not in
+`os.environ`, so the app reads its settings from there. When `ENVIRONMENT` is
+`production`, or a Worker has none set, `/docs`, `/redoc` and `/openapi.json`
+answer 404. `wrangler.toml` registers two cron triggers for the cleanup tasks
+in `backend/app/services/maintenance.py`.
 
 To deploy, create the database with `uv run pywrangler d1 create adsieve`,
 put its ID in `wrangler.toml`, and run `uv run pywrangler deploy`.
