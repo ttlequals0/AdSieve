@@ -8,6 +8,9 @@ CREATE TABLE withdrawal_strikes (
     PRIMARY KEY (community_id, submitter_id)
 ) WITHOUT ROWID;
 
+-- Set by the request that withdraws and cleared by the same batch, so only that request records.
+ALTER TABLE patterns ADD COLUMN withdrawing INTEGER NOT NULL DEFAULT 0 CHECK (withdrawing IN (0, 1));
+
 -- Legacy flags came from the earlier rule (any other counted strike). Keep one only where
 -- the pattern's counted strikes from other networks now reach the new floor, and record them.
 INSERT OR IGNORE INTO withdrawal_strikes (community_id, submitter_id, ip_hash)

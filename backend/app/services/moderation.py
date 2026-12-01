@@ -39,6 +39,10 @@ TAKEDOWN_ROWS_SQL = (
     "removal_reason = 'takedown', removed_at = ?2, removal_note = ?3, text_template = '', "
     "intro_variants = '[]', outro_variants = '[]', canonical_text = NULL WHERE " + SAME_HASH
 )
+TAKEDOWN_FORGET_SQL = (
+    "DELETE FROM withdrawal_strikes WHERE community_id IN "  # noqa: S608 - interpolates fixed constants only, never input
+    "(SELECT community_id FROM patterns WHERE " + SAME_HASH + ")"
+)
 TAKEDOWN_LOG_SQL = (
     "INSERT OR REPLACE INTO changes (op, community_id, changed_at) "  # noqa: S608 - interpolates fixed constants only, never input
     "SELECT 'remove', community_id, ?2 FROM patterns WHERE status = 'removed' "
@@ -50,9 +54,10 @@ HIDDEN_REMOVE_SQL = (
     "UPDATE patterns SET removal_reason = ?2, removed_at = ?3, removal_note = ?4 "
     "WHERE community_id = ?1 AND status = 'hidden'"
 )
-TAKEDOWN_HASH_CHECK = "SELECT 1 AS found FROM takedown_hashes t WHERE " + refusals.taken_down(
-    "?1", "?2"
-)  # noqa: S608 - interpolates fixed constants only, never input  # noqa: S608 - interpolates fixed constants only, never input
+TAKEDOWN_HASH_CHECK = (
+    "SELECT 1 AS found FROM takedown_hashes t WHERE "  # noqa: S608 - interpolates fixed constants only, never input
+    + refusals.taken_down("?1", "?2")
+)
 # A row the unique duplicate index would collide with on restore.
 PUBLISHED_COPY_CHECK = (
     "SELECT 1 AS found FROM patterns WHERE community_id <> ?4 AND canonical_hash = ?1 "
@@ -152,6 +157,7 @@ async def remove_pattern(
         statements = [
             strikes.numbered(TAKEDOWN_HASH_SQL, note),
             strikes.numbered(TAKEDOWN_ROWS_SQL, note),
+            strikes.numbered(TAKEDOWN_FORGET_SQL, note),
             strikes.numbered(TAKEDOWN_LOG_SQL, note),
         ]
     elif row["status"] == "hidden":

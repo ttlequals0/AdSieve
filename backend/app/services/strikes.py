@@ -124,19 +124,14 @@ RECOUNT = recount(
 # text, and lifting the ban blocks it again. It stays 'withdrawn' to clients.
 WITHDRAW = (
     "UPDATE patterns SET status = 'removed', removal_reason = 'withdrawn', removed_at = ?6, "
-    "withdrawn_struck = 0 "
+    "withdrawn_struck = 0, withdrawing = 1 "
     "WHERE community_id = ?1 AND submitter_id = ?2 AND status = 'active' RETURNING community_id"
-)
-FORGET_STRIKES = (
-    "DELETE FROM withdrawal_strikes WHERE community_id = ?1 AND EXISTS (SELECT 1 FROM patterns "
-    "WHERE community_id = ?1 AND removal_reason = 'withdrawn' AND removed_at = ?6)"
 )
 RECORD_STRIKES = (
     "INSERT OR IGNORE INTO withdrawal_strikes (community_id, submitter_id, ip_hash) "  # noqa: S608 - interpolates fixed constants only, never input
     "SELECT x.community_id, x.submitter_id, x.ip_hash FROM votes x JOIN patterns patterns "
     "ON patterns.community_id = x.community_id WHERE patterns.community_id = ?1 "
-    "AND patterns.submitter_id = ?2 AND patterns.status = 'removed' "
-    "AND patterns.removal_reason = 'withdrawn' AND patterns.removed_at = ?6 "
+    "AND patterns.submitter_id = ?2 AND patterns.withdrawing = 1 "
     "AND x.counted = 1 AND x.hidden = 0 AND x.ip_hash <> COALESCE(patterns.ip_hash, '') "
     "AND x.ip_hash NOT IN (SELECT w.ip_hash FROM votes w WHERE w.community_id = patterns.community_id "
     "AND w.submitter_id = patterns.submitter_id) AND "
@@ -147,8 +142,7 @@ RECORD_STRIKES = (
 SET_STRUCK = (
     "UPDATE patterns SET withdrawn_struck = "  # noqa: S608 - interpolates fixed constants only, never input
     + struck_flag("?7")
-    + " WHERE community_id = ?1 AND submitter_id = ?2 AND status = 'removed' AND removal_reason = 'withdrawn' "
-    "AND removed_at = ?6"
+    + ", withdrawing = 0 WHERE community_id = ?1 AND submitter_id = ?2 AND withdrawing = 1"
 )
 WITHDRAW_HIDDEN = (
     "UPDATE patterns SET removal_reason = 'withdrawn', removed_at = ?6 "
@@ -196,7 +190,7 @@ def vote_statements(
         if is_owner:
             sql.append(WITHDRAW)
             withdraw_at = len(sql) - 1
-            sql += [FORGET_STRIKES, RECORD_STRIKES, SET_STRUCK]
+            sql += [RECORD_STRIKES, SET_STRUCK]
             sql.append(WITHDRAW_HIDDEN)
         sql.append(STRIKE_REMOVAL)
         strike_at = len(sql) - 1

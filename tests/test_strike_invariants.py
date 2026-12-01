@@ -212,6 +212,28 @@ async def check(db: SqliteDatabase) -> None:
             assert p["counted_strikes"] < THRESHOLD
 
 
+async def withdraw_with_strikers(
+    client: AsyncClient,
+    db: SqliteDatabase,
+    rng: random.Random,
+    cid: str,
+    record: dict[str, set[tuple[str, str]]],
+    chance: float,
+) -> None:
+    """Optionally put two unbanned strikers on other networks, then the owner withdraws."""
+    if rng.random() < chance:
+        for helper in rng.sample([v for v in VOTERS if v[1] != IP_B], 2):
+            await vote(client, cid, "up", helper)  # makes the submitter known
+            for path in (
+                f"/admin/submitters/{pub(helper[0])}/shadowban",
+                f"/admin/ip-hashes/{iph(helper[1])}/shadowban",
+            ):
+                await admin(client, "POST", path, {"banned": False})
+            await vote(client, cid, "down", helper)
+    record[cid] = await justified(db, cid) or set()
+    await vote(client, cid, "down", OWNER)
+
+
 async def test_random_votes_bans_restores_and_purges_keep_one_strike_per_network(
     migrated_client: AsyncClient, migrated_db: SqliteDatabase
 ) -> None:
@@ -232,6 +254,8 @@ async def test_random_votes_bans_restores_and_purges_keep_one_strike_per_network
                 "withdraw",
                 "withdraw",
                 "withdraw",
+                *["flip_then_ban"] * 4,
+                *["same_tick"] * 2,
             ]
         )
         who = rng.choice(VOTERS)
@@ -240,19 +264,30 @@ async def test_random_votes_bans_restores_and_purges_keep_one_strike_per_network
             await vote(migrated_client, rng.choice(patterns), value, who)
         elif op == "withdraw":
             cid = rng.choice(patterns)
-            state = await pattern(migrated_db, cid)
-            if state["status"] == "active":
-                if rng.random() < 0.6:
-                    for helper in rng.sample([v for v in VOTERS if v[1] != IP_B], 2):
-                        await vote(migrated_client, cid, "up", helper)  # makes the submitter known
-                        for path in (
-                            f"/admin/submitters/{pub(helper[0])}/shadowban",
-                            f"/admin/ip-hashes/{iph(helper[1])}/shadowban",
-                        ):
-                            await admin(migrated_client, "POST", path, {"banned": False})
-                        await vote(migrated_client, cid, "down", helper)
-                record[cid] = await justified(migrated_db, cid) or set()
+            if (await pattern(migrated_db, cid))["status"] == "active":
+                await withdraw_with_strikers(migrated_client, migrated_db, rng, cid, record, 0.6)
+        elif op == "same_tick":
+            struck = [c for c, members in record.items() if members]
+            if struck:
+                cid = rng.choice(struck)
+                await vote(
+                    migrated_client, cid, rng.choice(["up", "undo", "down"]), rng.choice(VOTERS)
+                )
                 await vote(migrated_client, cid, "down", OWNER)
+        elif op == "flip_then_ban":
+            cid = rng.choice(patterns)
+            if (await pattern(migrated_db, cid))["status"] == "active":
+                await withdraw_with_strikers(migrated_client, migrated_db, rng, cid, record, 1.0)
+                members = sorted(record[cid])
+                if members:
+                    sub, ip = rng.choice(members)
+                    striker = next(v for v in VOTERS if pub(v[0]) == sub)
+                    await vote(migrated_client, cid, rng.choice(["undo", "up"]), striker)
+                    ban = rng.choice([f"/admin/submitters/{sub}", f"/admin/ip-hashes/{ip}"])
+                    await admin(migrated_client, "POST", ban + "/shadowban", {"banned": True})
+                    await check_struck(migrated_db, record)
+                    if rng.random() < 0.7:
+                        await admin(migrated_client, "POST", ban + "/shadowban", {"banned": False})
         elif op in ("ban", "unban"):
             known = await migrated_db.fetch_one(
                 "SELECT 1 AS k FROM submitters WHERE public_id = ?", [pub(who[0])]

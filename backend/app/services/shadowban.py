@@ -14,8 +14,11 @@ from app.services.gates import other_hash
 
 Actor = Literal["submitter_id", "ip_hash"]
 
-# ?1 actor value, ?2 now, ?3 strike threshold. Patterns an actor has a vote on.
-THEIR_PATTERNS = "(SELECT community_id FROM votes WHERE {col} = ?1)"
+# ?1 actor value, ?2 now, ?3 strike threshold. Patterns an actor voted on or is recorded against.
+THEIR_PATTERNS = (
+    "(SELECT community_id FROM votes WHERE {col} = ?1 "
+    "UNION SELECT community_id FROM withdrawal_strikes WHERE {col} = ?1)"
+)
 SETTLE_SCOPE = "votes.community_id IN " + THEIR_PATTERNS
 RECOUNT = strikes.recount("patterns.community_id IN " + THEIR_PATTERNS, "?3")
 # A removal made only of the banned actor's strikes is undone once they stop counting.
