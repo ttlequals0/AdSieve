@@ -82,13 +82,40 @@ Nothing waits for approval, so removal has to work.
 - The operator of the server can remove, restore and lock patterns, and can
   shadowban an instance ID or an IP hash. A shadowban is reversible.
 
-## Running it
+## Development
 
-AdSieve is designed as a Cloudflare Worker with a D1 database, within the free
-tier. MinusPod will take the server address as a setting, so anyone can run
-their own.
+AdSieve is a Python [FastAPI](https://fastapi.tiangolo.com/) app that runs as
+a Cloudflare Worker with a D1 database, within the free tier. MinusPod will
+take the server address as a setting, so anyone can run their own.
 
-Setup instructions will be added when there is something to run.
+The layout follows
+[python-webapp-template](https://github.com/ttlequals0/python-webapp-template):
+
+```
+backend/
+  entry.py        Worker entry point
+  app/            FastAPI app: api/, core/, models/, services/, utils/
+  migrations/     SQL files for D1
+  tests/
+jobs/             scheduled jobs that run outside the Worker
+docs/
+```
+
+Requirements: [uv](https://docs.astral.sh/uv/) 0.13.4 or newer, and Node.js
+for Wrangler.
+
+```bash
+uv sync                      # install dependencies
+./scripts/run_ci_checks.sh   # ruff, black, mypy, pytest
+cp .dev.vars.example .dev.vars
+uv run pywrangler dev        # run locally on http://localhost:8787
+```
+
+Today the app serves `/health` and `/health/ready` and nothing else. The
+routes under `/v1` and `/admin` are laid out and not implemented.
+
+To deploy, create the database with `uv run pywrangler d1 create adsieve`,
+put its ID in `wrangler.toml`, and run `uv run pywrangler deploy`.
 
 ## Documents
 

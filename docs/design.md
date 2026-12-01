@@ -62,13 +62,17 @@ its own repository (`ttlequals0/AdSieve`), served from
 `adsieve.minuspod.app`. The README states that it is independent of
 SponsorBlock.
 
+It is written in Python with FastAPI, on Cloudflare's Python Workers runtime.
+MinusPod is Python, so both projects share a language. See "Decision:
+language and repository layout".
+
 Both run on the free tier. The limits that shape the design
 (https://developers.cloudflare.com/workers/platform/limits/,
 https://developers.cloudflare.com/d1/platform/pricing/):
 
 | Limit | Free | Consequence |
 |---|---|---|
-| CPU per request | 10 ms | The expensive similarity comparison runs on the client. One pattern per submit request |
+| CPU per request | 10 ms | The expensive similarity comparison runs on the client. One pattern per submit request. Whether Python and FastAPI fit this limit is not yet measured |
 | D1 rows read | 5 million per day | Full-sync pages are cached at the edge. Delta syncs read only new change rows |
 | D1 rows written | 100,000 per day | Not a constraint |
 | D1 database size | 500 MB | Not a constraint at a few KB per pattern |
@@ -84,6 +88,73 @@ and backup". D1's own point-in-time restore covers 7 days on the free tier.
 
 The server URL is a client setting, so an operator can point an install at a
 self-hosted server or a fork.
+
+## Decision: language and repository layout
+
+Python with FastAPI, laid out after
+[python-webapp-template](https://github.com/ttlequals0/python-webapp-template).
+The template is the source for structure and conventions, not for hosting.
+
+Kept from the template:
+
+- The package layout under `backend/app/`: `api/` with a versioned router,
+  `core/`, `models/`, `services/`, `utils/`, `config.py`, `main.py`.
+- Health endpoints, environment-based settings, a 404 and 500 handler.
+- Ruff, Black, mypy in strict mode, pytest, pre-commit, and a local script
+  that runs what CI runs.
+
+Changed because the target is a Worker:
+
+| Template | AdSieve | Reason |
+|---|---|---|
+| SQLAlchemy and Alembic | A small `Database` interface over the D1 binding, and plain SQL migration files | D1 is reached through a binding, not a driver |
+| Docker, nginx, Supervisor | `wrangler.toml` and a Worker deploy | A Worker is not a container |
+| React frontend | None | There is no web UI |
+| Poetry | uv and pywrangler | Cloudflare's Python tooling |
+| JWT and user model | A hashed instance ID and an admin token | No accounts |
+
+```
+backend/
+  entry.py           Worker entry point; the only file that imports the runtime
+  app/
+    main.py          FastAPI app
+    config.py
+    api/
+      health.py
+      v1/            patterns, votes, sync, shows, ad_scopes
+      admin/         patterns, submitters, ip_bans, ad_scopes
+    core/            database (D1), security (ID and IP hashing, admin token)
+    models/          request and response schemas
+    services/        gates, sanitize, strikes, rate_limits, notifications
+    utils/
+  migrations/        SQL files for D1
+  tests/
+jobs/                backup, mirror export, dedupe, ad scope refresh
+docs/
+assets/
+```
+
+`backend/entry.py` wraps the FastAPI app for the runtime. Keeping that import
+out of `app/` lets the app and its tests run under plain Python.
+
+Tests run against the standard library's SQLite behind the same `Database`
+interface. D1 is SQLite, so the same SQL and the same migration files run on
+both.
+
+Checked so far: the skeleton runs under `pywrangler dev`, serves its health
+routes, and reads from a local D1 database.
+
+Not checked: CPU time per request on the deployed free tier. Python starts
+slower than JavaScript, and the free tier allows 10 ms. The first server task
+is to deploy the skeleton and measure. If it does not fit, Workers Paid at $5
+a month is the fallback and nothing else in the design changes.
+
+Because both sides are Python, the small rule functions that client and
+server must agree on (dedupe canonicalization and its hash, the character
+rules, the sponsor name rule) are written once and vendored into both
+repositories with one set of test vectors, in place of two implementations
+kept in step by hand. The heavy similarity comparison still runs on the
+client, because of the CPU limit.
 
 ## Decision: identity
 
@@ -982,7 +1053,8 @@ into work items in the companion document for the MinusPod app.
 2. **App groundwork for sharing.** Tiers carried through, ad platform scope,
    network and platform lists in tables, the upstream show guid, sponsor-name
    review in Pattern Cleanup.
-3. **Server.** Built as one piece, with moderation from the first day:
+3. **Server.** Starts with deploying the skeleton to measure CPU time on the
+   free tier. Then built as one piece, with moderation from the first day:
    database, seed import with tags and language fixed offline, sync, ad
    scopes, show lookup, submit with its gates, votes and strikes, admin API,
    shadowban, notifications, the `data` branch mirror, the B2 backup, the
@@ -1005,6 +1077,8 @@ submission opens.
 - Main app: Unicode canonicalization on Latin with accents, Cyrillic, Arabic
   and CJK text; the sponsor-named gate on unspaced scripts; hostile sponsor
   names against the sanitizer, the regex builder and the prompt list.
+- Server tests run on SQLite behind the `Database` interface, with the
+  migration files applied.
 - Server: every gate, sanitization rejects, exact-duplicate hash on non-Latin
   text, variant-link check, the similarity signal, strike counting across shared
   IDs and shared IP hashes, own-submitter withdrawal, locked patterns,
@@ -1045,6 +1119,12 @@ submission opens.
   sent.
 - **Lookup at match time by sponsor hash.** Rejected: adds a network
   dependency to processing and does not help when the sponsor is unknown.
+- **A TypeScript Worker.** Rejected: Python Workers support FastAPI and D1,
+  and one language across MinusPod and AdSieve lets the shared rules be one
+  module.
+- **The template as it stands: a Docker image with Postgres or SQLite.**
+  Rejected: it needs a host to run and maintain, and gives up the free
+  serverless tier. Its layout and conventions are kept.
 - **Server-side dedupe as the authority.** Rejected: the comparison does not
   fit the free tier's CPU limit, and a cheaper measure would change what the
   cutoffs mean.
@@ -1073,6 +1153,10 @@ submission opens.
 - First data point, from a bundle of 166 passing patterns: payloads are 0.6
   to 3.5 KB, median 1.5 KB, 95th percentile 2.2 KB. Text in a script that
   takes 3 bytes per character triples that, so 16 KB stays.
+- Deploy the skeleton and measure CPU time per request on the free tier
+  before building further.
+- The Worker bundle currently includes `backend/tests/`. Exclude it from the
+  deploy.
 - Measure real pattern sizes on the live instance before fixing the 16 KB
   request cap: the largest serialized submission payload (text, variants,
   aliases, tags) across all local patterns, and the 95th percentile. Set the

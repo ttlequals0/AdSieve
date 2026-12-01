@@ -1,0 +1,15 @@
+name = "adsieve"
+main = "backend/entry.py"
+compatibility_date = "2026-11-30"
+compatibility_flags = ["python_workers"]
+
+[vars]
+ENVIRONMENT = "production"
+
+# Create the database with `uv run pywrangler d1 create adsieve` and put the
+# ID it prints here.
+[[d1_databases]]
+binding = "DB"
+database_name = "adsieve"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "backend/migrations"

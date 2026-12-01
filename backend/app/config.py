@@ -1,0 +1,39 @@
+"""
+Application configuration.
+
+A Worker gets its variables and secrets from the `env` binding, not from the
+process environment, so settings are built from a mapping. Under plain
+Python (tests, local tools) the defaults apply.
+"""
+
+from collections.abc import Mapping
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class Settings(BaseModel):
+    """Application settings."""
+
+    APP_NAME: str = Field(default="AdSieve", description="Application name")
+    APP_VERSION: str = Field(default="0.1.0", description="Application version")
+    APP_DESCRIPTION: str = Field(
+        default="Community pattern server for MinusPod",
+        description="Application description",
+    )
+    ENVIRONMENT: str = Field(default="development", description="Environment name")
+
+    @property
+    def production(self) -> bool:
+        return self.ENVIRONMENT == "production"
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, Any] | None = None) -> "Settings":
+        """Build settings from a mapping, ignoring keys this class does not define."""
+        if env is None:
+            return cls()
+        known = {name: env[name] for name in cls.model_fields if name in env}
+        return cls(**known)
+
+
+settings = Settings()
