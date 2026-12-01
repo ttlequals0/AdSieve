@@ -105,7 +105,7 @@ class PatternStatus(StrEnum):
     active = "active"
     hidden = "hidden"
     removed = "removed"
-    archived = "archived"
+    archived = "archived"  # the design reserves it for a dead show's patterns; nothing sets it yet
 
 
 class RemovalReason(StrEnum):

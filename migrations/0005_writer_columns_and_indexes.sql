@@ -32,6 +32,9 @@ CREATE INDEX idx_votes_eligible ON votes (community_id, ip_hash, submitter_id)
 -- language.
 CREATE INDEX idx_patterns_canonical_hash ON patterns (canonical_hash);
 
+-- The similarity signal reads a sponsor's newest rows in order, without sorting them.
+CREATE INDEX idx_patterns_similar ON patterns (sponsor_key, source_language, created_at DESC);
+
 -- A withdrawn pattern no longer holds its text: anyone, its owner included, may publish it again.
 -- Removal by strikes, an admin or a takedown still holds it.
 DROP INDEX idx_patterns_duplicate;

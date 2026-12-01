@@ -403,7 +403,8 @@ async def test_submit_statement_budget(
     app.dependency_overrides[get_db] = override
     response = await post(migrated_client, body(variant_of=None))
     assert response.status_code == 201
-    assert counting.queries <= 9 and counting.statements <= 12, (
+    # The attempt, the writer state, the gate reads, the charge and the write.
+    assert counting.queries == 5 and counting.statements <= 7, (
         counting.queries,
         counting.statements,
     )

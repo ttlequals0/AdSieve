@@ -87,6 +87,17 @@
    "table": "patterns",
    "unique": 0
   },
+  "idx_patterns_similar": {
+   "columns": [
+    "sponsor_key",
+    "source_language",
+    "created_at"
+   ],
+   "partial": 0,
+   "sql": "CREATE INDEX idx_patterns_similar ON patterns (sponsor_key, source_language, created_at DESC)",
+   "table": "patterns",
+   "unique": 0
+  },
   "idx_patterns_sponsor": {
    "columns": [
     "sponsor_key",

@@ -39,9 +39,11 @@ async def list_patterns(
     status: Annotated[PatternStatus | None, Query()] = None,
     submitter: Annotated[PublicSubmitterId | None, Query()] = None,
     sponsor_match: Annotated[SponsorMatch | None, Query()] = None,
-    downvoted_within_days: Annotated[int | None, Query(ge=1, le=90)] = None,  # open
-    after: Annotated[CommunityId | None, Query()] = None,  # open
-    limit: Annotated[int, Query(ge=1, le=200)] = 50,  # open
+    downvoted_within_days: Annotated[
+        int | None, Query(ge=1, le=90)
+    ] = None,  # open: the design says recent downvotes, not the window
+    after: Annotated[CommunityId | None, Query()] = None,  # open: the design sets no paging cursor
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,  # open: the design sets no page size
 ) -> JSONResponse:
     """List by status, submitter, sponsor match, or recent downvotes."""
     since = iso(now - timedelta(days=downvoted_within_days)) if downvoted_within_days else None

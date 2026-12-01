@@ -101,7 +101,8 @@ def strike_removal(patterns: str, threshold: str = "?3") -> str:
     )
 
 
-# Counted strikes from networks other than the one recorded on the owner's submission.
+# Counted strikes from networks other than the one the pattern was written from. By network, not
+# submitter as in _eligible: the withdrawal guard asks how many independent networks struck.
 OTHER_STRIKES = (
     "(SELECT COUNT(*) FROM votes x WHERE x.community_id = ?1 AND x.counted = 1 AND x.hidden = 0 "
     "AND x.ip_hash <> COALESCE((SELECT ip_hash FROM patterns WHERE community_id = ?1), ''))"
