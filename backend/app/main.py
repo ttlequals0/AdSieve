@@ -5,26 +5,30 @@ Main FastAPI application module.
 import logging
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.api.admin.router import admin_router
+from app.api.errors import validation_error_handler
 from app.api.health import router as health_router
 from app.api.v1.router import api_router as v1_router
 from app.config import settings
+from app.models.common import CONTRACT_VERSION
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title=settings.APP_NAME,
-    version=settings.APP_VERSION,
+    version=CONTRACT_VERSION,
     description=settings.APP_DESCRIPTION,
     docs_url=None if settings.production else "/docs",
     redoc_url=None,
     openapi_url=None if settings.production else "/openapi.json",
 )
 
-app.include_router(health_router, tags=["health"])
+app.add_exception_handler(RequestValidationError, validation_error_handler)
+app.include_router(health_router, tags=["health"], include_in_schema=False)
 app.include_router(v1_router, prefix="/v1")
 app.include_router(admin_router, prefix="/admin")
 
