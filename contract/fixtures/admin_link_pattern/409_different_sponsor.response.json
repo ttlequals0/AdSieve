@@ -1,0 +1,7 @@
+{
+  "status": 409,
+  "body": {
+    "code": "invalid_state",
+    "message": "A variant needs the same sponsor and language."
+  }
+}

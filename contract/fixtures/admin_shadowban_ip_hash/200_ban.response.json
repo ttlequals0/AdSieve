@@ -1,0 +1,8 @@
+{
+  "status": 200,
+  "body": {
+    "shadowbanned": true,
+    "purged": 0,
+    "restored": 0
+  }
+}

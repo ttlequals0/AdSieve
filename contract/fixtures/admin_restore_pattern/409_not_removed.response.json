@@ -1,0 +1,7 @@
+{
+  "status": 409,
+  "body": {
+    "code": "invalid_state",
+    "message": "Only a removed pattern can be restored."
+  }
+}

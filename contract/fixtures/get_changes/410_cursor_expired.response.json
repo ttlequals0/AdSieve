@@ -1,0 +1,8 @@
+{
+  "status": 410,
+  "body": {
+    "code": "cursor_expired",
+    "message": "The cursor is older than the compaction floor. Page from since=0.",
+    "oldest_seq": 300
+  }
+}

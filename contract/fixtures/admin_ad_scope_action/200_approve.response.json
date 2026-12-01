@@ -1,0 +1,9 @@
+{
+  "status": 200,
+  "body": {
+    "ad_scopes_version": 8,
+    "kind": "network",
+    "id": "example_media",
+    "state": "published"
+  }
+}

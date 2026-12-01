@@ -1,0 +1,16 @@
+{
+  "headers": {
+    "Authorization": "Bearer example-admin-token"
+  },
+  "path_params": {},
+  "query": {},
+  "body": {
+    "action": "add",
+    "kind": "network",
+    "id": "example_network",
+    "name": "Example Network",
+    "signatures": [
+      "example-network.example"
+    ]
+  }
+}

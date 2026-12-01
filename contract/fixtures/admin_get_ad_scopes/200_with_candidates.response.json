@@ -1,0 +1,40 @@
+{
+  "status": 200,
+  "body": {
+    "ad_scopes_version": 7,
+    "ad_platforms": [
+      {
+        "id": "megaphone_example",
+        "name": "Megaphone Example",
+        "signatures": [
+          "megaphone.example"
+        ],
+        "added_in": 1,
+        "retired": false
+      }
+    ],
+    "networks": [
+      {
+        "id": "example_network",
+        "name": "Example Network",
+        "signatures": [
+          "example-network.example",
+          "example network"
+        ],
+        "added_in": 1,
+        "retired": false
+      }
+    ],
+    "candidates": [
+      {
+        "kind": "network",
+        "id": "example_media",
+        "name": "Example Media",
+        "signatures": [
+          "example-media.example"
+        ],
+        "active_show_count": 41
+      }
+    ]
+  }
+}
