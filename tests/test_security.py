@@ -33,9 +33,9 @@ def test_malformed_instance_id_is_refused_without_echo(bad: str) -> None:
     [
         ("203.0.113.9", "203.0.113.9"),
         ("::ffff:203.0.113.9", "203.0.113.9"),
-        ("2001:db8:1:2:aaaa:bbbb:cccc:dddd", "2001:db8:1:2::"),
-        ("2001:db8:1:2::1", "2001:db8:1:2::"),
-        (" 2001:DB8:1:2::7 ", "2001:db8:1:2::"),
+        ("2001:db8:1:2:aaaa:bbbb:cccc:dddd", "2001:db8:1::"),
+        ("2001:db8:1:2::1", "2001:db8:1::"),
+        (" 2001:DB8:1:ffff::7 ", "2001:db8:1::"),
     ],
 )
 def test_reduce_ip(ip: str, reduced: str) -> None:
@@ -43,12 +43,13 @@ def test_reduce_ip(ip: str, reduced: str) -> None:
 
 
 def test_ip_hash_is_hmac_of_the_reduced_address() -> None:
-    expected = hmac.new(SECRET.get_secret_value().encode(), b"2001:db8:1:2::", hashlib.sha256)
+    expected = hmac.new(SECRET.get_secret_value().encode(), b"2001:db8:1::", hashlib.sha256)
     assert security.ip_hash("2001:db8:1:2::ffff", SECRET) == expected.hexdigest()
+    # One network is a /48: every /64 inside it hashes alike, the next /48 differs.
     assert security.ip_hash("2001:db8:1:2::1", SECRET) == security.ip_hash(
-        "2001:db8:1:2::2", SECRET
+        "2001:db8:1:9::2", SECRET
     )
-    assert security.ip_hash("2001:db8:1:3::1", SECRET) != security.ip_hash(
+    assert security.ip_hash("2001:db8:2:2::1", SECRET) != security.ip_hash(
         "2001:db8:1:2::1", SECRET
     )
     other = SecretStr("another-ip-secret-of-at-least-32-characters")

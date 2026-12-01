@@ -3,7 +3,7 @@ Identity and admin authentication. See docs/design.md, "Decision: identity".
 
 The private instance ID is 32 random bytes, hex encoded. The server keeps only
 its SHA-256 as the public submitter ID. An IP address is reduced (IPv6 to its
-/64) and hashed with HMAC-SHA256 under a server secret. None of these
+/48) and hashed with HMAC-SHA256 under a server secret. None of these
 functions logs, and no exception message carries a raw ID or address.
 """
 
@@ -16,6 +16,7 @@ from pydantic import SecretStr
 
 _INSTANCE_ID_RE = re.compile(r"[0-9a-f]{64}")
 MIN_SECRET_CHARS = 32
+IPV6_NETWORK_BITS = 48  # one network: the /48 an ISP typically hands a site
 
 
 class SecurityError(Exception):
@@ -43,7 +44,7 @@ def public_id(instance_id: str) -> str:
 
 
 def reduce_ip(ip: str) -> str:
-    """The address to hash: IPv4 as is, IPv4-mapped IPv6 as IPv4, other IPv6 as its /64 network."""
+    """The address to hash: IPv4 as is, IPv4-mapped IPv6 as IPv4, other IPv6 as its /48 network."""
     try:
         address = ipaddress.ip_address(ip.strip())
     except ValueError:
@@ -51,7 +52,7 @@ def reduce_ip(ip: str) -> str:
     if isinstance(address, ipaddress.IPv6Address):
         if address.ipv4_mapped is not None:
             return str(address.ipv4_mapped)
-        return str(ipaddress.IPv6Network((address, 64), strict=False).network_address)
+        return str(ipaddress.IPv6Network((address, IPV6_NETWORK_BITS), strict=False).network_address)
     return str(address)
 
 
