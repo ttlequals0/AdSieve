@@ -96,3 +96,45 @@ async def put_change(db: SqliteDatabase, seq: int, op: str, community_id: str) -
 
 async def set_setting(db: SqliteDatabase, key: str, value: str) -> None:
     await db.execute("UPDATE settings SET value = ? WHERE key = ?", [value, key])
+
+
+async def put_admin_pattern(db: SqliteDatabase, body: dict[str, Any], **overrides: Any) -> None:
+    """Insert a pattern from an AdminPattern-shaped dict, with its submitter, and any overrides."""
+    row = {**body, **overrides}
+    await db.execute(
+        "INSERT OR IGNORE INTO submitters (public_id, first_seen) VALUES (?, ?)",
+        [row["submitter"], "2026-10-01T12:00:00Z"],
+    )
+    await db.execute(
+        "INSERT INTO patterns (community_id, text_template, intro_variants, outro_variants, "
+        "avg_duration, category, sponsor, sponsor_key, sponsor_aliases, sponsor_tags, "
+        "source_language, tier, canonical_hash, variant_of, submitter_id, sponsor_match, status, "
+        "removal_reason, locked, created_at, last_confirmed_at, upvotes, downvotes, counted_strikes) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            row["community_id"],
+            row["text_template"],
+            json.dumps(row["intro_variants"]),
+            json.dumps(row["outro_variants"]),
+            row["avg_duration"],
+            row["category"],
+            row["sponsor"],
+            (row["sponsor"] or "").lower(),
+            json.dumps(row["sponsor_aliases"]),
+            json.dumps(row["sponsor_tags"]),
+            row["source_language"],
+            row["tier"],
+            row["canonical_hash"],
+            row["variant_of"],
+            row["submitter"],
+            row["sponsor_match"],
+            row["status"],
+            row["removal_reason"],
+            int(row["locked"]),
+            row["created_at"],
+            row["last_confirmed_at"],
+            row["upvotes"],
+            row["downvotes"],
+            row["counted_strikes"],
+        ],
+    )

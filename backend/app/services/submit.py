@@ -48,7 +48,7 @@ INSERT_PATTERN = (
     "avg_duration, category, sponsor, sponsor_key, sponsor_aliases, sponsor_tags, "
     "source_language, tier, network_id, ad_platform_id, show_hash, canonical_hash, variant_of, "
     "submitter_id, sponsor_match, submitted_app_version, status, created_at, last_confirmed_at, "
-    "hidden_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    "hidden_at, ip_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 )
 LOG_UPSERT = "INSERT OR REPLACE INTO changes (op, community_id, changed_at) VALUES ('upsert', ?, ?)"
 SIMILAR_SQL = (
@@ -112,6 +112,9 @@ async def _db_gates(
             )
         else:
             duplicate = row
+    if any(r.code == ErrorCode.taken_down for r in reasons):
+        # One refusal is enough; the text is gone for good.
+        return [r for r in reasons if r.code == ErrorCode.taken_down], None
     if duplicate and not reasons:
         return [], duplicate
     if sub.variant_of and not await db.fetch_one(
@@ -184,6 +187,7 @@ def _create_statements(
                 now,
                 now,
                 now if banned else None,
+                writer.ip_hash,
             ],
         )
     )

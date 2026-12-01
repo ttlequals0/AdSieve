@@ -12,8 +12,9 @@ from app.core.security import ip_hash, public_id
 
 NOW = datetime(2026, 11, 30, 17, 40, 0, tzinfo=UTC)
 WINDOW = "2026-11-30"
-SETTINGS = Settings(IP_HASH_SECRET="s" * 40, ADMIN_TOKEN="a" * 40)  # type: ignore[arg-type]
-ADMIN_HEADERS = {"Authorization": "Bearer " + "a" * 40}
+ADMIN_TOKEN = "example-admin-token-0123456789abcdef"
+SETTINGS = Settings(IP_HASH_SECRET="s" * 40, ADMIN_TOKEN=ADMIN_TOKEN)  # type: ignore[arg-type]
+ADMIN_HEADERS = {"Authorization": f"Bearer {ADMIN_TOKEN}"}
 
 # The ID the fixtures use, and others.
 INSTANCE_A = "3f9c1e7ab25d40c6988e1f0b7d6a2c4455aa19e3b0d7c8f2614e9a3d5b70c8e1"

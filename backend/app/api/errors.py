@@ -102,11 +102,6 @@ def rate_limited(refusal: Any) -> ApiError:
     return ApiError(429, body, {"Retry-After": str(refusal.retry_after)})
 
 
-def not_implemented() -> JSONResponse:
-    body = ErrorResponse(code=ErrorCode.not_implemented, message="Not implemented yet.")
-    return JSONResponse(status_code=501, content=body.model_dump(mode="json", exclude_none=True))
-
-
 async def validation_error_handler(request: Request, exc: Exception) -> JSONResponse:
     """Map FastAPI validation failures onto ErrorResponse."""
     assert isinstance(exc, RequestValidationError)

@@ -3,16 +3,17 @@ Admin actions on patterns.
 
 List, remove, restore, lock and link.
 See docs/design.md, "Decision: moderation".
-
-Stub: every route returns 501 until the server is built.
 """
 
-from typing import Annotated
+from datetime import datetime, timedelta
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Path, Query
+from fastapi import APIRouter, Depends, Path, Query
 from fastapi.responses import JSONResponse
 
-from app.api.errors import error_responses, not_implemented
+from app.api.deps import get_now
+from app.api.errors import NOSNIFF, error_responses
+from app.core.database import Database, get_db
 from app.models.admin import (
     AdminPatternList,
     LinkRequest,
@@ -20,9 +21,17 @@ from app.models.admin import (
     RemoveRequest,
 )
 from app.models.common import CommunityId, PatternStatus, PublicSubmitterId, SponsorMatch
+from app.services import moderation
+from app.utils.clock import iso
 
 router = APIRouter()
 PatternId = Annotated[CommunityId, Path()]
+Db = Annotated[Database, Depends(get_db)]
+Now = Annotated[datetime, Depends(get_now)]
+
+
+def reply(content: dict[str, Any]) -> JSONResponse:
+    return JSONResponse(content=content, headers={"Cache-Control": "no-store", **NOSNIFF})
 
 
 @router.get(
@@ -32,6 +41,8 @@ PatternId = Annotated[CommunityId, Path()]
     responses=error_responses(401, 422),
 )
 async def list_patterns(
+    db: Db,
+    now: Now,
     status: Annotated[PatternStatus | None, Query()] = None,
     submitter: Annotated[PublicSubmitterId | None, Query()] = None,
     sponsor_match: Annotated[SponsorMatch | None, Query()] = None,
@@ -40,7 +51,9 @@ async def list_patterns(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,  # open
 ) -> JSONResponse:
     """List by status, submitter, sponsor match, or recent downvotes."""
-    return not_implemented()
+    since = iso(now - timedelta(days=downvoted_within_days)) if downvoted_within_days else None
+    body = await moderation.list_patterns(db, status, submitter, sponsor_match, since, after, limit)
+    return reply(body)
 
 
 @router.post(
@@ -49,9 +62,12 @@ async def list_patterns(
     response_model=PatternActionResponse,
     responses=error_responses(401, 404, 409, 422),
 )
-async def remove_pattern(community_id: PatternId, body: RemoveRequest) -> JSONResponse:
+async def remove_pattern(
+    community_id: PatternId, body: RemoveRequest, db: Db, now: Now
+) -> JSONResponse:
     """Remove with a reason, including `takedown`, which deletes the text and keeps its hash."""
-    return not_implemented()
+    pattern = await moderation.remove_pattern(db, community_id, body, iso(now))
+    return reply({"pattern": pattern})
 
 
 @router.post(
@@ -60,9 +76,9 @@ async def remove_pattern(community_id: PatternId, body: RemoveRequest) -> JSONRe
     response_model=PatternActionResponse,
     responses=error_responses(401, 404, 409, 422),
 )
-async def restore_pattern(community_id: PatternId) -> JSONResponse:
+async def restore_pattern(community_id: PatternId, db: Db, now: Now) -> JSONResponse:
     """Republish a removed pattern and clear its counted strikes."""
-    return not_implemented()
+    return reply({"pattern": await moderation.restore_pattern(db, community_id, iso(now))})
 
 
 @router.post(
@@ -71,9 +87,9 @@ async def restore_pattern(community_id: PatternId) -> JSONResponse:
     response_model=PatternActionResponse,
     responses=error_responses(401, 404, 422),
 )
-async def lock_pattern(community_id: PatternId) -> JSONResponse:
+async def lock_pattern(community_id: PatternId, db: Db) -> JSONResponse:
     """Make the pattern immune to strikes."""
-    return not_implemented()
+    return reply({"pattern": await moderation.set_lock(db, community_id, True)})
 
 
 @router.delete(
@@ -82,9 +98,9 @@ async def lock_pattern(community_id: PatternId) -> JSONResponse:
     response_model=PatternActionResponse,
     responses=error_responses(401, 404, 422),
 )
-async def unlock_pattern(community_id: PatternId) -> JSONResponse:
+async def unlock_pattern(community_id: PatternId, db: Db) -> JSONResponse:
     """Remove the lock."""
-    return not_implemented()
+    return reply({"pattern": await moderation.set_lock(db, community_id, False)})
 
 
 @router.post(
@@ -93,6 +109,8 @@ async def unlock_pattern(community_id: PatternId) -> JSONResponse:
     response_model=PatternActionResponse,
     responses=error_responses(401, 404, 409, 422),
 )
-async def link_pattern(community_id: PatternId, body: LinkRequest) -> JSONResponse:
+async def link_pattern(
+    community_id: PatternId, body: LinkRequest, db: Db, now: Now
+) -> JSONResponse:
     """Mark a pattern as a duplicate or variant of another. Used by the scheduled dedupe job."""
-    return not_implemented()
+    return reply({"pattern": await moderation.link_pattern(db, community_id, body, iso(now))})

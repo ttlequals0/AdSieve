@@ -49,6 +49,8 @@ async def test_schema_shape(migrated_db: SqliteDatabase) -> None:
         "status",
         "locked",
         "hidden_at",
+        "ip_hash",
+        "removal_note",
     } <= columns
     indexes = await names(migrated_db, "index")
     assert {"idx_patterns_duplicate", "idx_votes_counted_ip", "idx_changes_tombstones"} <= indexes

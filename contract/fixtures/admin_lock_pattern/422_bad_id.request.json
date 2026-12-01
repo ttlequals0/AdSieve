@@ -1,6 +1,6 @@
 {
   "headers": {
-    "Authorization": "Bearer example-admin-token"
+    "Authorization": "Bearer example-admin-token-0123456789abcdef"
   },
   "path_params": {
     "community_id": "not-a-uuid"
