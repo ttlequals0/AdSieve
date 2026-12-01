@@ -67,6 +67,8 @@ class SqliteDatabase:
     def __init__(self, path: str = ":memory:") -> None:
         self._connection = sqlite3.connect(path)
         self._connection.row_factory = sqlite3.Row
+        # D1 enforces foreign keys; sqlite3 does not unless asked.
+        self._connection.execute("PRAGMA foreign_keys = ON")
 
     async def fetch_all(self, sql: str, params: Params = ()) -> list[Row]:
         cursor = self._connection.execute(sql, tuple(params))
@@ -79,6 +81,15 @@ class SqliteDatabase:
     async def execute(self, sql: str, params: Params = ()) -> None:
         self._connection.execute(sql, tuple(params))
         self._connection.commit()
+
+    def execute_many(self, sql: str, rows: Sequence[Params]) -> None:
+        """Bulk insert for benchmarks and seeding. Local tools only."""
+        self._connection.executemany(sql, [tuple(r) for r in rows])
+        self._connection.commit()
+
+    def execute_script(self, script: str) -> None:
+        """Run a multi-statement script. Local tools only; D1 takes one statement per call."""
+        self._connection.executescript(script)
 
     def close(self) -> None:
         self._connection.close()

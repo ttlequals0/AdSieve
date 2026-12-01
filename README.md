@@ -93,7 +93,8 @@ The layout follows
 backend/
   entry.py        Worker entry point
   app/            FastAPI app: api/, core/, models/, services/, utils/
-  migrations/     SQL files for D1
+migrations/       SQL files for D1
+contract/         OpenAPI document and fixtures
 tests/            pytest suite and shared-rules vectors
 jobs/             scheduled jobs that run outside the Worker
 docs/
