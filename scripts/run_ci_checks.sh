@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the same checks as .github/workflows/main.yml.
+# The one list of CI checks: .github/workflows/main.yml runs this script.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

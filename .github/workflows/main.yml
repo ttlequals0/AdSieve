@@ -18,8 +18,4 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.13"
-      - run: uv sync
-      - run: uv run ruff check backend tests scripts
-      - run: uv run black --check backend tests scripts
-      - run: uv run mypy
-      - run: uv run pytest
+      - run: scripts/run_ci_checks.sh

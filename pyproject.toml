@@ -79,3 +79,7 @@ addopts = [
 
 [tool.coverage.run]
 source = ["backend/app"]
+
+[tool.uv]
+# pywrangler deploy needs uv 0.13.4 or newer.
+required-version = ">=0.13.4"
