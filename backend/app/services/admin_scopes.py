@@ -47,7 +47,7 @@ async def list_scopes(db: Database) -> dict[str, Any]:
     ):
         rows = await db.fetch_all(
             f"SELECT * FROM {table} ORDER BY position, id"  # noqa: S608 - interpolates fixed constants only, never input
-        )  # noqa: S608 - interpolates fixed constants only, never input
+        )
         out[key] = [_entry(r) for r in rows if r["status"] == "published"]
         candidates += [
             {
@@ -68,8 +68,8 @@ async def apply_action(db: Database, request: AdScopeActionRequest, now: str) ->
     table = TABLES[request.kind]
     row = await db.fetch_one(
         f"SELECT * FROM {table} WHERE id = ?1",  # noqa: S608 - interpolates fixed constants only, never input
-        [request.id],  # noqa: S608 - interpolates fixed constants only, never input
-    )  # noqa: S608 - interpolates fixed constants only, never input
+        [request.id],
+    )
     bump = [(BUMP_SQL, [now]), (PUBLISHED_AT_SQL, [now])]
     if request.action == ScopeAction.add:
         if row is not None:
@@ -77,7 +77,7 @@ async def apply_action(db: Database, request: AdScopeActionRequest, now: str) ->
         publish_now = request.kind == ScopeKind.ad_platform
         position = await db.fetch_one(
             f"SELECT COALESCE(MAX(position) + 1, 0) AS next FROM {table}"  # noqa: S608 - interpolates fixed constants only, never input
-        )  # noqa: S608 - interpolates fixed constants only, never input
+        )
         insert = (
             f"INSERT INTO {table} (id, name, signatures, position, added_in, retired, status, "  # noqa: S608 - interpolates fixed constants only, never input
             f"active_show_count) VALUES (?1, ?2, ?3, ?4, {NEXT_VERSION}, 0, ?5, ?6)",
@@ -113,7 +113,7 @@ async def apply_action(db: Database, request: AdScopeActionRequest, now: str) ->
             change = (
                 f"UPDATE {table} SET retired = 1 WHERE id = ?1 AND retired = 0",  # noqa: S608 - interpolates fixed constants only, never input
                 [request.id],
-            )  # noqa: S608 - interpolates fixed constants only, never input
+            )
             state = ScopeState.retired
         await db.batch([change, *bump])
     return {

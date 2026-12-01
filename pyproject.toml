@@ -42,6 +42,7 @@ select = [
     "B",  # flake8-bugbear
     "UP", # pyupgrade
     "S608", # SQL built from strings: each use states why it is safe
+    "RUF100", # a noqa that suppresses nothing
 ]
 ignore = [
     "E501", # line too long

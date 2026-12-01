@@ -39,7 +39,7 @@ def _page_sql(condition: str) -> str:
     return (
         "WITH page AS MATERIALIZED (SELECT c.seq AS seq, "  # noqa: S608 - interpolates fixed constants only, never input
         + _CHANGE_JSON
-        + " AS j "  # noqa: S608 - interpolates fixed constants only, never input
+        + " AS j "
         "FROM changes c CROSS JOIN patterns p ON p.community_id = c.community_id "
         "WHERE c.seq > ?1 AND " + condition + " ORDER BY c.seq LIMIT ?2) "
         "SELECT (SELECT json_group_array(json(j)) FROM (SELECT j FROM page ORDER BY seq LIMIT ?3)) AS changes, "

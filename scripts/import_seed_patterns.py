@@ -14,7 +14,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 
-from app.utils import shared_rules as rules  # noqa: E402
+from app.utils import shared_rules as rules
 
 SEED_SUBMITTER = "0" * 64
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -171,12 +171,12 @@ def render_sql(rows: list[dict[str, Any]]) -> str:
     for row in rows:
         values = ", ".join(quote(row[c]) for c in columns)
         lines.append(
-            f"INSERT INTO patterns ({COLUMNS}) VALUES ({values});"  # noqa: S608 - interpolates fixed constants only, never input
-        )  # noqa: S608 - interpolates fixed constants only, never input
+            f"INSERT INTO patterns ({COLUMNS}) VALUES ({values});"  # noqa: S608 - every value goes through quote(), which doubles quotes and refuses NUL
+        )
     # The change log is written in the same order, so seq follows community_id.
     for row in rows:
         lines.append(
-            "INSERT INTO changes (op, community_id, changed_at) VALUES "  # noqa: S608 - interpolates fixed constants only, never input
+            "INSERT INTO changes (op, community_id, changed_at) VALUES "  # noqa: S608 - values go through quote()
             f"('upsert', {quote(row['community_id'])}, {quote(row['created_at'])});"
         )
     return "\n".join(lines) + "\n"

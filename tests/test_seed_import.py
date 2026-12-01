@@ -94,6 +94,35 @@ def test_quote_escapes_and_refuses_nul() -> None:
         seed.quote("a\x00b")
 
 
+async def test_hostile_values_round_trip_through_the_generated_sql(
+    migrated_db: SqliteDatabase,
+) -> None:
+    hostile = 'x\'); DROP TABLE patterns; -- "quoted" \\ back\nnew line'
+    row = {
+        "community_id": "00000000-0000-4000-8000-000000000001",
+        "text_template": hostile,
+        "intro_variants": "[]",
+        "outro_variants": "[]",
+        "avg_duration": None,
+        "category": "sponsor",
+        "sponsor": hostile,
+        "sponsor_key": "x",
+        "sponsor_aliases": "[]",
+        "sponsor_tags": "[]",
+        "source_language": "en",
+        "tier": "all",
+        "canonical_hash": "a" * 64,
+        "submitter_id": seed.SEED_SUBMITTER,
+        "sponsor_match": "unknown",
+        "status": "active",
+        "created_at": "2026-01-01T00:00:00Z",
+        "last_confirmed_at": "2026-01-01T00:00:00Z",
+    }
+    migrated_db.execute_script(seed.render_sql([row]))
+    stored = await migrated_db.fetch_one("SELECT text_template, sponsor FROM patterns")
+    assert stored == {"text_template": hostile, "sponsor": hostile}
+
+
 async def page_all(client: AsyncClient, limit: int) -> list[dict[str, Any]]:
     changes: list[dict[str, Any]] = []
     since = 0

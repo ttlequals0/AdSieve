@@ -31,6 +31,6 @@ async def readiness_check(
     base = {"environment": settings.ENVIRONMENT, "version": settings.APP_VERSION}
     try:
         await db.fetch_one("SELECT 1 AS ok")
-    except Exception:  # noqa: BLE001 - report any failure as not ready, without its text
+    except Exception:
         return {"status": "not_ready", "database": "disconnected", **base}
     return {"status": "ready", "database": "connected", **base}

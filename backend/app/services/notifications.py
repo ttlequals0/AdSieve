@@ -104,5 +104,5 @@ class WebhookNotifier:
             try:
                 if await self._sender.post(self._url, body, headers) < 500:
                     return
-            except Exception:  # noqa: BLE001 - delivery is best effort
+            except Exception:
                 logger.warning("webhook delivery failed")

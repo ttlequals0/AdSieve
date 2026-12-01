@@ -12,10 +12,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 
-from app.api.errors import cached_json  # noqa: E402
-from app.core.database import SqliteDatabase  # noqa: E402
-from app.core.migrations import apply_migrations  # noqa: E402
-from app.services import catalog  # noqa: E402
+from app.api.errors import cached_json
+from app.core.database import SqliteDatabase
+from app.core.migrations import apply_migrations
+from app.services import catalog
 
 SEED = "0" * 64
 BODY = "Acme makes office supplies simple: order online, get free delivery in two days. "

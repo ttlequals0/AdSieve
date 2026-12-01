@@ -33,17 +33,17 @@ async def holders(db: SqliteDatabase) -> list[str]:
     )
     for table in tables:
         name = table["name"]
-        for column in await db.fetch_all(
-            f"PRAGMA table_info({name})"
-        ):  # noqa: S608 - interpolates fixed constants only, never input
-            sql = f'SELECT 1 AS hit FROM "{name}" WHERE lower(CAST("{column["name"]}" AS TEXT)) LIKE ?'  # noqa: S608 - interpolates fixed constants only, never input
+        for column in await db.fetch_all(f"PRAGMA table_info({name})"):
+            ident = '"{}"'.format(column["name"].replace('"', '""'))
+            table_ident = '"{}"'.format(name.replace('"', '""'))
+            sql = f"SELECT 1 AS hit FROM {table_ident} WHERE lower(CAST({ident} AS TEXT)) LIKE ?"  # noqa: S608 - identifiers come from this database's own schema and are quoted; the value is bound
             if await db.fetch_one(sql, [f"%{MARKER}%"]):
                 found.append(f"{name}.{column['name']}")
     return found
 
 
 def marked(text: str = TEXT) -> dict[str, Any]:
-    return body(text_template=text, intro_variants=[text[:60]], outro_variants=[text[-50:]])
+    return body(text_template=text, intro_variants=[text[:60]], outro_variants=[text[-60:]])
 
 
 async def test_a_takedown_leaves_the_hash_and_no_text_anywhere(

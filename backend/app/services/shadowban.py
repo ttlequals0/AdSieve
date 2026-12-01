@@ -174,7 +174,7 @@ async def _fill_other_hashes(db: Database, col: Actor, ident: str) -> None:
     """Rows stored before the other-mode hash existed get it from their text."""
     rows = await db.fetch_all(
         _sql(
-            "SELECT community_id, text_template, source_language FROM patterns "  # noqa: S608 - interpolates fixed constants only, never input
+            "SELECT community_id, text_template, source_language FROM patterns "
             "WHERE {col} = ?1 AND status = 'hidden' AND other_hash IS NULL",
             col,
         ),

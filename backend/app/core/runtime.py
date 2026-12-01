@@ -71,7 +71,7 @@ class LoopBackground:
 async def _swallow(work: Awaitable[None]) -> None:
     try:
         await work
-    except Exception:  # noqa: BLE001 - background work never fails a request
+    except Exception:
         return
 
 

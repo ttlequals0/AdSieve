@@ -58,7 +58,7 @@ class Trace:
 
     def __init__(self, db: SqliteDatabase) -> None:
         self.statements: list[str] = []
-        db._connection.set_trace_callback(self._record)  # noqa: SLF001
+        db._connection.set_trace_callback(self._record)
 
     def _record(self, sql: str) -> None:
         if WRITES.match(sql):
@@ -79,9 +79,9 @@ async def baseline_sql() -> str:
     lines += [
         f"DELETE FROM {t};"  # noqa: S608 - interpolates fixed constants only, never input
         for t in tables
-        if t not in SKIP_TABLES  # noqa: S608 - interpolates fixed constants only, never input
-    ]  # noqa: S608 - interpolates fixed constants only, never input
-    for line in db._connection.iterdump():  # noqa: SLF001
+        if t not in SKIP_TABLES
+    ]
+    for line in db._connection.iterdump():
         if line.startswith("INSERT INTO") and not any(s in line[:40] for s in SKIP_TABLES):
             lines.append(line)
     db.close()

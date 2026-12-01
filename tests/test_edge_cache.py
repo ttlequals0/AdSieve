@@ -152,7 +152,7 @@ async def test_out_of_range_cursors_and_limits_create_no_entries(
         await migrated_client.get("/v1/changes", params=params)
     cache = runtime.cache
     assert isinstance(cache, MemoryCache)
-    assert list(cache._items) == []  # noqa: SLF001
+    assert list(cache._items) == []
 
 
 async def test_the_below_floor_410_is_cached_with_the_short_lifetime(

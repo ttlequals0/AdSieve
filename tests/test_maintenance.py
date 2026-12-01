@@ -76,8 +76,8 @@ async def ids(db: SqliteDatabase, table: str) -> set[str]:
         r["community_id"]
         for r in await db.fetch_all(
             f"SELECT community_id FROM {table}"  # noqa: S608 - interpolates fixed constants only, never input
-        )  # noqa: S608 - interpolates fixed constants only, never input
-    }  # noqa: S608 - interpolates fixed constants only, never input
+        )
+    }
 
 
 async def test_hidden_patterns_past_retention_go_with_their_votes_and_change_rows(

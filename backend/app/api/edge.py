@@ -21,7 +21,7 @@ async def cached(
         return _response(status, body, control)
     try:
         hit = await runtime.cache.get(key)
-    except Exception:  # noqa: BLE001 - a broken cache is a miss, never a failed request
+    except Exception:
         hit = None
     if hit is not None:
         code, _, rest = hit.partition("\n")
@@ -31,7 +31,7 @@ async def cached(
     if store and status in (200, 410):
         try:
             await runtime.cache.put(key, f"{status}\n{control}\n{body}", ttl)
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
     return _response(status, body, control)
 

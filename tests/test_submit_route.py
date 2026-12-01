@@ -422,9 +422,9 @@ async def test_no_raw_identifiers_are_stored_or_logged(
         dump += json.dumps(
             await migrated_db.fetch_all(
                 f"SELECT * FROM {table}"  # noqa: S608 - interpolates fixed constants only, never input
-            ),  # noqa: S608 - interpolates fixed constants only, never input
-            default=str,  # noqa: S608 - interpolates fixed constants only, never input
-        )  # noqa: S608 - interpolates fixed constants only, never input
+            ),
+            default=str,
+        )
     for secret in (INSTANCE_A, IP_A):
         assert secret not in dump and secret not in caplog.text
 
