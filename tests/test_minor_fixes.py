@@ -56,7 +56,7 @@ async def test_a_flood_of_first_time_publishers_sends_five_webhooks_and_one_noti
         data = body(text_template=TEXT + f" Offer {n}.", sponsor="Unlisted Co", sponsor_aliases=[])
         data["text_template"] = data["text_template"].replace("Acme", "Unlisted Co")
         data["intro_variants"] = [data["text_template"][:60]]
-        data["outro_variants"] = [data["text_template"][-50:]]
+        data["outro_variants"] = []
         assert (
             await post(migrated_client, data, f"{n + 1:064x}", f"192.0.2.{n + 1}")
         ).status_code == 201

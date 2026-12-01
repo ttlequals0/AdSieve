@@ -10,8 +10,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
 
+from app.api.attempt_route import AttemptRoute
 from app.api.deps import (
-    charge_attempt,
     get_id_factory,
     get_notifier,
     get_now,
@@ -26,13 +26,12 @@ from app.models.patterns import PatternSubmission, SubmitResponse
 from app.services.notifications import Notifier
 from app.services.submit import submit_pattern
 
-router = APIRouter()
+router = APIRouter(route_class=AttemptRoute)
 
 
 @router.post(
     "/patterns",
     operation_id="submit_pattern",
-    dependencies=[Depends(charge_attempt)],
     status_code=201,
     response_model=SubmitResponse,
     responses={

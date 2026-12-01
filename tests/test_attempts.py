@@ -90,3 +90,19 @@ async def test_the_counter_resets_with_the_window(
     assert (await post(migrated_client, body(text_template="x" * 49))).status_code == 429
     app.dependency_overrides[get_now] = lambda: NOW + timedelta(days=1)
     assert (await post(migrated_client, body(text_template="x" * 49))).status_code == 422
+
+
+async def test_malformed_json_is_counted_before_the_body_is_parsed(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    from tests.write_helpers import headers
+
+    sent = {**headers(), "content-type": "application/json"}
+    cid = await publish(migrated_client)
+    await migrated_db.execute("DELETE FROM rate_counters")
+    for path in ("/v1/patterns", f"/v1/patterns/{cid}/vote"):
+        response = await migrated_client.post(path, content=b"{not json", headers=sent)
+        assert response.status_code == 422
+    assert await attempts(migrated_db) == 2
+    assert (await vote(migrated_client, cid, "up", (INSTANCE_A, IP_A))).status_code == 200
+    assert await attempts(migrated_db) == 3
