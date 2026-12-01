@@ -77,7 +77,7 @@ async def remove_pattern(
     responses=error_responses(401, 404, 409, 422),
 )
 async def restore_pattern(community_id: PatternId, db: Db, now: Now) -> JSONResponse:
-    """Republish a removed pattern and clear its counted strikes."""
+    """Republish a removed pattern, clear its counted strikes and lock it."""
     return reply({"pattern": await moderation.restore_pattern(db, community_id, iso(now))})
 
 

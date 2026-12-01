@@ -35,11 +35,12 @@ TAKEDOWN_HASH_SQL = (
 LOG_REMOVAL_SQL = strikes.LOG_REMOVAL.replace("?6", "?2")
 RESTORE_SQL = (
     "UPDATE patterns SET status = 'active', removal_reason = NULL, removed_at = NULL, "
-    "removal_note = NULL, counted_strikes = 0 WHERE community_id = ?1 AND status = 'removed' "
+    "removal_note = NULL, counted_strikes = 0, locked = 1 WHERE community_id = ?1 AND status = 'removed' "
     "AND removal_reason <> 'takedown' RETURNING community_id"
 )
+# A restore clears the strikes for good: earlier downvotes are void and the pattern is locked.
 CLEAR_STRIKES_SQL = (
-    "UPDATE votes SET counted = 0 WHERE community_id = ?1 "
+    "UPDATE votes SET counted = 0, void = 1 WHERE community_id = ?1 AND value = 'down' "
     "AND (SELECT status FROM patterns WHERE community_id = ?1) = 'active'"
 )
 LOG_UPSERT_SQL = (

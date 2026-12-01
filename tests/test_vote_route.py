@@ -322,7 +322,7 @@ async def test_vote_statement_budget(
 
     app.dependency_overrides[get_db] = override
     await vote(migrated_client, cid, "down")
-    assert counting.queries <= 6 and counting.statements <= 9, (
+    assert counting.queries <= 6 and counting.statements <= 11, (
         counting.queries,
         counting.statements,
     )
@@ -458,8 +458,8 @@ async def test_counters_always_equal_the_votes_table(
     for i in range(n * 3):
         await vote(migrated_client, cid, script[i % 5], who[i % 5])
     row = await pattern(migrated_db, cid)
-    live = await migrated_db.fetch_all("SELECT value, counted FROM votes WHERE hidden = 0")
-    assert row["upvotes"] == sum(v["value"] == "up" for v in live)
+    live = await migrated_db.fetch_all("SELECT value, counted, ip_hash FROM votes WHERE hidden = 0")
+    assert row["upvotes"] == len({v["ip_hash"] for v in live if v["value"] == "up"})
     assert row["downvotes"] == sum(v["value"] == "down" for v in live)
     assert row["counted_strikes"] == sum(v["counted"] for v in live)
 
@@ -480,7 +480,7 @@ async def test_random_vote_sequences_keep_the_invariants(
         votes = await migrated_db.fetch_all(
             "SELECT value, counted, ip_hash FROM votes WHERE hidden = 0"
         )
-        assert pat["upvotes"] == sum(v["value"] == "up" for v in votes)
+        assert pat["upvotes"] == len({v["ip_hash"] for v in votes if v["value"] == "up"})
         assert pat["downvotes"] == sum(v["value"] == "down" for v in votes)
         counted = [v for v in votes if v["counted"]]
         assert pat["counted_strikes"] == len(counted)

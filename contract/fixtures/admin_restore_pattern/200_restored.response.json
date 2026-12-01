@@ -29,7 +29,7 @@
       "upvotes": 4,
       "status": "active",
       "removal_reason": null,
-      "locked": false,
+      "locked": true,
       "submitter": "84417ae018498988190aa90073a1ca79a39da12f6b9833f45c2c51995e570d30",
       "sponsor_match": "unknown",
       "canonical_hash": "b0d8267e95bd32949727110cec94c9cfbf86da7ae20243f0e86fb86b0eae96db",

@@ -117,9 +117,11 @@ async def test_restore_clears_counted_strikes_and_republishes(
         0,
         None,
     )
+    assert pattern["locked"] is True  # a restore locks, so the same voters cannot undo it
     assert await migrated_db.fetch_all("SELECT counted FROM votes") == [{"counted": 0}] * 3
     assert await feed(migrated_client) == [("upsert", cid)]
-    # Two fresh strikes are not enough; three are, as before.
+    # Unlocked, the earlier downvotes stay cleared: three fresh strikes are needed.
+    await admin(migrated_client, "DELETE", f"/admin/patterns/{cid}/lock")
     await vote(migrated_client, cid, "down", F)
     await vote(migrated_client, cid, "down", (INSTANCE_A, IP_A))
     assert (await row(migrated_db, cid))["status"] == "active"

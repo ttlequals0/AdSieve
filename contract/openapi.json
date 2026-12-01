@@ -1661,7 +1661,7 @@
   "info": {
     "description": "Community pattern server for MinusPod",
     "title": "AdSieve",
-    "version": "0.5.0"
+    "version": "0.6.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -2307,7 +2307,7 @@
     },
     "/admin/patterns/{community_id}/restore": {
       "post": {
-        "description": "Republish a removed pattern and clear its counted strikes.",
+        "description": "Republish a removed pattern, clear its counted strikes and lock it.",
         "operationId": "admin_restore_pattern",
         "parameters": [
           {

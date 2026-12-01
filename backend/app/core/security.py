@@ -52,7 +52,9 @@ def reduce_ip(ip: str) -> str:
     if isinstance(address, ipaddress.IPv6Address):
         if address.ipv4_mapped is not None:
             return str(address.ipv4_mapped)
-        return str(ipaddress.IPv6Network((address, IPV6_NETWORK_BITS), strict=False).network_address)
+        return str(
+            ipaddress.IPv6Network((address, IPV6_NETWORK_BITS), strict=False).network_address
+        )
     return str(address)
 
 

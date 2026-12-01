@@ -20,13 +20,8 @@ Actor = Literal["submitter_id", "ip_hash"]
 
 # ?1 actor value, ?2 now, ?3 strike threshold. Patterns an actor has a vote on.
 THEIR_PATTERNS = "(SELECT community_id FROM votes WHERE {col} = ?1)"
-RECOUNT = (
-    "UPDATE patterns SET "
-    "upvotes = (SELECT COUNT(*) FROM votes v WHERE v.community_id = patterns.community_id AND v.value = 'up' AND v.hidden = 0), "
-    "downvotes = (SELECT COUNT(*) FROM votes v WHERE v.community_id = patterns.community_id AND v.value = 'down' AND v.hidden = 0), "
-    "counted_strikes = (SELECT COUNT(*) FROM votes v WHERE v.community_id = patterns.community_id AND v.counted = 1 AND v.hidden = 0) "
-    "WHERE community_id IN " + THEIR_PATTERNS
-)
+SETTLE_SCOPE = "votes.community_id IN " + THEIR_PATTERNS
+RECOUNT = strikes.recount("patterns.community_id IN " + THEIR_PATTERNS)
 # A removal made only of the banned actor's strikes is undone once they stop counting.
 UNDO_STRIKE_PREDICATE = (
     "status = 'removed' AND removal_reason = 'strikes' AND counted_strikes < ?3 "
@@ -46,18 +41,9 @@ RESTORABLE = (
     "AND q.source_language = patterns.source_language AND q.sponsor_key = patterns.sponsor_key "
     "AND q.status <> 'hidden') "
     "AND NOT EXISTS (SELECT 1 FROM submitters s WHERE s.public_id = patterns.submitter_id AND s.shadowbanned = 1) "
-    "AND NOT EXISTS (SELECT 1 FROM ip_bans b WHERE b.ip_hash = patterns.ip_hash)"
-)
-# After an unban a downvote counts again if it passes the same tests as a fresh one.
-RECOUNT_VOTES = (
-    "UPDATE votes SET counted = 1 WHERE {col} = ?1 AND value = 'down' AND hidden = 0 AND counted = 0 "
-    "AND (SELECT status FROM patterns WHERE community_id = votes.community_id) = 'active' "
-    "AND (SELECT locked FROM patterns WHERE community_id = votes.community_id) = 0 "
-    "AND NOT EXISTS (SELECT 1 FROM submitters s WHERE s.public_id = votes.submitter_id AND s.shadowbanned = 1) "
-    "AND NOT EXISTS (SELECT 1 FROM ip_bans b WHERE b.ip_hash = votes.ip_hash) "
-    "AND NOT EXISTS (SELECT 1 FROM votes o WHERE o.community_id = votes.community_id "
-    "AND o.ip_hash = votes.ip_hash AND o.value = 'down' AND o.counted = 1 AND o.hidden = 0 "
-    "AND o.submitter_id <> votes.submitter_id)"
+    "AND NOT EXISTS (SELECT 1 FROM ip_bans b WHERE b.ip_hash = patterns.ip_hash) "
+    "AND NOT EXISTS (SELECT 1 FROM takedown_hashes t WHERE t.canonical_hash = patterns.canonical_hash) "
+    "AND patterns.removed_at IS NULL"
 )
 STRIKE_REMOVAL = (
     "UPDATE patterns SET status = 'removed', removal_reason = 'strikes', removed_at = ?2 "
@@ -102,9 +88,7 @@ def _ban(
     params = [ident, now, threshold]
     statements: list[Statement] = [
         stamp,
-        strikes.numbered(
-            _sql("UPDATE votes SET counted = 0 WHERE {col} = ?1 AND counted = 1", col), params
-        ),
+        *[strikes.numbered(_sql(sql, col), params) for sql in strikes.settle(SETTLE_SCOPE)],
         strikes.numbered(_sql(RECOUNT, col), params),
         strikes.numbered(LOG_UPSERT_WHERE + _sql(UNDO_STRIKE_PREDICATE, col), params),
         strikes.numbered(
@@ -173,7 +157,7 @@ def _unban(
         )
         positions["restored"] = len(statements) - 1
     statements += [
-        strikes.numbered(_sql(RECOUNT_VOTES, col), params),
+        *[strikes.numbered(_sql(sql, col), params) for sql in strikes.settle(SETTLE_SCOPE)],
         strikes.numbered(_sql(RECOUNT, col), params),
         strikes.numbered(_sql(STRIKE_REMOVAL, col), params),
         strikes.numbered(_sql(LOG_STRIKE_REMOVAL, col), params),
