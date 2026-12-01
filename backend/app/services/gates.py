@@ -88,21 +88,6 @@ def _name_re(terms: tuple[str, ...]) -> re.Pattern[str]:
     return re.compile("|".join(parts))
 
 
-_TLD_RE = re.compile(r"\.(?:com|org|net|co|io|fm|tv|ai)$", re.IGNORECASE)
-
-
-def spoken_forms(names: list[str]) -> list[str]:
-    """The names plus each without a trailing domain suffix: "Public.com" is said "Public"."""
-    return [*names, *(_TLD_RE.sub("", n) for n in names if _TLD_RE.search(n))]
-
-
-def variant_names(category: Category, sponsor: str | None, aliases: list[str]) -> list[str]:
-    """The names a variant may carry to tie it to the sponsor; none for a show-only category."""
-    if category in SHOW_ONLY_CATEGORIES:
-        return []
-    return spoken_forms([sponsor or "", *aliases])
-
-
 def names_in_text(names: list[str], text: str) -> bool:
     terms = tuple(sorted({n.strip() for n in names if n and n.strip()}))
     return bool(terms) and _name_re(terms).search(text) is not None
@@ -120,18 +105,25 @@ def _seed_index() -> tuple[dict[str, int], dict[str, int]]:
 def sponsor_name_problem(name: str, language: str) -> str | None:
     """Why a sponsor name is a common word, or None. A name on the seed list is always fine."""
     by_name, _ = _seed_index()
-    if name.strip().lower() in by_name or not common_words.is_common(name, language):
+    if name.strip().lower() in by_name:
         return None
-    return "sponsor is a common word, not a name"
+    if any(common_words.is_common(form, language) for form in common_words.forms(name)):
+        return "sponsor is a common word, not a name"
+    return None
 
 
 def alias_problem(alias: str, sponsor: str, language: str) -> str | None:
-    """Why an alias is a common word, or None. A known alias of a listed sponsor is always fine."""
+    """Why an alias is too short or a common word, or None. A seed alias of its sponsor is fine."""
     by_name, by_alias = _seed_index()
     key = alias.strip().lower()
     if key in by_alias and by_alias[key] == by_name.get(sponsor.strip().lower()):
         return None
-    if common_words.is_common(alias, language):
+    if len(key) < common_words.MIN_ALIAS_CHARS:
+        return f"sponsor alias is shorter than {common_words.MIN_ALIAS_CHARS} characters"
+    forms = common_words.forms(alias)
+    if any(common_words.is_common(f, language) for f in forms) or not all(
+        common_words.has_real_word(f) for f in forms
+    ):
         return "sponsor alias is a common word, not a name"
     return None
 
@@ -197,17 +189,14 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
 
     # Variants
     category = sub.category or Category.sponsor
-    names = variant_names(category, sub.sponsor, sub.sponsor_aliases)
     if digest != EMPTY_HASH and not any(r.code == ErrorCode.characters for r in reasons):
         template = similarity.tokens_of(canonical, language)
-        for field, items, intro in (
-            ("intro_variants", sub.intro_variants, True),
-            ("outro_variants", sub.outro_variants, False),
+        for field, items in (
+            ("intro_variants", sub.intro_variants),
+            ("outro_variants", sub.outro_variants),
         ):
             for item in items:
-                why = variants.problem(
-                    item, template, language, intro, bool(names) and names_in_text(names, item)
-                )
+                why = variants.problem(item, template, language)
                 if why:
                     reasons.append(_reason(ErrorCode.variants, field, f"a variant {why}"))
                     break

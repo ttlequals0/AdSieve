@@ -89,34 +89,26 @@ async def test_cjk_variants_follow_the_same_rule(migrated_client: AsyncClient) -
 
 
 def test_the_rule_in_numbers() -> None:
-    assert (variants.MIN_VARIANT_CHARS, variants.MIN_MATCH_PERCENT) == (20, 60)
-    assert (variants.MARGIN_WORDS, variants.MARGIN_CHUNKS) == (4, 8)
-    assert variants.MIN_ANYWHERE_PERCENT == 30
+    assert variants.MIN_VARIANT_CHARS == 20
+    assert (variants.MIN_DISTINCT_WORDS, variants.MIN_DISTINCT_CHUNKS) == (3, 6)
+    assert variants.MIN_OVERLAP_PERCENT == 30
     template = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike"
     tokens = variants.similarity.tokens(template, "en")
 
-    def check(variant: str, intro: bool = True, names: bool = False) -> str | None:
-        return variants.problem(variant, tokens, "en", intro, names)
+    def check(variant: str) -> str | None:
+        return variants.problem(variant, tokens, "en")
 
     # Length: 19 characters refused, 20 accepted.
     assert check("alpha bravo charlie")  # 19
     assert check("alpha bravo charlie ") is not None  # trims to 19
     assert check("alpha bravo charlie d") is None  # 21
-    # Window: three of five distinct words is 60 percent; fewer needs another tie to the text.
-    assert check("alpha bravo charlie uniform victor") is None
-    assert check("alpha uniform victor whiskey yankee") is not None  # 1 of 5...
-    assert (
-        check("alpha uniform victor whiskey yankee", names=True) is None
-    )  # ...unless it names the sponsor
-    # Anywhere: 30 percent of the distinct words occurring in the text is enough, 20 is not.
-    assert check("lima mike kilo victor whiskey yankee xray zulu", intro=True) is None  # 3 of 8
-    assert check("lima mike uniform victor whiskey yankee xray zulu", intro=True) is not None  # 2
-    # The window is the word count plus a margin of four from the start (intro) or end (outro).
-    assert check("golf hotel india xray yankee", intro=True) is None
-    assert (
-        check("hotel india juliet kilo yankee", intro=True) is None
-    )  # in the text elsewhere (4 of 5)
-    assert check("kilo lima mike xray yankee", intro=False) is None
+    # Overlap anywhere in the text, counted over distinct words: 3 of 8 passes, 2 of 8 does not.
+    assert check("lima mike kilo victor whiskey yankee xray zulu") is None
+    assert check("lima mike uniform victor whiskey yankee xray zulu") is not None
+    # Repeats do not inflate it: one real word and padding.
+    assert check("alpha alpha alpha alpha victor whiskey yankee") is not None
+    # Position does not matter: the end offered as an opening is as related as the start.
+    assert check("kilo lima mike victor whiskey") is None
 
 
 @pytest.mark.parametrize(
@@ -281,3 +273,54 @@ async def test_what_the_server_cannot_tell_apart_is_accepted(migrated_client: As
         "outro_variants": [],
     }
     assert (await post(migrated_client, body(**show), INSTANCE_C, IP_C)).status_code == 201
+
+
+async def test_naming_the_sponsor_does_not_stand_in_for_overlap(
+    migrated_client: AsyncClient,
+) -> None:
+    unrelated = "Thanks to Acme for listening every single week, folks."
+    reasons = await refused(migrated_client, body(intro_variants=[unrelated]))
+    assert (reasons[0]["code"], "does not match the text") == (
+        "variants",
+        reasons[0]["message"].split("variant ", 1)[1],
+    )
+
+
+@pytest.mark.parametrize("alias", ["show.com", "the.io", "Podcast.fm", "today.co"])
+async def test_a_common_word_behind_a_domain_suffix_is_refused(
+    migrated_client: AsyncClient, alias: str
+) -> None:
+    assert await sponsor_reasons(migrated_client, sponsor_aliases=[alias]) == [
+        ("sponsor_name", "sponsor_aliases")
+    ]
+
+
+@pytest.mark.parametrize("language", ["es", "de", "fr", "pt", "ja", "xx"])
+@pytest.mark.parametrize("alias", ["the", "and", "show", "episode"])
+async def test_a_declared_language_does_not_let_a_common_word_through(
+    migrated_client: AsyncClient, language: str, alias: str
+) -> None:
+    reasons = await sponsor_reasons(
+        migrated_client, source_language=language, sponsor_aliases=[alias]
+    )
+    assert ("sponsor_name", "sponsor_aliases") in reasons
+
+
+@pytest.mark.parametrize(
+    ("language", "alias"), [("es", "de la"), ("de", "und der"), ("fr", "le la")]
+)
+async def test_the_stopwords_of_the_declared_language_are_common_too(
+    migrated_client: AsyncClient, language: str, alias: str
+) -> None:
+    reasons = await sponsor_reasons(
+        migrated_client, source_language=language, sponsor_aliases=[alias]
+    )
+    assert ("sponsor_name", "sponsor_aliases") in reasons
+
+
+async def test_an_alias_needs_a_minimum_length_and_a_real_word(
+    migrated_client: AsyncClient,
+) -> None:
+    assert ("sponsor_name", "sponsor_aliases") in await sponsor_reasons(
+        migrated_client, sponsor_aliases=["Ac"]
+    )

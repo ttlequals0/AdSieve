@@ -11,15 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from app.models.common import Category
 from app.services import similarity, variants
-from app.services.gates import (
-    alias_problem,
-    names_in_text,
-    primary_language,
-    sponsor_name_problem,
-    variant_names,
-)
+from app.services.gates import alias_problem, primary_language, sponsor_name_problem
 from app.utils import shared_rules as rules
 
 MINUSPOD = Path(os.environ.get("MINUSPOD_DIR", "/nonexistent-set-MINUSPOD_DIR"))
@@ -44,31 +37,21 @@ def test_genuine_variants_pass_and_the_few_that_fail_are_defective() -> None:
         language = primary_language(str(pattern.get("source_language") or "en"))
         text = str(pattern["text_template"])
         template = similarity.tokens_of(rules.canonicalize_for_dedupe(text, language), language)
-        names = variant_names(
-            Category(pattern.get("category") or "sponsor"),
-            pattern.get("sponsor"),  # type: ignore[arg-type]
-            list(pattern.get("sponsor_aliases") or []),  # type: ignore[call-overload]
-        )
-        for field, intro in (("intro_variants", True), ("outro_variants", False)):
+        for field in ("intro_variants", "outro_variants"):
             for variant in list(pattern.get(field) or [])[:VARIANT_CAP]:  # type: ignore[call-overload]
                 total += 1
-                why = variants.problem(
-                    variant,
-                    template,
-                    language,
-                    intro,
-                    bool(names) and names_in_text(names, variant),
-                )
+                why = variants.problem(variant, template, language)
                 if why:
                     seen[why] += 1
     assert total == 601
-    # Defective by any reading: under 20 characters (one is empty), under 3 distinct words, or
-    # text that shares under 30 percent of its words with the pattern and names no sponsor.
+    # Under 20 characters (one is empty) or under 3 distinct words are defective. The 21 that share
+    # under 30 percent of their words with the text are mostly real ad reads merged in from other
+    # episodes: a maintainer decision (see the report), pinned so the rule cannot drift unseen.
     assert seen == Counter(
         {
             "is shorter than 20 characters": 6,
             "has too few distinct words": 1,
-            "does not match the text": 8,
+            "does not match the text": 21,
         }
     )
 
