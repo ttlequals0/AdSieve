@@ -37,6 +37,16 @@ pinned version in the same change.
 Clients ignore response fields they do not know. The server refuses request
 fields it does not know.
 
+## Conventions
+
+- Writes carry the private instance ID in the `X-Instance-ID` header, 64
+  lowercase hex characters. Reads carry none.
+- A language tag is accepted in MinusPod's shape (`en`, `yue`, `pt-BR`). The
+  server stores and returns the lowercased primary subtag.
+- `GET /v1/changes` pages hold at most 100 changes, and 100 is the default.
+  Edge caching keys on `since` and `limit`, so a client should send one fixed
+  limit.
+
 ## Versioning
 
 - Patch: wording, descriptions, new fixtures for existing behavior.

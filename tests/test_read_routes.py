@@ -76,6 +76,8 @@ async def seed_for(
     else:
         await seed.set_setting(db, "ad_scopes_version", str(body["ad_scopes_version"]))
         await seed.set_setting(db, "ad_scopes_published_at", body["published_at"])
+        await db.execute("DELETE FROM ad_scope_platforms")
+        await db.execute("DELETE FROM ad_scope_networks")
         for kind, key in (("ad_platform", "ad_platforms"), ("network", "networks")):
             for i, item in enumerate(body[key]):
                 await seed.put_scope(db, kind, item, i)
@@ -185,7 +187,7 @@ async def test_cache_headers(migrated_client: AsyncClient) -> None:
     assert delta.headers["cache-control"] == "public, max-age=60"
     scopes = await migrated_client.get("/v1/ad-scopes")
     assert scopes.headers["cache-control"] == "public, max-age=300"
-    assert scopes.json()["ad_platforms"] == [] and scopes.json()["ad_scopes_version"] == 1
+    assert scopes.json()["ad_scopes_version"] == 1
 
 
 async def test_candidate_scopes_are_not_published(
@@ -198,9 +200,12 @@ async def test_candidate_scopes_are_not_published(
         "added_in": 1,
         "retired": False,
     }
-    await seed.put_scope(migrated_db, "network", entry, 0)
-    await migrated_db.execute("UPDATE ad_scope_networks SET status = 'candidate'")
-    assert (await migrated_client.get("/v1/ad-scopes")).json()["networks"] == []
+    await seed.put_scope(migrated_db, "network", entry, 99)
+    await migrated_db.execute(
+        "UPDATE ad_scope_networks SET status = 'candidate' WHERE id = 'example_media'"
+    )
+    served = (await migrated_client.get("/v1/ad-scopes")).json()["networks"]
+    assert "example_media" not in {n["id"] for n in served} and len(served) == 16
 
 
 PLANS = {

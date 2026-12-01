@@ -1,13 +1,15 @@
 """Turn MinusPod's bundled community patterns into SQL for the server database.
 
     uv run python scripts/import_seed_patterns.py /path/to/MinusPod \
-        [--out seed.sql] [--fill-language en]
+        --fill-language en [--out seed.sql]
 
+The 197 bundled patterns are all English and carry no source_language, so the
+documented command passes `--fill-language en`. The flag is explicit on purpose:
+without it a pattern with no language is skipped and reported, never defaulted.
 Writes one INSERT per pattern plus its change log row, for a later
-`pywrangler d1 execute --file seed.sql`. It never contacts Cloudflare. Nothing
-is fixed silently: a pattern with no language is skipped unless --fill-language
-is given, and any pattern that fails a shared rule is skipped. The JSON report
-on stdout lists every problem by community_id.
+`pywrangler d1 execute --file seed.sql`. It never contacts Cloudflare. Any
+pattern that fails a shared rule is skipped. The JSON report on stdout lists
+every problem by community_id.
 """
 
 import argparse
@@ -192,12 +194,16 @@ def main() -> int:
     parser.add_argument("minuspod", type=Path)
     parser.add_argument("--out", type=Path, default=Path("seed.sql"))
     parser.add_argument(
-        "--fill-language", default=None, help="language for patterns that have none"
+        "--fill-language",
+        default=None,
+        help="language for patterns that have none; the bundled 197 are English, so pass en",
     )
     args = parser.parse_args()
     rows, report = build_rows(args.minuspod, args.fill_language)
     args.out.write_text(render_sql(rows), encoding="utf-8")
     print(json.dumps(report, indent=2, ensure_ascii=True))
+    if report["no_language"] and not args.fill_language:
+        print("patterns with no language were skipped; pass --fill-language en", file=sys.stderr)
     return 0 if len(rows) == report["read"] else 2
 
 

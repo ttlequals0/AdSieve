@@ -1,7 +1,8 @@
 # Migrations
 
 Plain SQL files for D1, applied in name order: `0001_identity_and_scopes.sql`,
-`0002_patterns_and_changes.sql`, `0003_votes_and_rate_limits.sql`.
+`0002_patterns_and_changes.sql`, `0003_votes_and_rate_limits.sql`,
+`0004_seed_ad_scopes.sql`.
 
 D1 is SQLite, so the same files run against the in-memory database the tests
 use (`app.core.migrations.apply_migrations`). Apply them to D1 with:
@@ -22,3 +23,24 @@ Rules for D1:
 
 The schema follows [docs/design.md](../docs/design.md), "Decision: data
 model". Choices the design leaves open are marked `open:` in the SQL.
+
+## Seed data
+
+`0004_seed_ad_scopes.sql` publishes MinusPod's built-in lists: 16 networks and
+10 ad platforms, with the ids, signatures and order of MinusPod's
+`src/ad_scope_seed.py`. The display names are AdSieve's own. A test compares
+the seeded rows with that file when a MinusPod checkout is present, and with
+a pinned copy otherwise.
+
+The 197 bundled community patterns are not a migration. Import them once, after
+the migrations, with the language stated on the command line:
+
+```bash
+uv run python scripts/import_seed_patterns.py /path/to/MinusPod --fill-language en --out seed.sql
+uv run pywrangler d1 execute adsieve --file seed.sql
+```
+
+All 197 are English and carry no `source_language`. `--fill-language en` sets it.
+Without the flag the script skips every pattern that has no language and says
+so. The first command writes SQL and contacts nothing. The second runs against
+the local database unless `--remote` is added.

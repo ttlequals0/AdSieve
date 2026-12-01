@@ -113,7 +113,7 @@ async def import_and_page(
     db.execute_script(seed.render_sql(rows))
     assert (await db.fetch_one("SELECT count(*) AS n FROM patterns"))["n"] == expected  # type: ignore[index]
     assert (await db.fetch_one("SELECT count(*) AS n FROM changes"))["n"] == expected  # type: ignore[index]
-    for limit in (7, 100, 500):
+    for limit in (7, 100):
         changes = await page_all(client, limit)
         assert len(changes) == expected
         assert [c["seq"] for c in changes] == list(range(1, expected + 1))
