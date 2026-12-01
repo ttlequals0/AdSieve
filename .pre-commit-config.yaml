@@ -12,12 +12,12 @@ repos:
     rev: 24.10.0
     hooks:
       - id: black
-        files: ^backend/
+        files: ^(backend|tests|scripts)/
         language_version: python3
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.8.3
     hooks:
       - id: ruff
-        files: ^backend/
+        files: ^(backend|tests|scripts)/
         args: [--fix]

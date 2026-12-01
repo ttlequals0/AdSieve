@@ -94,7 +94,7 @@ backend/
   entry.py        Worker entry point
   app/            FastAPI app: api/, core/, models/, services/, utils/
   migrations/     SQL files for D1
-  tests/
+tests/            pytest suite and shared-rules vectors
 jobs/             scheduled jobs that run outside the Worker
 docs/
 ```

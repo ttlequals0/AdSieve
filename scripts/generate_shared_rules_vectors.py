@@ -1,4 +1,4 @@
-"""Regenerate backend/tests/vectors/*.json from MinusPod's own functions.
+"""Regenerate tests/vectors/*.json from MinusPod's own functions.
 
     PYTHONPATH=/path/to/MinusPod/src /path/to/MinusPod/.venv/bin/python \
         scripts/generate_shared_rules_vectors.py /path/to/MinusPod
@@ -20,7 +20,7 @@ from community_text_rules import clean, validate_name_chars, validate_sponsor_na
 from utils.pattern_similarity import canonicalize_for_dedupe
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT_DIR = ROOT / "backend" / "tests" / "vectors"
+OUT_DIR = ROOT / "tests" / "vectors"
 RULES_FILE = ROOT / "backend" / "app" / "utils" / "shared_rules.py"
 
 LONG_PATTERN = (

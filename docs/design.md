@@ -128,7 +128,7 @@ backend/
     services/        gates, sanitize, strikes, rate_limits, notifications
     utils/
   migrations/        SQL files for D1
-  tests/
+tests/               pytest suite, kept out of the Worker bundle
 jobs/                backup, mirror export, dedupe, ad scope refresh
 docs/
 assets/
@@ -1175,8 +1175,6 @@ submission opens.
   takes 3 bytes per character triples that, so 16 KB stays.
 - Deploy the skeleton and measure CPU time per request on the free tier
   before building further.
-- The Worker bundle currently includes `backend/tests/`. Exclude it from the
-  deploy.
 - Measure real pattern sizes on the live instance before fixing the 16 KB
   request cap. Take the largest serialized submission payload (text, variants,
   aliases, tags) across all local patterns, and the 95th percentile. Set the

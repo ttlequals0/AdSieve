@@ -3,7 +3,7 @@ Rules that MinusPod and AdSieve must apply identically.
 
 Dedupe canonicalization and its hash, the character rules for shared text, and
 the sponsor name rule. Standard library only, so the same file is vendored into
-both repositories; the test vectors in backend/tests/vectors pin the behaviour.
+both repositories; the shared test vectors pin the behaviour.
 Ported from MinusPod's `community_text_rules.py` and `utils/pattern_similarity.py`.
 Reasons are returned as strings, None means the input passes.
 """

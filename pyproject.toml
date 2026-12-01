@@ -64,7 +64,7 @@ warn_return_any = true
 warn_unused_configs = true
 
 [tool.pytest.ini_options]
-testpaths = ["backend/tests"]
+testpaths = ["tests"]
 pythonpath = ["backend"]
 python_files = ["test_*.py", "*_test.py"]
 asyncio_mode = "auto"
