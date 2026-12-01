@@ -155,43 +155,29 @@ async def test_a_ban_undoes_a_strike_removal_only_when_the_other_hash_is_known(
     p = await publish(migrated_client)
     for who in ((INSTANCE_A, IP_A), D, E):
         await vote(migrated_client, p, "down", who)
+    known = (await pattern(migrated_db, p))["other_hash"]
     await migrated_db.execute("UPDATE patterns SET other_hash = NULL")
     await ban(migrated_client, INSTANCE_A)
     assert (await pattern(migrated_db, p))["status"] == "removed"
-    filled = await admin(migrated_client, "POST", "/admin/maintenance/other-hashes")
-    assert filled.json() == {"filled": 1, "remaining": 0}
-    assert (await pattern(migrated_db, p))["other_hash"] is not None
+    await migrated_db.execute("UPDATE patterns SET other_hash = ?", [known])
     await admin(
         migrated_client, "POST", f"/admin/submitters/{pub(D[0])}/shadowban", {"banned": True}
     )
     assert (await pattern(migrated_db, p))["status"] == "active"
 
 
-async def test_the_fill_is_idempotent_and_runs_on_the_schedule(
+async def test_an_admin_restore_waits_for_the_other_hash(
     migrated_client: AsyncClient, migrated_db: SqliteDatabase
 ) -> None:
-    from datetime import timedelta
-
-    from app.services import maintenance
-    from tests.write_helpers import NOW
-
-    await publish(migrated_client)
+    p = await publish(migrated_client)
+    await admin(migrated_client, "POST", f"/admin/patterns/{p}/remove", {"reason": "abuse"})
+    known = (await pattern(migrated_db, p))["other_hash"]
     await migrated_db.execute("UPDATE patterns SET other_hash = NULL")
-    again = [
-        await admin(migrated_client, "POST", "/admin/maintenance/other-hashes") for _ in range(2)
-    ]
-    assert [r.json() for r in again] == [
-        {"filled": 1, "remaining": 0},
-        {"filled": 0, "remaining": 0},
-    ]
-    await migrated_db.execute("UPDATE patterns SET other_hash = NULL")
-    await maintenance.run_scheduled(
-        migrated_db, maintenance.RETENTION_CRON, NOW + timedelta(days=1)
-    )
-    left = await migrated_db.fetch_one(
-        "SELECT COUNT(*) AS n FROM patterns WHERE other_hash IS NULL"
-    )
-    assert left == {"n": 0}
+    refused = await admin(migrated_client, "POST", f"/admin/patterns/{p}/restore")
+    assert refused.status_code == 409 and "seed import" in refused.json()["message"]
+    assert (await pattern(migrated_db, p))["status"] == "removed"
+    await migrated_db.execute("UPDATE patterns SET other_hash = ?", [known])
+    assert (await admin(migrated_client, "POST", f"/admin/patterns/{p}/restore")).status_code == 200
 
 
 async def test_an_admin_restore_does_not_publish_text_removed_elsewhere(

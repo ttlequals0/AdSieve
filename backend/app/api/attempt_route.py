@@ -22,6 +22,8 @@ async def _resolve(request: Request, dependency: Callable[..., Any]) -> Any:
 
 
 class AttemptRoute(APIRoute):
+    gate_reasons = False  # a 422 on this route lists gate reasons instead of a plain refusal
+
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         handler = super().get_route_handler()
 
@@ -35,3 +37,7 @@ class AttemptRoute(APIRoute):
             return await handler(request)
 
         return charged
+
+
+class SubmitRoute(AttemptRoute):
+    gate_reasons = True

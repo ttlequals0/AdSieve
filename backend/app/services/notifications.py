@@ -15,6 +15,7 @@ from typing import Any, Protocol
 from pydantic import SecretStr
 
 from app.core.runtime import Background, HttpSender
+from app.utils.clock import iso
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +83,7 @@ class WebhookNotifier:
         safe = {k: escape_text(v) if isinstance(v, str) else v for k, v in fields.items()}
         payload = {
             "event": event,
-            "timestamp": self._clock().strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "timestamp": iso(self._clock()),
             **safe,
         }
         body = json.dumps(payload).encode("utf-8")

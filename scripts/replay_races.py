@@ -7,7 +7,6 @@ import argparse
 import asyncio
 import json
 import logging
-import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
@@ -20,7 +19,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT))
 
-from replay_fixtures import baseline_sql, d1_execute  # noqa: E402
+from replay_fixtures import baseline_sql, d1_execute, d1_run  # noqa: E402
 from tests.test_submit_route import TEXT, body  # noqa: E402
 
 
@@ -29,24 +28,7 @@ def who(n: int) -> dict[str, str]:
 
 
 def query(sql: str) -> list[dict[str, Any]]:
-    done = subprocess.run(
-        [
-            "uv",
-            "run",
-            "pywrangler",
-            "d1",
-            "execute",
-            "adsieve",
-            "--local",
-            "--command",
-            sql,
-            "--json",
-        ],
-        capture_output=True,
-        text=True,
-        cwd=ROOT,
-    )
-    out = done.stdout
+    out = d1_run("adsieve", "--command", sql, "--json").stdout
     rows: list[dict[str, Any]] = json.loads(out[out.index("[") :])[0]["results"]
     return rows
 

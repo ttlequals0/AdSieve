@@ -91,11 +91,6 @@ class ShadowbanResponse(ContractModel):
     restored: int = Field(ge=0)
 
 
-class FillResponse(ContractModel):
-    filled: int = Field(ge=0, description="Rows given their other-mode hash by this call.")
-    remaining: int = Field(ge=0, description="Rows still without one; call again until 0.")
-
-
 class SubmitterSubmission(ContractModel):
     community_id: CommunityId
     status: PatternStatus

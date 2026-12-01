@@ -12,7 +12,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 
-from app.api.errors import cached_json
 from app.core.database import SqliteDatabase
 from app.core.migrations import apply_migrations
 from app.services import catalog
@@ -73,11 +72,11 @@ async def measure(db: SqliteDatabase, since: int, limit: int) -> tuple[float, fl
         page = await catalog.get_changes(db, since, limit)
         t1 = time.perf_counter()
         assert page.body is not None
-        response = cached_json(page.body, 300)
+        body = page.body.encode("utf-8")
         t2 = time.perf_counter()
         query.append(t1 - t0)
         shape.append(t2 - t1)
-        size = len(response.body)
+        size = len(body)
     return statistics.median(query) * 1000, statistics.median(shape) * 1000, size
 
 

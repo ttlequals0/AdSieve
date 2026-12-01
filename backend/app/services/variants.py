@@ -1,9 +1,8 @@
 """
-The intro and outro variant rule; a variant that fails it is dropped, not refused. A variant is at least MIN_VARIANT_CHARS long, has enough distinct
-words, and shares MIN_OVERLAP_PERCENT of them with the text, wherever they sit. MinusPod merges
-variants from several episodes into one pattern, so they differ in wording from the one template and
-position says little; naming the sponsor is no substitute for overlap. The server cannot tell
-generic speech from ad speech in a variant that is part of the template.
+The intro and outro variant rule; a variant that fails it is dropped, not refused. It needs
+MIN_VARIANT_CHARS characters, enough distinct words, and MIN_OVERLAP_PERCENT of them shared with
+the text, wherever they sit: MinusPod merges variants from several episodes, so wording and
+position differ from the template.
 """
 
 from app.models.patterns import VariantDropReason
@@ -15,12 +14,15 @@ MIN_DISTINCT_WORDS = 3
 MIN_DISTINCT_CHUNKS = 6  # the unspaced-script equivalent of three words
 
 
-def problem(variant: str, template: list[str], language: str) -> VariantDropReason | None:
-    """Why the variant is dropped, or None. `template` is similarity.tokens of the text."""
+def problem(
+    variant: str, canonical: str, template: list[str], language: str
+) -> VariantDropReason | None:
+    """Why the variant is dropped, or None. `canonical` is the variant's canonical text and
+    `template` the tokens of the text's."""
     trimmed = variant.strip()
     if len(trimmed) < MIN_VARIANT_CHARS:
         return VariantDropReason.too_short
-    mine = similarity.tokens(trimmed, language)
+    mine = similarity.tokens_of(canonical, language)
     if not any(mine):
         return VariantDropReason.no_words
     distinct = set(mine)

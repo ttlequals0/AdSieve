@@ -6,29 +6,28 @@ See docs/design.md, "Decision: moderation". Each write is one batch.
 from typing import Any
 
 from app.api.errors import invalid_state, not_found
-from app.core.database import Database, IntegrityViolation, Row, Statement
+from app.core.database import Database, IntegrityViolation, Result, Row, Statement
 from app.models.admin import LinkRequest, RemoveRequest
 from app.models.common import PatternStatus, RemovalReason, SponsorMatch
 from app.services import catalog, refusals, strikes
 from app.services.gates import other_hash
 
 GET_SQL = "SELECT * FROM patterns WHERE community_id = ?1"
-LIST_SQL = (
-    "SELECT p.* FROM patterns p WHERE (?1 IS NULL OR p.status = ?1) "
-    "AND (?2 IS NULL OR p.submitter_id = ?2) AND (?3 IS NULL OR p.sponsor_match = ?3) "
-    "AND (?4 IS NULL OR p.community_id > ?4) "
-    "AND (?5 IS NULL OR EXISTS (SELECT 1 FROM votes v WHERE v.community_id = p.community_id "
-    "AND v.value = 'down' AND v.hidden = 0 AND v.created_at >= ?5)) "
-    "ORDER BY p.community_id LIMIT ?6"
-)
+# ?1 pattern ID, ?2 now, ?3 reason, ?4 note. The batch ends with the row, so one trip answers.
 REMOVE_SQL = (
-    "UPDATE patterns SET status = 'removed', removal_reason = ?2, removed_at = ?3, removal_note = ?4 "
-    "WHERE community_id = ?1 AND status = 'active' RETURNING community_id"
+    "UPDATE patterns SET status = 'removed', removal_reason = ?3, removed_at = ?2, removal_note = ?4 "
+    "WHERE community_id = ?1 AND status = 'active'"
 )
-# A takedown reaches every row with the hash, any sponsor, language or status. A hidden row
-# stays hidden; the rest become removed and get a fresh change row so clients learn the reason.
-# One text has two hashes: the English path drops stopwords and dates, every other language
-# keeps them. A takedown records and matches both, so no language tag reaches the text again.
+# A hidden pattern stays hidden: it is already unpublished, and a status of removed could
+# collide with a published copy of the same text.
+HIDDEN_REMOVE_SQL = (
+    "UPDATE patterns SET removal_reason = ?3, removed_at = ?2, removal_note = ?4 "
+    "WHERE community_id = ?1 AND status = 'hidden'"
+)
+# A takedown (?1 ID, ?2 now, ?3 note, ?4 and ?5 the text's two hashes) reaches every row with
+# either hash, any sponsor, language or status. A hidden row stays hidden; the rest become removed
+# and get a fresh change row so clients learn the reason. The English path drops stopwords and
+# dates and every other language keeps them, so both hashes are recorded and matched.
 SAME_HASH = "canonical_hash IN (?4, ?5)"
 TAKEDOWN_HASH_SQL = (
     "INSERT OR IGNORE INTO takedown_hashes (canonical_hash, taken_down_at) "
@@ -39,54 +38,61 @@ TAKEDOWN_ROWS_SQL = (
     "removal_reason = 'takedown', removed_at = ?2, removal_note = ?3, text_template = '', "
     "intro_variants = '[]', outro_variants = '[]', canonical_text = NULL WHERE " + SAME_HASH
 )
-TAKEDOWN_LOG_SQL = (
-    "INSERT OR REPLACE INTO changes (op, community_id, changed_at) "  # noqa: S608 - interpolates fixed constants only, never input
-    "SELECT 'remove', community_id, ?2 FROM patterns WHERE status = 'removed' "
-    "AND tier <> 'show' AND " + SAME_HASH
-)
-# A hidden pattern stays hidden: it is already unpublished, and a status of removed could
-# collide with a published copy of the same text.
-HIDDEN_REMOVE_SQL = (
-    "UPDATE patterns SET removal_reason = ?2, removed_at = ?3, removal_note = ?4 "
-    "WHERE community_id = ?1 AND status = 'hidden'"
-)
-TAKEDOWN_HASH_CHECK = (
-    "SELECT 1 AS found FROM takedown_hashes t WHERE "  # noqa: S608 - interpolates fixed constants only, never input
-    + refusals.taken_down("?1", "?2")
-)
-# Removed text elsewhere (any sponsor or language), as a fresh submission would be refused for.
-REMOVED_ELSEWHERE_CHECK = (
-    "SELECT 1 AS found FROM patterns r WHERE "  # noqa: S608 - interpolates fixed constants only, never input
-    + refusals.removed("?1", "?2", "?3")
-)
-# A restored variant keeps its link only when the parent is published.
-UNLINK_ORPHAN_SQL = (
-    "UPDATE patterns SET variant_of = NULL WHERE community_id = ?1 AND variant_of IS NOT NULL "
-    "AND NOT EXISTS (SELECT 1 FROM patterns v WHERE v.community_id = patterns.variant_of "
-    "AND v.status = 'active')"
-)
-# A row the unique duplicate index would collide with on restore.
-PUBLISHED_COPY_CHECK = (
-    "SELECT 1 AS found FROM patterns WHERE community_id <> ?4 AND canonical_hash = ?1 "
-    "AND source_language = ?2 AND sponsor_key = ?3 AND status <> 'hidden' "
-    "AND NOT (status = 'removed' AND removal_reason = 'withdrawn')"
-)
-LOG_REMOVAL_SQL = strikes.LOG_REMOVAL.replace("?6", "?2")
-RESTORE_SQL = (
-    "UPDATE patterns SET status = 'active', removal_reason = NULL, removed_at = NULL, "
-    "removal_note = NULL, counted_strikes = 0, locked = 1 WHERE community_id = ?1 AND status = 'removed' "
-    "AND removal_reason <> 'takedown' RETURNING community_id"
+TAKEDOWN_LOG_SQL = strikes.log_change("remove", "status = 'removed' AND " + SAME_HASH)
+# A restore (?1 ID, ?2 now) acts on a removed pattern a fresh submission of its text would be
+# accepted for. Every statement before RESTORE_SQL tests that state, since RESTORE_SQL changes it.
+RESTORABLE_NOW = (
+    "EXISTS (SELECT 1 FROM patterns WHERE community_id = ?1 AND status = 'removed' "  # noqa: S608 - interpolates fixed constants only, never input
+    "AND removal_reason <> 'takedown' AND " + refusals.republishable() + ")"
 )
 # A restore clears the strikes for good: earlier downvotes are void and the pattern is locked.
 CLEAR_STRIKES_SQL = (
-    "UPDATE votes SET counted = 0, void = 1 WHERE community_id = ?1 AND value = 'down' "
-    "AND (SELECT status FROM patterns WHERE community_id = ?1) = 'active'"
+    "UPDATE votes SET counted = 0, void = 1 WHERE community_id = ?1 AND value = 'down' AND "  # noqa: S608 - interpolates fixed constants only, never input
+    + RESTORABLE_NOW
 )
-LOG_UPSERT_SQL = (
-    "INSERT OR REPLACE INTO changes (op, community_id, changed_at) "
-    "SELECT 'upsert', community_id, ?2 FROM patterns WHERE community_id = ?1 "
-    "AND status = 'active' AND tier <> 'show'"
+# A restored variant keeps its link only when the parent is published.
+UNLINK_ORPHAN_SQL = (
+    "UPDATE patterns SET variant_of = NULL WHERE community_id = ?1 AND variant_of IS NOT NULL "  # noqa: S608 - interpolates fixed constants only, never input
+    "AND NOT EXISTS (SELECT 1 FROM patterns v WHERE v.community_id = patterns.variant_of "
+    "AND v.status = 'active') AND " + RESTORABLE_NOW
 )
+LOG_RESTORE_SQL = strikes.log_upsert("community_id = ?1 AND " + RESTORABLE_NOW)
+RESTORE_SQL = (
+    "UPDATE patterns SET status = 'active', removal_reason = NULL, removed_at = NULL, "  # noqa: S608 - interpolates fixed constants only, never input
+    "removal_note = NULL, counted_strikes = 0, locked = 1 WHERE community_id = ?1 "
+    "AND status = 'removed' AND removal_reason <> 'takedown' AND "
+    + refusals.republishable()
+    + " RETURNING community_id"
+)
+# Why a restore changed nothing (?1 and ?2 the hashes, ?3 ID, ?4 language, ?5 sponsor key).
+DIAGNOSE_SQL = (
+    "SELECT EXISTS (SELECT 1 FROM takedown_hashes t WHERE "  # noqa: S608 - interpolates fixed constants only, never input
+    + refusals.taken_down("?1", "?2")
+    + ") AS taken_down, EXISTS (SELECT 1 FROM patterns r WHERE "
+    + refusals.removed("?1", "?2", "?3")
+    + ") AS removed_elsewhere, EXISTS (SELECT 1 FROM patterns d WHERE "
+    + refusals.duplicate("?1", "?4", "?5")
+    + " AND d.community_id <> ?3) AS held"
+)
+HELD_MESSAGE = "Another pattern holds this text; restore is not possible."
+LOG_PUBLISHED_SQL = strikes.log_upsert("community_id = ?1 AND status = 'active'")
+LOCK_SQL = "UPDATE patterns SET locked = ?2 WHERE community_id = ?1 RETURNING *"
+LINK_ROWS_SQL = "SELECT * FROM patterns WHERE community_id IN (?1, ?2)"
+LINK_SQL = {
+    "variant": "UPDATE patterns SET variant_of = ?2 WHERE community_id = ?1",
+    "duplicate": "UPDATE patterns SET duplicate_of = ?2 WHERE community_id = ?1",
+}
+# Fixed fragments, one per filter; the values are bound, never joined.
+LIST_FILTERS = {
+    "status": "p.status = ?",
+    "submitter": "p.submitter_id = ?",
+    "sponsor_match": "p.sponsor_match = ?",
+    "after": "p.community_id > ?",
+    "since_downvote": (
+        "EXISTS (SELECT 1 FROM votes v WHERE v.community_id = p.community_id "
+        "AND v.value = 'down' AND v.hidden = 0 AND v.created_at >= ?)"
+    ),
+}
 
 
 def admin_pattern(row: Row) -> dict[str, Any]:
@@ -115,6 +121,11 @@ async def get_pattern(db: Database, community_id: str) -> Row:
     return row
 
 
+def _last_row(results: list[Result]) -> dict[str, Any]:
+    """The pattern the batch ended with, in the AdminPattern shape."""
+    return admin_pattern(results[-1].rows[0])
+
+
 async def list_patterns(
     db: Database,
     status: PatternStatus | None,
@@ -124,16 +135,18 @@ async def list_patterns(
     after: str | None,
     limit: int,
 ) -> dict[str, Any]:
+    values = {
+        "status": status.value if status else None,
+        "submitter": submitter,
+        "sponsor_match": sponsor_match.value if sponsor_match else None,
+        "after": after,
+        "since_downvote": since_downvote,
+    }
+    present = [k for k, v in values.items() if v is not None]
+    where = " AND ".join(LIST_FILTERS[k] for k in present) or "1 = 1"
     rows = await db.fetch_all(
-        LIST_SQL,
-        [
-            status.value if status else None,
-            submitter,
-            sponsor_match.value if sponsor_match else None,
-            after,
-            since_downvote,
-            limit + 1,
-        ],
+        f"SELECT p.* FROM patterns p WHERE {where} ORDER BY p.community_id LIMIT ?",  # noqa: S608 - interpolates fixed constants only, never input
+        [*(values[k] for k in present), limit + 1],
     )
     page = rows[:limit]
     return {
@@ -142,12 +155,15 @@ async def list_patterns(
     }
 
 
-def _both_hashes(row: Row) -> tuple[str, str]:
-    """The stored hash and the text's hash under the other stopword mode (same when blank)."""
+def both_hashes(row: Row) -> tuple[str, str]:
+    """The stored hash and the text's hash under the other stopword mode."""
     stored = str(row["canonical_hash"])
-    if not row["text_template"]:
-        return stored, stored
-    return stored, other_hash(row["text_template"], row["source_language"])
+    if row["other_hash"]:
+        return stored, str(row["other_hash"])
+    # Only a row the seed import has not filled yet lacks it; a taken-down row has no text left.
+    return stored, (
+        other_hash(row["text_template"], row["source_language"]) if row["text_template"] else stored
+    )
 
 
 async def remove_pattern(
@@ -157,10 +173,10 @@ async def remove_pattern(
     takedown = request.reason == RemovalReason.takedown
     if row["status"] == "removed" and not takedown:
         raise invalid_state("The pattern is already removed.")
-    params = [community_id, request.reason.value, now, request.note]
+    params = [community_id, now, request.reason.value, request.note]
     statements: list[Statement]
     if takedown:
-        note = [community_id, now, request.note, *_both_hashes(row)]
+        note = [community_id, now, request.note, *both_hashes(row)]
         statements = [
             strikes.numbered(TAKEDOWN_HASH_SQL, note),
             strikes.numbered(TAKEDOWN_ROWS_SQL, note),
@@ -169,72 +185,78 @@ async def remove_pattern(
     elif row["status"] == "hidden":
         statements = [strikes.numbered(HIDDEN_REMOVE_SQL, params)]
     else:
-        statements = [strikes.numbered(REMOVE_SQL, params), (LOG_REMOVAL_SQL, [community_id, now])]
-    await db.batch(statements)
-    return admin_pattern(await get_pattern(db, community_id))
+        statements = [
+            strikes.numbered(REMOVE_SQL, params),
+            strikes.numbered(strikes.log_remove("community_id = ?1"), params),
+        ]
+    results = await db.batch([*statements, (GET_SQL, [community_id])])
+    return _last_row(results)
 
 
 async def restore_pattern(db: Database, community_id: str, now: str) -> dict[str, Any]:
-    row = await get_pattern(db, community_id)
+    params = [community_id, now]
+    try:
+        results = await db.batch(
+            [
+                strikes.numbered(CLEAR_STRIKES_SQL, params),
+                strikes.numbered(UNLINK_ORPHAN_SQL, params),
+                strikes.numbered(LOG_RESTORE_SQL, params),
+                strikes.numbered(RESTORE_SQL, params),
+                (GET_SQL, [community_id]),
+            ]
+        )
+    except IntegrityViolation:
+        raise invalid_state(HELD_MESSAGE) from None
+    if results[3].rows:
+        return _last_row(results)
+    if not results[-1].rows:
+        raise not_found()
+    row = results[-1].rows[0]
     if row["status"] != "removed":
         raise invalid_state("Only a removed pattern can be restored.")
     if row["removal_reason"] == "takedown":
         raise invalid_state("A taken-down pattern cannot be restored; its text is gone.")
-    if await db.fetch_one(TAKEDOWN_HASH_CHECK, list(_both_hashes(row))):
-        raise invalid_state("This text was taken down and cannot be restored.")
-    if await db.fetch_one(REMOVED_ELSEWHERE_CHECK, [*_both_hashes(row), community_id]):
-        raise invalid_state("The same text is removed under another pattern; clear that one first.")
-    holder = [row["canonical_hash"], row["source_language"], row["sponsor_key"], community_id]
-    if await db.fetch_one(PUBLISHED_COPY_CHECK, holder):
-        raise invalid_state("Another pattern holds this text; restore is not possible.")
-    try:
-        await _restore(db, community_id, now)
-    except IntegrityViolation:
-        raise invalid_state("Another pattern holds this text; restore is not possible.") from None
-    return admin_pattern(await get_pattern(db, community_id))
-
-
-async def _restore(db: Database, community_id: str, now: str) -> None:
-    await db.batch(
-        [
-            (RESTORE_SQL, [community_id]),
-            (CLEAR_STRIKES_SQL, [community_id]),
-            (UNLINK_ORPHAN_SQL, [community_id]),
-            (LOG_UPSERT_SQL, [community_id, now]),
-        ]
+    hashes = both_hashes(row)
+    why = await db.fetch_one(
+        DIAGNOSE_SQL, [*hashes, community_id, row["source_language"], row["sponsor_key"]]
     )
+    if why and why["taken_down"]:
+        raise invalid_state("This text was taken down and cannot be restored.")
+    if why and why["removed_elsewhere"]:
+        raise invalid_state("The same text is removed under another pattern; clear that one first.")
+    if why and why["held"]:
+        raise invalid_state(HELD_MESSAGE)
+    raise invalid_state("This pattern has no stored hash record yet; run the seed import first.")
 
 
 async def set_lock(db: Database, community_id: str, locked: bool) -> dict[str, Any]:
-    await get_pattern(db, community_id)
-    await db.execute(
-        "UPDATE patterns SET locked = ?2 WHERE community_id = ?1", [community_id, int(locked)]
-    )
-    return admin_pattern(await get_pattern(db, community_id))
+    rows = await db.fetch_all(LOCK_SQL, [community_id, int(locked)])
+    if not rows:
+        raise not_found()
+    return admin_pattern(rows[0])
 
 
 async def link_pattern(
     db: Database, community_id: str, request: LinkRequest, now: str
 ) -> dict[str, Any]:
-    row = await get_pattern(db, community_id)
-    target = await get_pattern(db, request.target)
+    found = {
+        r["community_id"]: r
+        for r in await db.fetch_all(LINK_ROWS_SQL, [community_id, request.target])
+    }
+    if community_id not in found or request.target not in found:
+        raise not_found()
+    row, target = found[community_id], found[request.target]
     noun = request.kind.value
     if target["community_id"] == community_id or (
         (row["sponsor_key"], row["source_language"])
         != (target["sponsor_key"], target["source_language"])
     ):
         raise invalid_state(f"A {noun} needs the same sponsor and language.")
-    column = "variant_of" if noun == "variant" else "duplicate_of"
-    statements: list[tuple[str, list[Any]]] = [
-        (
-            f"UPDATE patterns SET {column} = ?2 WHERE community_id = ?1",  # noqa: S608 - interpolates fixed constants only, never input
-            [community_id, request.target],
-        )
-    ]
+    statements: list[Statement] = [(LINK_SQL[noun], [community_id, request.target])]
     if noun == "variant":
-        statements.append((LOG_UPSERT_SQL, [community_id, now]))
-    await db.batch(statements)
-    return admin_pattern(await get_pattern(db, community_id))
+        statements.append(strikes.numbered(LOG_PUBLISHED_SQL, [community_id, now]))
+    results = await db.batch([*statements, (GET_SQL, [community_id])])
+    return _last_row(results)
 
 
 async def submitter_detail(db: Database, public_id: str, limit: int = 200) -> dict[str, Any]:

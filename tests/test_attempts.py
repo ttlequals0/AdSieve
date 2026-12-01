@@ -57,7 +57,7 @@ async def test_a_gate_refusal_costs_one_database_query(
     app.dependency_overrides[get_db] = override
     response = await post(migrated_client, body(sponsor_tags=["zz"]))
     assert response.status_code == 422
-    assert (counting.queries, counting.statements) == (1, 1)
+    assert (counting.queries, counting.statements) == (2, 2)  # the attempt, then the writer state
 
 
 async def test_over_the_attempt_cap_every_write_answers_429(

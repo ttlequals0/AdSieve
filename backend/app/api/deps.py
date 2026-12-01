@@ -14,7 +14,7 @@ from app.config import Settings
 from app.config import settings as default_settings
 from app.core.database import Database, get_db
 from app.core.runtime import runtime
-from app.core.security import SecurityError, client_ip, ip_hash, public_id, reduce_ip
+from app.core.security import SecurityError, client_ip, hash_reduced, public_id, reduce_ip
 from app.models.common import ErrorCode, ErrorResponse
 from app.services import rate_limits
 from app.services.notifications import Notifier, NullNotifier, WebhookNotifier
@@ -22,9 +22,13 @@ from app.services.submit import Writer
 
 
 def get_settings(request: Request) -> Settings:
-    """Settings from the Worker env when there is one, else the process defaults."""
+    """Settings from the Worker env when there is one, else the process defaults; built once per request."""
     env = request.scope.get("env")
-    return default_settings if env is None else Settings.from_env(env)
+    if env is None:
+        return default_settings
+    if not hasattr(request.state, "settings"):
+        request.state.settings = Settings.from_env(env)
+    return request.state.settings  # type: ignore[no-any-return]
 
 
 def get_now() -> datetime:
@@ -52,11 +56,11 @@ def client_hash(request: Request, settings: Settings) -> str | None:
     if address is None:
         return None
     try:
-        reduce_ip(address)
+        reduced = reduce_ip(address)
     except SecurityError:
         return None
     try:
-        hashed = ip_hash(address, settings.IP_HASH_SECRET)
+        hashed = hash_reduced(reduced, settings.IP_HASH_SECRET)
     except SecurityError:
         body = ErrorResponse(
             code=ErrorCode.unavailable, message="Writes are unavailable: the server is not set up."

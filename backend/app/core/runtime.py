@@ -85,6 +85,7 @@ class Runtime:
         self.background: Background = LoopBackground()
         self.sender: HttpSender = NullSender()
         self.cache: EdgeCache = NullCache()
+        self.deferred = False  # True when the runtime can finish work after the response is sent
 
 
 runtime = Runtime()
@@ -106,6 +107,7 @@ def install(
         async def post(self, url: str, body: bytes, headers: dict[str, str]) -> int:
             return await post(url, body, headers)
 
+    runtime.deferred = True
     runtime.background = _Background()
     runtime.sender = _Sender()
     if cache is not None:

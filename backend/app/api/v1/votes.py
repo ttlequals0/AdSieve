@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.attempt_route import AttemptRoute
 from app.api.deps import get_notifier, get_now, get_settings, make_writer
-from app.api.errors import NOSNIFF, error_responses
+from app.api.errors import error_responses, no_store
 from app.config import Settings
 from app.core.database import Database, get_db
 from app.models.common import INSTANCE_ID_HEADER, CommunityId, InstanceId
@@ -47,7 +47,4 @@ async def vote_pattern(
         now=now,
         notifier=notifier,
     )
-    return JSONResponse(
-        content=result.model_dump(mode="json", exclude_none=True),
-        headers={"Cache-Control": "no-store", **NOSNIFF},
-    )
+    return no_store(result.model_dump(mode="json", exclude_none=True))

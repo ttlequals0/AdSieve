@@ -184,11 +184,11 @@ async def test_hidden_votes_are_bounded_per_run(migrated_db: SqliteDatabase) -> 
     assert (await migrated_db.fetch_one("SELECT COUNT(*) AS n FROM votes")) == {"n": 2}
 
 
-async def test_purge_hidden_is_two_queries(migrated_db: SqliteDatabase) -> None:
+async def test_purge_hidden_is_one_query(migrated_db: SqliteDatabase) -> None:
     await hidden_pattern(migrated_db, 1, 100, change=True)
     counting = CountingDatabase(migrated_db)
     await maintenance.purge_hidden(counting, NOW)
-    assert counting.queries == 2  # the retention setting, then one batch
+    assert counting.queries == 1
 
 
 async def test_old_rate_counters_are_deleted_and_today_is_kept(
@@ -247,8 +247,17 @@ def test_now_is_utc_in_the_fixture_clock() -> None:
 async def test_a_show_known_only_through_a_purged_hidden_pattern_is_forgotten(
     migrated_db: SqliteDatabase,
 ) -> None:
-    await migrated_db.execute(
-        "INSERT INTO shows (show_hash, first_seen) VALUES (?, 'x')", ["c" * 64]
-    )
+    await seed.put_show(migrated_db, "c" * 64)
+    await seed.put_show(migrated_db, "d" * 64)
+    await hidden_pattern(migrated_db, 1, 100)
+    await migrated_db.execute("UPDATE patterns SET show_hash = ?, tier = 'show'", ["c" * 64])
     await maintenance.purge_hidden(migrated_db, NOW)
     assert await migrated_db.fetch_all("SELECT 1 FROM shows") == []
+
+
+async def test_shows_are_swept_only_when_the_purge_deleted_patterns(
+    migrated_db: SqliteDatabase,
+) -> None:
+    await seed.put_show(migrated_db, "d" * 64)
+    await maintenance.purge_hidden(migrated_db, NOW)
+    assert len(await migrated_db.fetch_all("SELECT 1 FROM shows")) == 1

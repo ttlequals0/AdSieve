@@ -57,8 +57,8 @@ async def put_pattern(
         "INSERT INTO patterns (community_id, text_template, intro_variants, outro_variants, "
         "avg_duration, category, sponsor, sponsor_key, sponsor_aliases, sponsor_tags, source_language, "
         "tier, network_id, ad_platform_id, show_hash, canonical_hash, variant_of, submitter_id, "
-        "status, removal_reason, created_at, last_confirmed_at, upvotes) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "status, removal_reason, created_at, last_confirmed_at, upvotes, other_hash) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [
             pattern["community_id"],
             pattern["text_template"],
@@ -83,6 +83,7 @@ async def put_pattern(
             pattern["created_at"],
             pattern["last_confirmed_at"],
             pattern["upvotes"],
+            sha("other:" + pattern["community_id"]),
         ],
     )
 
@@ -109,8 +110,8 @@ async def put_admin_pattern(db: SqliteDatabase, body: dict[str, Any], **override
         "INSERT INTO patterns (community_id, text_template, intro_variants, outro_variants, "
         "avg_duration, category, sponsor, sponsor_key, sponsor_aliases, sponsor_tags, "
         "source_language, tier, canonical_hash, variant_of, submitter_id, sponsor_match, status, "
-        "removal_reason, locked, created_at, last_confirmed_at, upvotes, downvotes, counted_strikes) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "removal_reason, locked, created_at, last_confirmed_at, upvotes, downvotes, counted_strikes, "
+        "other_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [
             row["community_id"],
             row["text_template"],
@@ -136,5 +137,6 @@ async def put_admin_pattern(db: SqliteDatabase, body: dict[str, Any], **override
             row["upvotes"],
             row["downvotes"],
             row["counted_strikes"],
+            sha("other:" + row["canonical_hash"]),
         ],
     )

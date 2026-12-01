@@ -6,9 +6,10 @@ counters charge in one statement, so a write counts against both scopes or neith
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from app.core.database import Database
+from app.core.database import Database, Row
 from app.models.common import RateKind, RateScope
-from app.services.limits import Limits
+from app.services.limits import Limits, settings_value
+from app.utils.clock import day_window
 
 # ?1 submitter key, ?2 IP key, ?3 window, ?4 submitter cap, ?5 IP cap. The WHERE
 # runs once before any row is written, so one over-cap scope charges neither.
@@ -33,10 +34,6 @@ class Refusal:
     retry_after: int
 
 
-def window_of(now: datetime) -> str:
-    return now.astimezone(UTC).strftime("%Y-%m-%d")
-
-
 def caps(limits: Limits, kind: RateKind) -> tuple[int, int]:
     """The (per submitter, per IP hash) caps for a kind."""
     if kind == RateKind.submissions:
@@ -44,16 +41,33 @@ def caps(limits: Limits, kind: RateKind) -> tuple[int, int]:
     return limits.cap_votes_per_submitter, limits.cap_votes_per_ip_hash
 
 
+def counter_keys(kind: RateKind, public_id: str, ip_hash: str) -> tuple[str, str]:
+    """The submitter and IP hash counter keys of a kind."""
+    return (
+        f"{kind}:{RateScope.submitter}:{public_id}",
+        f"{kind}:{RateScope.ip_hash}:{ip_hash}",
+    )
+
+
+def over_cap(
+    kind: RateKind, limits: Limits, now: datetime, submitter_count: int | None, ip_count: int | None
+) -> Refusal | None:
+    """The refusal when today's counts leave no room for one more write, else None."""
+    submitter_cap, ip_cap = caps(limits, kind)
+    if submitter_cap <= 0 or (submitter_count or 0) >= submitter_cap:
+        return refusal_until_midnight(kind, RateScope.submitter, submitter_cap, now)
+    if ip_cap <= 0 or (ip_count or 0) >= ip_cap:
+        return refusal_until_midnight(kind, RateScope.ip_hash, ip_cap, now)
+    return None
+
+
 async def charge(
     db: Database, kind: RateKind, public_id: str, ip_hash: str, now: datetime, limits: Limits
 ) -> Refusal | None:
     """Count one write against both scopes; return the refusal naming the scope that is over."""
-    window = window_of(now)
+    window = day_window(now)
     submitter_cap, ip_cap = caps(limits, kind)
-    submitter_key, ip_key = (
-        f"{kind}:{RateScope.submitter}:{public_id}",
-        f"{kind}:{RateScope.ip_hash}:{ip_hash}",
-    )
+    submitter_key, ip_key = counter_keys(kind, public_id, ip_hash)
     rows = await db.fetch_all(CHARGE_SQL, [submitter_key, ip_key, window, submitter_cap, ip_cap])
     if rows:
         return None
@@ -61,28 +75,28 @@ async def charge(
         r["key"]: r["count"]
         for r in await db.fetch_all(COUNTS_SQL, [window, submitter_key, ip_key])
     }
-    over_submitter = submitter_cap <= 0 or counts.get(submitter_key, 0) >= submitter_cap
-    scope, cap = (
-        (RateScope.submitter, submitter_cap) if over_submitter else (RateScope.ip_hash, ip_cap)
-    )
-    return refusal_until_midnight(kind, scope, cap, now)
+    refusal = over_cap(kind, limits, now, counts.get(submitter_key), counts.get(ip_key))
+    return refusal or refusal_until_midnight(kind, RateScope.ip_hash, ip_cap, now)
 
 
-# ?1 key, ?2 window, ?3 default cap. Always counts, and returns the count with the cap in force,
-# so one query both charges and decides; a refused attempt stays counted.
-ATTEMPT_SQL = (
+# ?1 key, ?2 window. Counts one event and returns the new count.
+BUMP_SQL = (
     "INSERT INTO rate_counters (key, window, count) VALUES (?1, ?2, 1) "
-    "ON CONFLICT (key, window) DO UPDATE SET count = count + 1 "
-    "RETURNING count, COALESCE((SELECT CAST(value AS INTEGER) FROM settings "
-    "WHERE key = 'cap_attempts_per_ip_hash'), ?3) AS cap"
+    "ON CONFLICT (key, window) DO UPDATE SET count = count + 1 RETURNING count"
 )
+ATTEMPT_CAP_SQL = BUMP_SQL + ", " + settings_value("cap_attempts_per_ip_hash") + " AS cap"
+
+
+async def bump(db: Database, key: str, window: str, sql: str = BUMP_SQL) -> Row:
+    """Count one event under `key` for the window; the row holds the new `count`."""
+    return (await db.fetch_all(sql, [key, window]))[0]
 
 
 async def charge_attempt(db: Database, ip_hash: str, now: datetime) -> Refusal | None:
     """Count one write request from a network before any gate; refuse it over the cap."""
     key = f"{RateKind.attempts}:{RateScope.ip_hash}:{ip_hash}"
-    rows = await db.fetch_all(ATTEMPT_SQL, [key, window_of(now), Limits().cap_attempts_per_ip_hash])
-    count, cap = int(rows[0]["count"]), int(rows[0]["cap"])
+    row = await bump(db, key, day_window(now), ATTEMPT_CAP_SQL)
+    count, cap = int(row["count"]), int(row["cap"])
     if count <= cap:
         return None
     return refusal_until_midnight(RateKind.attempts, RateScope.ip_hash, cap, now)

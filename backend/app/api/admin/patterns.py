@@ -3,13 +3,13 @@ Admin actions on patterns: list, remove, restore, lock and link.
 """
 
 from datetime import datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query
 from fastapi.responses import JSONResponse
 
 from app.api.deps import get_now
-from app.api.errors import NOSNIFF, error_responses
+from app.api.errors import error_responses, no_store
 from app.core.database import Database, get_db
 from app.models.admin import (
     AdminPatternList,
@@ -25,10 +25,6 @@ router = APIRouter()
 PatternId = Annotated[CommunityId, Path()]
 Db = Annotated[Database, Depends(get_db)]
 Now = Annotated[datetime, Depends(get_now)]
-
-
-def reply(content: dict[str, Any]) -> JSONResponse:
-    return JSONResponse(content=content, headers={"Cache-Control": "no-store", **NOSNIFF})
 
 
 @router.get(
@@ -50,7 +46,7 @@ async def list_patterns(
     """List by status, submitter, sponsor match, or recent downvotes."""
     since = iso(now - timedelta(days=downvoted_within_days)) if downvoted_within_days else None
     body = await moderation.list_patterns(db, status, submitter, sponsor_match, since, after, limit)
-    return reply(body)
+    return no_store(body)
 
 
 @router.post(
@@ -64,7 +60,7 @@ async def remove_pattern(
 ) -> JSONResponse:
     """Remove with a reason, including `takedown`, which deletes the text and keeps its hash."""
     pattern = await moderation.remove_pattern(db, community_id, body, iso(now))
-    return reply({"pattern": pattern})
+    return no_store({"pattern": pattern})
 
 
 @router.post(
@@ -75,7 +71,7 @@ async def remove_pattern(
 )
 async def restore_pattern(community_id: PatternId, db: Db, now: Now) -> JSONResponse:
     """Republish a removed pattern, clear its counted strikes and lock it."""
-    return reply({"pattern": await moderation.restore_pattern(db, community_id, iso(now))})
+    return no_store({"pattern": await moderation.restore_pattern(db, community_id, iso(now))})
 
 
 @router.post(
@@ -86,7 +82,7 @@ async def restore_pattern(community_id: PatternId, db: Db, now: Now) -> JSONResp
 )
 async def lock_pattern(community_id: PatternId, db: Db) -> JSONResponse:
     """Make the pattern immune to strikes."""
-    return reply({"pattern": await moderation.set_lock(db, community_id, True)})
+    return no_store({"pattern": await moderation.set_lock(db, community_id, True)})
 
 
 @router.delete(
@@ -97,7 +93,7 @@ async def lock_pattern(community_id: PatternId, db: Db) -> JSONResponse:
 )
 async def unlock_pattern(community_id: PatternId, db: Db) -> JSONResponse:
     """Remove the lock."""
-    return reply({"pattern": await moderation.set_lock(db, community_id, False)})
+    return no_store({"pattern": await moderation.set_lock(db, community_id, False)})
 
 
 @router.post(
@@ -110,4 +106,4 @@ async def link_pattern(
     community_id: PatternId, body: LinkRequest, db: Db, now: Now
 ) -> JSONResponse:
     """Mark a pattern as a duplicate or variant of another. Used by the scheduled dedupe job."""
-    return reply({"pattern": await moderation.link_pattern(db, community_id, body, iso(now))})
+    return no_store({"pattern": await moderation.link_pattern(db, community_id, body, iso(now))})

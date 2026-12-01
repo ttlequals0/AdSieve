@@ -124,16 +124,21 @@ async def build_state(
     return [s.replace(f"'{WINDOW}'", f"'{today}'") for s in trace.statements], expected
 
 
+def d1_run(name: str, *args: str) -> subprocess.CompletedProcess[str]:
+    """`pywrangler d1 execute <name> --local` with the extra arguments."""
+    return subprocess.run(
+        ["uv", "run", "pywrangler", "d1", "execute", name, "--local", *args],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+    )
+
+
 def d1_execute(name: str, sql: str) -> None:
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "replay.sql"
         path.write_text(sql)
-        done = subprocess.run(
-            ["uv", "run", "pywrangler", "d1", "execute", name, "--local", "--file", str(path)],
-            capture_output=True,
-            text=True,
-            cwd=ROOT,
-        )
+        done = d1_run(name, "--file", str(path))
     if done.returncode:
         sys.exit(f"d1 execute failed:\n{(done.stdout + done.stderr)[-1500:]}")
 

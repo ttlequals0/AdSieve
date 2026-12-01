@@ -11,6 +11,7 @@ from httpx import AsyncClient
 
 from app.services import pii, variants
 from app.services.gates import mixes_scripts
+from app.utils import shared_rules as rules
 from tests.test_submit_route import TEXT, body, codes, post
 from tests.write_helpers import INSTANCE_C, IP_C
 
@@ -101,7 +102,7 @@ def test_the_rule_in_numbers() -> None:
     tokens = variants.similarity.tokens(template, "en")
 
     def check(variant: str) -> str | None:
-        return variants.problem(variant, tokens, "en")
+        return variants.problem(variant, rules.canonicalize_for_dedupe(variant, "en"), tokens, "en")
 
     # Length: 19 characters refused, 20 accepted.
     assert check("alpha bravo charlie")  # 19

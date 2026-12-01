@@ -54,10 +54,15 @@ def reduce_ip(ip: str) -> str:
     return str(address)
 
 
+def hash_reduced(reduced: str, secret: SecretStr | None) -> str:
+    """HMAC-SHA256 hex of an address already reduced by `reduce_ip`."""
+    key = _secret(secret, "IP hash secret")
+    return hmac.new(key, reduced.encode("ascii"), hashlib.sha256).hexdigest()
+
+
 def ip_hash(ip: str, secret: SecretStr | None) -> str:
     """HMAC-SHA256 hex of the reduced address under the server secret."""
-    key = _secret(secret, "IP hash secret")
-    return hmac.new(key, reduce_ip(ip).encode("ascii"), hashlib.sha256).hexdigest()
+    return hash_reduced(reduce_ip(ip), secret)
 
 
 def admin_token_ok(authorization: str | None, expected: SecretStr | None) -> bool:

@@ -2,12 +2,11 @@
 The one error body, the exception routes raise, and helpers to document it.
 """
 
-import json
 from typing import Any
 
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse
 
 from app.models.common import (
     INSTANCE_ID_HEADER,
@@ -15,6 +14,8 @@ from app.models.common import (
     ErrorResponse,
     GateReason,
 )
+
+NOSNIFF = {"X-Content-Type-Options": "nosniff"}
 
 _DESCRIPTIONS = {
     400: "Missing or malformed instance ID.",
@@ -47,6 +48,17 @@ def error_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
     return out
 
 
+def no_store(
+    content: Any, status: int = 200, headers: dict[str, str] | None = None
+) -> JSONResponse:
+    """A JSON response no cache may keep, with nosniff."""
+    return JSONResponse(
+        content=content,
+        status_code=status,
+        headers={"Cache-Control": "no-store", **NOSNIFF, **(headers or {})},
+    )
+
+
 class ApiError(Exception):
     """An error with its HTTP status and the contract body. Raised by routes and services."""
 
@@ -61,11 +73,7 @@ class ApiError(Exception):
 
 async def api_error_handler(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, ApiError)
-    return JSONResponse(
-        status_code=exc.status,
-        content=exc.error.model_dump(mode="json", exclude_none=True),
-        headers={"Cache-Control": "no-store", **NOSNIFF, **exc.headers},
-    )
+    return no_store(exc.error.model_dump(mode="json", exclude_none=True), exc.status, exc.headers)
 
 
 def not_found(what: str = "pattern") -> ApiError:
@@ -113,12 +121,8 @@ async def validation_error_handler(request: Request, exc: Exception) -> JSONResp
             code=ErrorCode.invalid_instance_id,
             message=f"{INSTANCE_ID_HEADER} must be 64 lowercase hex characters.",
         )
-        return JSONResponse(
-            status_code=400,
-            content=body.model_dump(mode="json", exclude_none=True),
-            headers={"Cache-Control": "no-store", **NOSNIFF},
-        )
-    submit = request.method == "POST" and request.url.path == "/v1/patterns"
+        return no_store(body.model_dump(mode="json", exclude_none=True), 400)
+    submit = getattr(request.scope.get("route"), "gate_reasons", False)
     reasons = [_gate_reason(e) for e in errors] if submit else []
     reasons.sort(key=lambda r: GATE_ORDER.index(r.code))
     body = ErrorResponse(
@@ -126,11 +130,7 @@ async def validation_error_handler(request: Request, exc: Exception) -> JSONResp
         message="Request refused.",
         reasons=reasons if submit else None,
     )
-    return JSONResponse(
-        status_code=422,
-        content=body.model_dump(mode="json", exclude_none=True),
-        headers={"Cache-Control": "no-store", **NOSNIFF},
-    )
+    return no_store(body.model_dump(mode="json", exclude_none=True), 422)
 
 
 # The design's gate order; reasons from the model checks sort into it.
@@ -190,32 +190,4 @@ def _gate_reason(error: Any) -> GateReason:
         code=code,
         field=field,
         message=f"{field} {message}" if field and kind == "string_pattern_mismatch" else message,
-    )
-
-
-NOSNIFF = {"X-Content-Type-Options": "nosniff"}
-
-
-def cached_json(body: dict[str, Any] | str, max_age: int, s_maxage: int | None = None) -> Response:
-    """A JSON response the edge may cache. Compact encoding, nosniff, explicit Cache-Control."""
-    control = f"public, max-age={max_age}"
-    if s_maxage is not None:
-        control += f", s-maxage={s_maxage}"
-    text = (
-        body
-        if isinstance(body, str)
-        else json.dumps(body, separators=(",", ":"), ensure_ascii=False)
-    )
-    return Response(
-        content=text.encode("utf-8"),
-        media_type="application/json",
-        headers={"Cache-Control": control, **NOSNIFF},
-    )
-
-
-def error_json(status: int, error: ErrorResponse, cache: str = "no-store") -> JSONResponse:
-    return JSONResponse(
-        status_code=status,
-        content=error.model_dump(mode="json", exclude_none=True),
-        headers={"Cache-Control": cache, **NOSNIFF},
     )

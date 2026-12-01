@@ -372,9 +372,10 @@ async def test_ip_cap_applies_across_instance_ids(
 
 
 async def test_caps_default_to_the_design_values(migrated_db: SqliteDatabase) -> None:
-    from app.services.limits import Limits, load_limits
+    from app.services.limits import LIMIT_COLUMNS, Limits, limits_from_row
 
-    assert await load_limits(migrated_db) == Limits()
+    row = (await migrated_db.fetch_all("SELECT " + LIMIT_COLUMNS))[0]
+    assert limits_from_row(row) == Limits()
     assert Limits() == Limits(50, 200, 100, 400, 3, 90)
 
 

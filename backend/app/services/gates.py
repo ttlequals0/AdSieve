@@ -7,7 +7,7 @@ import hashlib
 import re
 import unicodedata
 from dataclasses import dataclass
-from functools import cache, lru_cache
+from functools import cache
 
 from app import seed_data
 from app.models.common import VARIANT_CAP, Category, ErrorCode, GateReason, SponsorMatch, Tier
@@ -25,8 +25,9 @@ UNIVERSAL_TAG = "universal"
 SHOW_ONLY_CATEGORIES = frozenset(
     {Category.intro, Category.outro, Category.recap, Category.interaction}
 )
-EMPTY_HASH = hashlib.sha256(b"").hexdigest()
-# Han, kana, Thai, Lao, Khmer, Myanmar: written without spaces between words (MinusPod utils/text.py).
+NON_ENGLISH = "xx"  # a language the English stopword filter does not apply to
+# Name boundaries: a name edge in an unspaced script (Han, kana, Thai, Lao, Khmer, Myanmar) needs
+# no word boundary. The same rule as MinusPod's utils/text.py word_boundary_re.
 _UNSPACED = "က-႟ក-៿฀-໿぀-ヿㇰ-ㇿ" "㐀-䶿一-鿿豈-﫿ｦ-ﾟ\U00020000-\U0002fa1f"
 _UNSPACED_RE = re.compile("[" + _UNSPACED + "]")
 _BEFORE = r"(?<![^\W" + _UNSPACED + "])"
@@ -83,8 +84,7 @@ def vocabulary() -> frozenset[str]:
     return frozenset(seed_data.TAGS) | {UNIVERSAL_TAG}
 
 
-@lru_cache(maxsize=512)
-def _name_re(terms: tuple[str, ...]) -> re.Pattern[str]:
+def _name_re(terms: list[str]) -> re.Pattern[str]:
     """Whole-word match for spaced scripts; edges in unspaced scripts need no boundary."""
     parts = []
     for term in sorted(terms, key=lambda t: (-len(t), t)):
@@ -96,9 +96,33 @@ def _name_re(terms: tuple[str, ...]) -> re.Pattern[str]:
     return re.compile("|".join(parts))
 
 
+def _is_word(ch: str) -> bool:
+    return ch.isalnum() or ch == "_"
+
+
+def _ascii_names_in_text(terms: list[str], text: str) -> bool:
+    """The whole-word match for ASCII terms and text, by case-insensitive find."""
+    lowered = text.lower()
+    for term in terms:
+        needle = term.lower()
+        at = lowered.find(needle)
+        while at != -1:
+            end = at + len(needle)
+            if (at == 0 or not _is_word(text[at - 1])) and (
+                end == len(text) or not _is_word(text[end])
+            ):
+                return True
+            at = lowered.find(needle, at + 1)
+    return False
+
+
 def names_in_text(names: list[str], text: str) -> bool:
-    terms = tuple(sorted({n.strip() for n in names if n and n.strip()}))
-    return bool(terms) and _name_re(terms).search(text) is not None
+    terms = sorted({n.strip() for n in names if n and n.strip()})
+    if not terms:
+        return False
+    if text.isascii() and all(t.isascii() for t in terms):
+        return _ascii_names_in_text(terms, text)
+    return _name_re(terms).search(text) is not None
 
 
 @cache
@@ -151,13 +175,25 @@ def classify_sponsor(name: str | None) -> SponsorMatch:
     return SponsorMatch.unknown
 
 
-def _reason(code: ErrorCode, field: str, message: str) -> GateReason:
+def reason(code: ErrorCode, field: str, message: str) -> GateReason:
     return GateReason(code=code, field=field, message=message)
+
+
+def hash_canonical(canonical: str) -> str:
+    """SHA-256 hex of canonical text; the same digest as rules.canonical_hash of its source."""
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def canonical_forms(text: str, language: str) -> tuple[str, str]:
+    """The canonical text for the language and under the other stopword mode, from one pass."""
+    plain = rules.canonicalize_for_dedupe(text, NON_ENGLISH)
+    filtered = " ".join(t for t in plain.split(" ") if t and t not in rules._CANONICAL_DROP)
+    return (filtered, plain) if language == "en" else (plain, filtered)
 
 
 def other_hash(text: str, language: str) -> str:
     """The text's hash under the stopword mode the language does not use."""
-    return rules.canonical_hash(text, "xx" if language == "en" else "en")
+    return hash_canonical(canonical_forms(text, language)[1])
 
 
 def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | None]:
@@ -171,7 +207,7 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
         {"intro_variants": sub.intro_variants, "outro_variants": sub.outro_variants},
     ):
         field = message.split(" ", 1)[0]
-        reasons.append(_reason(ErrorCode.characters, field, message))
+        reasons.append(reason(ErrorCode.characters, field, message))
 
     for field, value in (
         ("text_template", sub.text_template),
@@ -182,15 +218,14 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
     ):
         if mixes_scripts(value):
             message = f"{field} has a word that mixes Latin letters with Cyrillic or Greek"
-            reasons.append(_reason(ErrorCode.characters, field, message))
+            reasons.append(reason(ErrorCode.characters, field, message))
             break
 
     # Length: the range is checked by the model; the canonical text must not be empty.
-    canonical = rules.canonicalize_for_dedupe(sub.text_template, language)
-    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-    if digest == EMPTY_HASH:
+    canonical, other_canonical = canonical_forms(sub.text_template, language)
+    if not canonical:
         reasons.append(
-            _reason(
+            reason(
                 ErrorCode.text_length, "text_template", "text has no letters or digits to compare"
             )
         )
@@ -199,7 +234,7 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
     kept: dict[VariantSide, list[str]] = {VariantSide.intro: [], VariantSide.outro: []}
     dropped: list[DroppedVariant] = []
     category = sub.category or Category.sponsor
-    if digest != EMPTY_HASH and not any(r.code == ErrorCode.characters for r in reasons):
+    if canonical and not any(r.code == ErrorCode.characters for r in reasons):
         template = similarity.tokens_of(canonical, language)
         for side, items in (
             (VariantSide.intro, sub.intro_variants),
@@ -207,20 +242,21 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
         ):
             distinct, seen = [], set()
             for index, item in enumerate(items):
-                key = rules.canonicalize_for_dedupe(item, language) or item.strip()
+                folded = rules.canonicalize_for_dedupe(item, language)
+                key = folded or item.strip()
                 if key in seen:
                     dropped.append(
                         DroppedVariant(side=side, index=index, reason=VariantDropReason.duplicate)
                     )
                     continue
                 seen.add(key)
-                distinct.append((index, item))
+                distinct.append((index, item, folded))
             if len(distinct) > VARIANT_CAP:
                 message = f"more than {VARIANT_CAP} distinct variants"
-                reasons.append(_reason(ErrorCode.variants, f"{side}_variants", message))
+                reasons.append(reason(ErrorCode.variants, f"{side}_variants", message))
                 continue
-            for index, item in distinct:
-                why = variants.problem(item, template, language)
+            for index, item, folded in distinct:
+                why = variants.problem(item, folded, template, language)
                 if why:
                     dropped.append(DroppedVariant(side=side, index=index, reason=why))
                 else:
@@ -230,11 +266,11 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
     unknown = [t for t in sub.sponsor_tags if t not in vocabulary()]
     if unknown:
         reasons.append(
-            _reason(ErrorCode.tags, "sponsor_tags", f"unknown tags: {', '.join(unknown[:3])}")
+            reason(ErrorCode.tags, "sponsor_tags", f"unknown tags: {', '.join(unknown[:3])}")
         )
     elif sub.tier == Tier.all and not sub.sponsor_tags:
         reasons.append(
-            _reason(
+            reason(
                 ErrorCode.tags, "sponsor_tags", "the all tier needs at least one tag, or universal"
             )
         )
@@ -244,31 +280,31 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
         problem = rules.validate_sponsor_name(sub.sponsor, "sponsor")
         problem = problem or sponsor_name_problem(sub.sponsor, language)
         if problem:
-            reasons.append(_reason(ErrorCode.sponsor_name, "sponsor", problem))
+            reasons.append(reason(ErrorCode.sponsor_name, "sponsor", problem))
     for alias in sub.sponsor_aliases:
         problem = rules.validate_sponsor_name(alias, "sponsor alias")
         if problem is None and sub.sponsor is not None:
             problem = alias_problem(alias, sub.sponsor, language)
         if problem:
-            reasons.append(_reason(ErrorCode.sponsor_name, "sponsor_aliases", problem))
+            reasons.append(reason(ErrorCode.sponsor_name, "sponsor_aliases", problem))
 
     # Category rules
     if category in SHOW_ONLY_CATEGORIES:
         if sub.sponsor is not None or sub.sponsor_aliases:
             reasons.append(
-                _reason(ErrorCode.category_rule, "sponsor", f"{category} carries no sponsor")
+                reason(ErrorCode.category_rule, "sponsor", f"{category} carries no sponsor")
             )
         if sub.tier != Tier.show:
             reasons.append(
-                _reason(ErrorCode.category_rule, "tier", f"{category} is for the show tier only")
+                reason(ErrorCode.category_rule, "tier", f"{category} is for the show tier only")
             )
     elif sub.sponsor is None:
         reasons.append(
-            _reason(ErrorCode.category_rule, "sponsor", f"{category} needs a sponsor name")
+            reason(ErrorCode.category_rule, "sponsor", f"{category} needs a sponsor name")
         )
     elif not names_in_text([sub.sponsor, *sub.sponsor_aliases], sub.text_template):
         reasons.append(
-            _reason(
+            reason(
                 ErrorCode.category_rule,
                 "text_template",
                 "the sponsor name or an alias must appear in the text",
@@ -283,7 +319,7 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
     ):
         if has_pii(value):
             reasons.append(
-                _reason(ErrorCode.pii, field, "contains an email address or phone number")
+                reason(ErrorCode.pii, field, "contains an email address or phone number")
             )
             break
 
@@ -293,9 +329,9 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
     return [], Prepared(
         language=language,
         sponsor_key=sponsor_key,
-        canonical_hash=digest,
+        canonical_hash=hash_canonical(canonical),
         canonical_text=canonical,
-        other_hash=other_hash(sub.text_template, language),
+        other_hash=hash_canonical(other_canonical),
         tags=list(dict.fromkeys(sub.sponsor_tags)),
         sponsor_match=classify_sponsor(sub.sponsor),
         intro_variants=kept[VariantSide.intro],

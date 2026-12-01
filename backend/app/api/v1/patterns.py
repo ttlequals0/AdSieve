@@ -10,7 +10,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
 
-from app.api.attempt_route import AttemptRoute
+from app.api.attempt_route import SubmitRoute
 from app.api.deps import (
     get_id_factory,
     get_notifier,
@@ -18,7 +18,7 @@ from app.api.deps import (
     get_settings,
     make_writer,
 )
-from app.api.errors import NOSNIFF, error_responses
+from app.api.errors import error_responses, no_store
 from app.config import Settings
 from app.core.database import Database, get_db
 from app.models.common import INSTANCE_ID_HEADER, InstanceId
@@ -26,7 +26,7 @@ from app.models.patterns import PatternSubmission, SubmitResponse
 from app.services.notifications import Notifier
 from app.services.submit import submit_pattern
 
-router = APIRouter(route_class=AttemptRoute)
+router = APIRouter(route_class=SubmitRoute)
 
 
 @router.post(
@@ -62,8 +62,4 @@ async def submit(
         new_id=new_id(),
         notifier=notifier,
     )
-    return JSONResponse(
-        status_code=outcome.status,
-        content=outcome.response.model_dump(mode="json", exclude_none=True),
-        headers={"Cache-Control": "no-store", **NOSNIFF},
-    )
+    return no_store(outcome.response.model_dump(mode="json", exclude_none=True), outcome.status)

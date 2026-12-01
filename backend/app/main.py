@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from app.api.admin.router import admin_router
 from app.api.body_limit import BodyLimitMiddleware
 from app.api.docs import router as docs_router
-from app.api.errors import ApiError, api_error_handler, error_json, validation_error_handler
+from app.api.errors import ApiError, api_error_handler, no_store, validation_error_handler
 from app.api.health import router as health_router
 from app.api.v1.router import api_router as v1_router
 from app.config import settings
@@ -40,11 +40,12 @@ app.include_router(admin_router, prefix="/admin")
 
 @app.exception_handler(404)
 async def not_found_handler(request: Request, exc: Exception) -> JSONResponse:
-    return error_json(404, ErrorResponse(code=ErrorCode.not_found, message="Not found."))
+    body = ErrorResponse(code=ErrorCode.not_found, message="Not found.")
+    return no_store(body.model_dump(mode="json", exclude_none=True), 404)
 
 
 @app.exception_handler(500)
 async def internal_error_handler(request: Request, exc: Exception) -> JSONResponse:
     logger.error("Internal server error: %s", type(exc).__name__)
     body = ErrorResponse(code=ErrorCode.internal_error, message="Internal server error.")
-    return error_json(500, body)
+    return no_store(body.model_dump(mode="json", exclude_none=True), 500)

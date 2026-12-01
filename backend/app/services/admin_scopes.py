@@ -7,8 +7,9 @@ import json
 from typing import Any
 
 from app.api.errors import invalid_state, not_found
-from app.core.database import Database, IntegrityViolation, Row
+from app.core.database import Database, IntegrityViolation, Result
 from app.models.admin import AdScopeActionRequest, ScopeAction, ScopeKind, ScopeState
+from app.services import catalog
 
 TABLES = {ScopeKind.network: "ad_scope_networks", ScopeKind.ad_platform: "ad_scope_platforms"}
 VERSION_SQL = "SELECT value FROM settings WHERE key = 'ad_scopes_version'"
@@ -23,32 +24,31 @@ PUBLISHED_AT_SQL = (
 NEXT_VERSION = "(SELECT CAST(value AS INTEGER) + 1 FROM settings WHERE key = 'ad_scopes_version')"
 
 
-def _entry(row: Row) -> dict[str, Any]:
-    return {
-        "id": row["id"],
-        "name": row["name"],
-        "signatures": json.loads(row["signatures"]),
-        "added_in": row["added_in"],
-        "retired": bool(row["retired"]),
-    }
-
-
-async def _version(db: Database) -> int:
-    row = await db.fetch_one(VERSION_SQL)
-    return int(row["value"]) if row else 1
+def _version(result: Result) -> int:
+    return int(result.rows[0]["value"]) if result.rows else 1
 
 
 async def list_scopes(db: Database) -> dict[str, Any]:
-    out: dict[str, Any] = {"ad_scopes_version": await _version(db)}
+    kinds = (
+        (ScopeKind.ad_platform, "ad_platforms"),
+        (ScopeKind.network, "networks"),
+    )
+    results = await db.batch(
+        [
+            (VERSION_SQL, []),
+            *[
+                (
+                    f"SELECT * FROM {TABLES[kind]} ORDER BY position, id",  # noqa: S608 - interpolates fixed constants only, never input
+                    [],
+                )
+                for kind, _ in kinds
+            ],
+        ]
+    )
+    out: dict[str, Any] = {"ad_scopes_version": _version(results[0])}
     candidates: list[dict[str, Any]] = []
-    for kind, table, key in (
-        (ScopeKind.ad_platform, TABLES[ScopeKind.ad_platform], "ad_platforms"),
-        (ScopeKind.network, TABLES[ScopeKind.network], "networks"),
-    ):
-        rows = await db.fetch_all(
-            f"SELECT * FROM {table} ORDER BY position, id"  # noqa: S608 - interpolates fixed constants only, never input
-        )
-        out[key] = [_entry(r) for r in rows if r["status"] == "published"]
+    for (kind, key), result in zip(kinds, results[1:], strict=True):
+        out[key] = [catalog.scope_entry(r) for r in result.rows if r["status"] == "published"]
         candidates += [
             {
                 "kind": kind.value,
@@ -57,7 +57,7 @@ async def list_scopes(db: Database) -> dict[str, Any]:
                 "signatures": json.loads(r["signatures"]),
                 "active_show_count": r["active_show_count"],
             }
-            for r in rows
+            for r in result.rows
             if r["status"] == "candidate"
         ]
     out["candidates"] = candidates
@@ -66,36 +66,31 @@ async def list_scopes(db: Database) -> dict[str, Any]:
 
 async def apply_action(db: Database, request: AdScopeActionRequest, now: str) -> dict[str, Any]:
     table = TABLES[request.kind]
-    row = await db.fetch_one(
-        f"SELECT * FROM {table} WHERE id = ?1",  # noqa: S608 - interpolates fixed constants only, never input
-        [request.id],
-    )
     bump = [(BUMP_SQL, [now]), (PUBLISHED_AT_SQL, [now])]
     if request.action == ScopeAction.add:
-        if row is not None:
-            raise invalid_state("That ID already exists. IDs are permanent.")
         publish_now = request.kind == ScopeKind.ad_platform
-        position = await db.fetch_one(
-            f"SELECT COALESCE(MAX(position) + 1, 0) AS next FROM {table}"  # noqa: S608 - interpolates fixed constants only, never input
-        )
         insert = (
             f"INSERT INTO {table} (id, name, signatures, position, added_in, retired, status, "  # noqa: S608 - interpolates fixed constants only, never input
-            f"active_show_count) VALUES (?1, ?2, ?3, ?4, {NEXT_VERSION}, 0, ?5, ?6)",
+            f"active_show_count) VALUES (?1, ?2, ?3, (SELECT COALESCE(MAX(position) + 1, 0) FROM {table}), "
+            f"{NEXT_VERSION}, 0, ?4, ?5)",
             [
                 request.id,
                 request.name,
                 json.dumps(request.signatures),
-                position["next"] if position else 0,
                 "published" if publish_now else "candidate",
                 request.active_show_count or 0,
             ],
         )
         try:
-            await db.batch([insert, *bump] if publish_now else [insert])
+            results = await db.batch([insert, *(bump if publish_now else []), (VERSION_SQL, [])])
         except IntegrityViolation:
             raise invalid_state("That ID already exists. IDs are permanent.") from None
         state = ScopeState.published if publish_now else ScopeState.candidate
     else:
+        row = await db.fetch_one(
+            f"SELECT * FROM {table} WHERE id = ?1",  # noqa: S608 - interpolates fixed constants only, never input
+            [request.id],
+        )
         if row is None:
             raise not_found("entry")
         if request.action == ScopeAction.approve:
@@ -115,9 +110,9 @@ async def apply_action(db: Database, request: AdScopeActionRequest, now: str) ->
                 [request.id],
             )
             state = ScopeState.retired
-        await db.batch([change, *bump])
+        results = await db.batch([change, *bump, (VERSION_SQL, [])])
     return {
-        "ad_scopes_version": await _version(db),
+        "ad_scopes_version": _version(results[-1]),
         "kind": request.kind.value,
         "id": request.id,
         "state": state.value,

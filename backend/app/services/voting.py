@@ -13,6 +13,7 @@ from app.services import rate_limits, strikes
 from app.services.limits import LIMIT_COLUMNS, limits_from_row
 from app.services.notifications import Notifier
 from app.services.submit import Writer
+from app.utils.clock import iso
 
 PATTERN_SQL = (
     "SELECT p.status, p.removal_reason, p.submitter_id, p.sponsor, p.source_language, "  # noqa: S608 - interpolates fixed constants only, never input
@@ -30,10 +31,9 @@ async def cast_vote(
     now: datetime,
     notifier: Notifier,
 ) -> VoteResponse:
-    pattern = await db.fetch_one(PATTERN_SQL, [community_id])
-    limits = limits_from_row(pattern)
-    if pattern is not None and pattern["status"] is None:
-        pattern = None  # no such pattern
+    row = (await db.fetch_all(PATTERN_SQL, [community_id]))[0]
+    limits = limits_from_row(row)
+    pattern = row if row["status"] is not None else None  # no such pattern otherwise
     owner = pattern is not None and pattern["submitter_id"] == writer.public_id
     # Taken-down and hidden patterns do not exist for anyone but a hidden pattern's own submitter.
     if (
@@ -54,7 +54,7 @@ async def cast_vote(
         writer.ip_hash,
         value,
         request.reason.value if request.reason else None,
-        now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        iso(now),
         limits.strike_threshold,
         owner,
     )

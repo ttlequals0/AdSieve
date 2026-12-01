@@ -2,14 +2,13 @@
 GET /v1/shows/{prefix}: every show whose guid hash starts with the prefix.
 """
 
-import json
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path
 from fastapi.responses import Response
 
 from app.api.deps import get_settings
-from app.api.edge import Produced, cached
+from app.api.edge import cached_json
 from app.api.errors import error_responses
 from app.config import Settings
 from app.core.database import Database, get_db
@@ -35,10 +34,9 @@ async def get_shows(
 ) -> Response:
     """Every show in the bucket with its patterns. Public and cacheable; no instance ID."""
 
-    async def produce() -> Produced:
-        body = json.dumps(
-            await catalog.get_shows(db, prefix), separators=(",", ":"), ensure_ascii=False
-        )
-        return 200, body, f"public, max-age={SHOWS_MAX_AGE_S}", True
-
-    return await cached(f"shows:{prefix}", SHOWS_MAX_AGE_S, produce, settings.EDGE_CACHE != "off")
+    return await cached_json(
+        f"shows:{prefix}",
+        SHOWS_MAX_AGE_S,
+        settings.EDGE_CACHE != "off",
+        lambda: catalog.get_shows(db, prefix),
+    )

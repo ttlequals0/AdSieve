@@ -1,5 +1,5 @@
 {
-  "contract_version": "0.12.0",
+  "contract_version": "0.13.0",
   "fixtures": [
     {
       "operation_id": "get_changes",
@@ -489,26 +489,6 @@
       "name": "text_in_use",
       "request": "admin_restore_pattern/409_text_in_use.request.json",
       "response": "admin_restore_pattern/409_text_in_use.response.json",
-      "request_kind": "valid"
-    },
-    {
-      "operation_id": "admin_fill_other_hashes",
-      "method": "POST",
-      "route": "/admin/maintenance/other-hashes",
-      "status": 200,
-      "name": "filled",
-      "request": "admin_fill_other_hashes/200_filled.request.json",
-      "response": "admin_fill_other_hashes/200_filled.response.json",
-      "request_kind": "valid"
-    },
-    {
-      "operation_id": "admin_fill_other_hashes",
-      "method": "POST",
-      "route": "/admin/maintenance/other-hashes",
-      "status": 401,
-      "name": "no_token",
-      "request": "admin_fill_other_hashes/401_no_token.request.json",
-      "response": "admin_fill_other_hashes/401_no_token.response.json",
       "request_kind": "valid"
     },
     {

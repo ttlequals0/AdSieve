@@ -9,22 +9,37 @@ from typing import Any
 
 from app.core.database import Database, Row
 
-PATTERN_COLUMNS = (
-    "p.community_id, p.text_template, p.intro_variants, p.outro_variants, p.avg_duration, "
-    "p.category, p.sponsor, p.sponsor_aliases, p.sponsor_tags, p.source_language, p.tier, "
-    "p.network_id, p.ad_platform_id, p.variant_of, p.created_at, p.last_confirmed_at, p.upvotes"
+# The public pattern fields in wire order; the JSON ones are stored as text.
+PATTERN_FIELDS = (
+    "community_id",
+    "text_template",
+    "intro_variants",
+    "outro_variants",
+    "avg_duration",
+    "category",
+    "sponsor",
+    "sponsor_aliases",
+    "sponsor_tags",
+    "source_language",
+    "tier",
+    "network_id",
+    "ad_platform_id",
+    "variant_of",
+    "created_at",
+    "last_confirmed_at",
+    "upvotes",
 )
+_JSON_FIELDS = frozenset({"intro_variants", "outro_variants", "sponsor_aliases", "sponsor_tags"})
+PATTERN_COLUMNS = ", ".join(f"p.{f}" for f in PATTERN_FIELDS)
 
 # The page is built in SQL (json_object, json_group_array), so the Worker joins strings instead of
 # building a dict and encoding it per row. D1 supports the SQLite JSON functions.
 _PATTERN_JSON = (
-    "json_object('community_id', p.community_id, 'text_template', p.text_template, "
-    "'intro_variants', json(p.intro_variants), 'outro_variants', json(p.outro_variants), "
-    "'avg_duration', p.avg_duration, 'category', p.category, 'sponsor', p.sponsor, "
-    "'sponsor_aliases', json(p.sponsor_aliases), 'sponsor_tags', json(p.sponsor_tags), "
-    "'source_language', p.source_language, 'tier', p.tier, 'network_id', p.network_id, "
-    "'ad_platform_id', p.ad_platform_id, 'variant_of', p.variant_of, 'created_at', p.created_at, "
-    "'last_confirmed_at', p.last_confirmed_at, 'upvotes', p.upvotes)"
+    "json_object("
+    + ", ".join(
+        f"'{f}', json(p.{f})" if f in _JSON_FIELDS else f"'{f}', p.{f}" for f in PATTERN_FIELDS
+    )
+    + ")"
 )
 _CHANGE_JSON = (
     "CASE WHEN c.op = 'upsert' THEN json_object('seq', c.seq, 'op', c.op, "
@@ -79,25 +94,20 @@ AD_SCOPES_SQL = (
 
 
 def pattern_dict(row: Row) -> dict[str, Any]:
+    out = {f: json.loads(row[f]) if f in _JSON_FIELDS else row[f] for f in PATTERN_FIELDS}
+    # D1 returns a whole-number REAL as an int.
+    out["avg_duration"] = None if row["avg_duration"] is None else float(row["avg_duration"])
+    return out
+
+
+def scope_entry(row: Row) -> dict[str, Any]:
+    """A published ad scope list entry from its row."""
     return {
-        "community_id": row["community_id"],
-        "text_template": row["text_template"],
-        "intro_variants": json.loads(row["intro_variants"]),
-        "outro_variants": json.loads(row["outro_variants"]),
-        # D1 returns a whole-number REAL as an int.
-        "avg_duration": None if row["avg_duration"] is None else float(row["avg_duration"]),
-        "category": row["category"],
-        "sponsor": row["sponsor"],
-        "sponsor_aliases": json.loads(row["sponsor_aliases"]),
-        "sponsor_tags": json.loads(row["sponsor_tags"]),
-        "source_language": row["source_language"],
-        "tier": row["tier"],
-        "network_id": row["network_id"],
-        "ad_platform_id": row["ad_platform_id"],
-        "variant_of": row["variant_of"],
-        "created_at": row["created_at"],
-        "last_confirmed_at": row["last_confirmed_at"],
-        "upvotes": row["upvotes"],
+        "id": row["id"],
+        "name": row["name"],
+        "signatures": json.loads(row["signatures"]),
+        "added_in": row["added_in"],
+        "retired": bool(row["retired"]),
     }
 
 
@@ -132,9 +142,7 @@ async def get_shows(db: Database, prefix: str) -> dict[str, Any]:
     low, high = prefix + "0" * 60, prefix + "f" * 60
     shows: dict[str, list[dict[str, Any]]] = {}
     for row in await db.fetch_all(SHOWS_SQL, [low, high]):
-        patterns = shows.setdefault(row["show_hash"], [])
-        if row["community_id"] is not None:
-            patterns.append(pattern_dict(row))
+        shows.setdefault(row["show_hash"], []).append(pattern_dict(row))
     return {
         "prefix": prefix,
         "shows": [{"show_hash": h, "patterns": p} for h, p in shows.items()],
@@ -149,15 +157,7 @@ async def get_ad_scopes(db: Database) -> dict[str, Any]:
         if row["kind"] == "meta":
             meta[row["id"]] = row["name"]
         else:
-            lists[row["kind"]].append(
-                {
-                    "id": row["id"],
-                    "name": row["name"],
-                    "signatures": json.loads(row["signatures"]),
-                    "added_in": row["added_in"],
-                    "retired": bool(row["retired"]),
-                }
-            )
+            lists[row["kind"]].append(scope_entry(row))
     return {
         "ad_scopes_version": int(meta.get("ad_scopes_version", "1")),
         "published_at": meta.get("ad_scopes_published_at", "1970-01-01T00:00:00Z"),

@@ -4,14 +4,13 @@ Published network and ad platform lists.
 `GET /v1/ad-scopes`. See docs/design.md, "Decision: ad scopes".
 """
 
-import json
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import Response
 
 from app.api.deps import get_settings
-from app.api.edge import Produced, cached
+from app.api.edge import cached_json
 from app.config import Settings
 from app.core.database import Database, get_db
 from app.models.ad_scopes import AdScopesResponse
@@ -28,10 +27,9 @@ async def get_ad_scopes(
 ) -> Response:
     """The published lists. Public and cacheable. Fetch when `ad_scopes_version` moves."""
 
-    async def produce() -> Produced:
-        body = json.dumps(
-            await catalog.get_ad_scopes(db), separators=(",", ":"), ensure_ascii=False
-        )
-        return 200, body, f"public, max-age={AD_SCOPES_MAX_AGE_S}", True
-
-    return await cached("ad-scopes", AD_SCOPES_MAX_AGE_S, produce, settings.EDGE_CACHE != "off")
+    return await cached_json(
+        "ad-scopes",
+        AD_SCOPES_MAX_AGE_S,
+        settings.EDGE_CACHE != "off",
+        lambda: catalog.get_ad_scopes(db),
+    )
