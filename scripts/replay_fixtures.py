@@ -1,13 +1,6 @@
-"""Replay every contract fixture against a running Worker and compare the answers.
-
-    uv run pywrangler d1 migrations apply adsieve --local
-    uv run pywrangler dev --ip 127.0.0.1 --port 8787     # in another terminal
-    uv run python scripts/replay_fixtures.py http://127.0.0.1:8787
-
-The state each fixture assumes is built the way the tests build it, in an
-in-memory SQLite database; the writes it makes are then applied to the local D1
-with `wrangler d1 execute --local`, after a reset to the migrated baseline. The
-secrets come from `.dev.vars` (never printed). Local only: there is no remote flag.
+"""
+Replay every contract fixture against a running local Worker and compare the answers:
+`replay_fixtures.py http://127.0.0.1:8787` (state is built like the tests, applied to local D1 only).
 """
 
 import argparse

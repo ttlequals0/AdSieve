@@ -1,8 +1,5 @@
 """
-Admin actions on IP hashes.
-
-Shadowban and unban every write from an IP hash.
-See docs/design.md, "Decision: moderation".
+Admin shadowban and unban of every write from an IP hash.
 """
 
 from datetime import datetime

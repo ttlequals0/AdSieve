@@ -1,9 +1,6 @@
 """
-Scheduled cleanup, run by the Worker's cron triggers. See docs/design.md, "Decision: retention
-and transparency" and "Decision: abuse limits".
-
-Each task is one bounded batch per run, so it fits a cron invocation's CPU and query limits.
-A backlog drains over the next runs.
+Scheduled cleanup on the Worker's cron triggers. Each task is one bounded batch per run, so it
+fits the invocation limits; a backlog drains over later runs.
 """
 
 from collections.abc import Awaitable, Callable

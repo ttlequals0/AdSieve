@@ -1,10 +1,6 @@
-"""Fire concurrent writes at a running local Worker and check that the database ends consistent.
-
-    uv run python scripts/replay_races.py http://127.0.0.1:8787
-
-Each scenario resets the local D1 to the migrated baseline first. It covers the
-races the design leans on a single D1 batch for: twin submissions of one text,
-strike votes, and the daily caps. Local only, like scripts/replay_fixtures.py.
+"""
+Fire concurrent writes at a running local Worker and check the database ends consistent:
+`replay_races.py http://127.0.0.1:8787`. Local only, like replay_fixtures.py.
 """
 
 import argparse

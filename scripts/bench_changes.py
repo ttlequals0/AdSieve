@@ -1,9 +1,6 @@
-"""Time GET /v1/changes on native Python over synthetic catalogs.
-
-    uv run python scripts/bench_changes.py
-
-Reports query time, shaping plus JSON time and response size per page. Workers
-Python is slower than native, so treat the numbers as a floor.
+"""
+Time GET /v1/changes on native Python over synthetic catalogs: `uv run python scripts/bench_changes.py`.
+Workers Python is slower, so treat the numbers as a floor.
 """
 
 import asyncio

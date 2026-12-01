@@ -1,9 +1,6 @@
 """
-Admin actions on the network and ad platform lists. See docs/design.md, "Decision: ad scopes".
-
-IDs are append-only: add, approve and retire never rename or delete. A version
-bump and its entry change go in one batch; a lost race can bump once too often,
-which only costs clients one extra fetch.
+Admin actions on the network and ad platform lists. IDs are append-only; a version bump and
+its entry change share one batch, and a lost race at worst costs clients one extra fetch.
 """
 
 import json

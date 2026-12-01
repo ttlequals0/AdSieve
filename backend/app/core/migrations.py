@@ -1,9 +1,6 @@
 """
-Apply the plain SQL files in the repo-root migrations/ directory, in name order.
-
-For tests and local tools. On D1, `pywrangler d1 migrations apply` does this and
-keeps its own bookkeeping. Files must hold one statement per `;` at a line end
-and no `;` inside a string.
+Apply the SQL files in migrations/ in name order, for tests and local tools. D1 uses
+`pywrangler d1 migrations apply`. One statement per `;` at a line end, none inside a string.
 """
 
 from pathlib import Path

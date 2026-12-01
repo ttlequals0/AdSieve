@@ -1,8 +1,6 @@
 """
-Refuse a request body that is over the cap or of unknown length before anything reads it.
-
-The Worker entry point calls `length_refusal` on the incoming request before the ASGI adapter
-buffers a byte; `BodyLimitMiddleware` repeats the check and counts streamed bytes as a second line.
+Refuse a body that is oversize or of unknown length. The Worker entry point calls
+`length_refusal` before the adapter buffers a byte; the middleware repeats it and counts streamed bytes.
 """
 
 import json

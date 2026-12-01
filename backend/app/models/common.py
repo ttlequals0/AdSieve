@@ -1,9 +1,6 @@
 """
-Shared building blocks for the API contract: version, enums, field types, errors.
-
-Every model forbids unknown fields. A server refuses unknown request fields
-(docs/design.md, "Decision: abuse limits"); clients must ignore unknown
-response fields so the server can add fields without a major version.
+Contract building blocks: version, enums, field types, errors. Every model forbids unknown
+fields; clients ignore unknown response fields.
 """
 
 from enum import StrEnum
@@ -22,7 +19,7 @@ BODY_MAX_BYTES = 16 * 1024
 VARIANT_CAP = 5  # MinusPod's VARIANT_CAP in pattern_variants.py
 MAX_TAGS = 10  # open: the design sets no tag cap
 MAX_SIGNATURES = 20  # open: the design sets no signature cap
-INSTANCE_ID_HEADER = "X-Instance-ID"  # Settled: the instance ID travels in this header.
+INSTANCE_ID_HEADER = "X-Instance-ID"  # the instance ID travels in this header
 
 _HEX64 = r"^[0-9a-f]{64}$"
 _UUID = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
@@ -58,7 +55,8 @@ Language = Annotated[
     StringConstraints(pattern=r"^[a-z]{2,3}$"),
     Field(description="Lowercased primary language subtag, as stored and compared."),
 ]
-# Settled: MinusPod's tag shape (valid_language) is accepted; the lowercased primary subtag is stored.
+# MinusPod's tag shape (valid_language) is accepted, so any two or three letters pass; the
+# lowercased primary subtag is stored. No ISO 639 list exists in MinusPod's shared code to import.
 LanguageTag = Annotated[
     str,
     StringConstraints(pattern=r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$"),

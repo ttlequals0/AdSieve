@@ -1,8 +1,5 @@
 """
-Catalog sync for the all, network and ad platform tiers.
-
-`GET /v1/changes?since=<seq>`: upserts and removals in sequence order.
-Carries no instance ID. See docs/design.md, "Decision: sync".
+GET /v1/changes?since=<seq>: upserts and removals in sequence order. Carries no instance ID.
 """
 
 from typing import Annotated
@@ -19,7 +16,7 @@ from app.services import catalog
 
 router = APIRouter()
 
-MAX_PAGE_SIZE = 100  # Settled by the maintainer: at most 100 changes per page.
+MAX_PAGE_SIZE = 100  # at most 100 changes per page
 DEFAULT_PAGE_SIZE = 100
 
 # open: the design says full-sync pages are cached at the edge and sets no lifetimes.

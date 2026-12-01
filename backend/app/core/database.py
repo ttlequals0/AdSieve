@@ -1,16 +1,6 @@
 """
-Database access.
-
-D1 is SQLite reached through a Worker binding, not through a driver, so
-there is no ORM here. Code talks to the small `Database` interface below and
-writes plain SQL with `?` placeholders. Two implementations exist:
-
-- `D1Database` wraps the binding inside the Worker.
-- `SqliteDatabase` wraps the standard library's sqlite3 for tests and local
-  tools. D1 is SQLite, so the same SQL and the same migration files run on
-  both.
-
-Every query uses bound parameters. No query is built by joining strings.
+The `Database` interface over D1 (Worker binding) and sqlite3 (tests). D1 is SQLite, so the same
+plain SQL and migrations run on both; every query binds parameters, none joins input.
 """
 
 import sqlite3

@@ -25,7 +25,7 @@ class VoteResponse(ContractModel):
 
     community_id: CommunityId
     vote: VoteValue
-    # Settled: no separate withdrawal route; the submitter's own downvote withdraws.
+    # No separate withdrawal route: the submitter's own downvote withdraws.
     withdrawn: bool = Field(
         description="True when the voter is the submitter and the pattern is now removed."
     )

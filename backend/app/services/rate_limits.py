@@ -1,8 +1,6 @@
 """
-Daily caps per submitter and per IP hash. See docs/design.md, "Decision: abuse limits".
-
-Both counters charge in one statement, so a write counts against both scopes or
-neither, and the database enforces the caps even under concurrency.
+Daily caps per submitter and per IP hash, and the per-network attempt counter. Both write
+counters charge in one statement, so a write counts against both scopes or neither.
 """
 
 from dataclasses import dataclass

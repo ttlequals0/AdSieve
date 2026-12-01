@@ -1,10 +1,6 @@
-"""Time the write routes on native Python: CPU per request and database statements.
-
-    uv run python scripts/bench_write.py
-
-Calls the ASGI app directly (no HTTP client) with an in-memory SQLite database
-behind CountingDatabase. Workers Python is slower than native by an unmeasured
-factor, so treat the numbers as a floor. The free tier allows 10 ms of CPU.
+"""
+Time the write routes on native Python (CPU and statements): `uv run python scripts/bench_write.py`.
+Workers Python is slower, so treat the numbers as a floor.
 """
 
 import asyncio

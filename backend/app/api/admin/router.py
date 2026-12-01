@@ -1,8 +1,5 @@
 """
-Admin API main router.
-
-Every route below requires the admin bearer token, checked in constant time
-by the router dependency. The bearer scheme also documents it in OpenAPI.
+Admin API router. The router dependency checks the bearer token in constant time.
 """
 
 from fastapi import APIRouter, Depends

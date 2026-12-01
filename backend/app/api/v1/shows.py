@@ -1,8 +1,5 @@
 """
-Show-tier lookup by hash prefix.
-
-`GET /v1/shows/{prefix}`: every show whose guid hash starts with the
-prefix. See docs/design.md, "Decision: show tier".
+GET /v1/shows/{prefix}: every show whose guid hash starts with the prefix.
 """
 
 import json

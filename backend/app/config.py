@@ -1,9 +1,6 @@
 """
-Application configuration.
-
-A Worker gets its variables and secrets from the `env` binding, not from the
-process environment, so settings are built from a mapping. Under plain
-Python (tests, local tools) the defaults apply.
+Application settings. A Worker reads variables and secrets from its `env` binding, so
+settings are built from a mapping; plain Python uses the defaults.
 """
 
 from collections.abc import Mapping

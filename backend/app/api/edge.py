@@ -1,10 +1,6 @@
 """
-Edge caching for the public read routes, keyed only on the normalised real parameters.
-
-A cached entry is a status and a body. Only a 200 and the below-floor 410 are stored (the floor only rises, so that answer stays right);
-a cursor ahead of the log is never stored, because it becomes valid as the log grows; no
-other error is, and no key depends on a request header, so a header cannot bust or poison it.
-Lifetimes are the routes' own. A write is visible to readers within one lifetime at most.
+Edge caching for the public reads, keyed on the normalised real parameters only. A cursor ahead
+of the log is never stored (it becomes valid as the log grows); a write shows within one lifetime.
 """
 
 from collections.abc import Awaitable, Callable

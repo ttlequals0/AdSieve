@@ -1,11 +1,6 @@
 """
-Shadowban and unban for a submitter or an IP hash. See docs/design.md, "Decision: moderation".
-
-A ban hides nothing the user can see: their writes keep succeeding, stored
-hidden and never counted. `purge` hides what they already published; `restore`
-on an unban publishes what was held back. Each action is one batch of set-based
-statements, so it holds under concurrent votes. The actor column is one of two
-constants, never user input.
+Shadowban and unban for a submitter or an IP hash. Writes keep succeeding but are stored
+hidden and never count; `purge` hides what was published, `restore` publishes it back.
 """
 
 from dataclasses import dataclass

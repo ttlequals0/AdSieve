@@ -1,11 +1,6 @@
-"""Regenerate tests/vectors/*.json from MinusPod's own functions.
-
-    PYTHONPATH=/path/to/MinusPod/src /path/to/MinusPod/.venv/bin/python \
-        scripts/generate_shared_rules_vectors.py /path/to/MinusPod
-
-The vectors are MinusPod's behaviour, never this repo's, so this script must not
-import backend/app. The canonical hash has no MinusPod function; it is SHA-256 of
-MinusPod's canonical text.
+"""
+Regenerate tests/vectors/*.json from MinusPod's own functions (pass the checkout path).
+It must not import backend/app: the vectors are MinusPod's behaviour.
 """
 
 import hashlib

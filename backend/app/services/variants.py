@@ -1,11 +1,6 @@
 """
-The intro and outro variant rule, in one place with its numbers.
-
-A variant must be at least MIN_VARIANT_CHARS characters after trimming, and at least
-MIN_MATCH_PERCENT of its canonical words (character chunks for unspaced scripts) must appear
-in a window at the start of the text (intro) or the end (outro). The window is the variant's own
-length plus MARGIN_WORDS words (MARGIN_CHUNKS chunks), so a reworded opening passes and an
-unrelated phrase does not.
+The intro and outro variant rule. A variant is at least MIN_VARIANT_CHARS long and shares
+MIN_MATCH_PERCENT of its words with a start or end window of the text, sized by its length plus a margin.
 """
 
 from app.services import similarity

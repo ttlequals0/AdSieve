@@ -1,11 +1,6 @@
 """
-Webhook notifications to the maintainer. See docs/design.md, "Decision: moderation".
-
-The payload is MinusPod's default shape: one JSON object with an `event` name,
-a UTC `timestamp` and the event's fields, encoded with `json.dumps` defaults.
-With a secret, the body is signed like MinusPod's webhooks: header
-`X-MinusPod-Signature: sha256=<HMAC-SHA256 hex of the body bytes>`.
-Delivery runs after the response through `Background` and never fails a request.
+Maintainer webhooks in MinusPod's payload shape and HMAC signature. Delivery runs after the
+response and never fails a request. At most five per event name an hour; see MAX_PER_EVENT_PER_HOUR.
 """
 
 import hashlib

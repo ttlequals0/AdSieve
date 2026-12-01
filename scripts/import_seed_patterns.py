@@ -1,15 +1,6 @@
-"""Turn MinusPod's bundled community patterns into SQL for the server database.
-
-    uv run python scripts/import_seed_patterns.py /path/to/MinusPod \
-        --fill-language en [--out seed.sql]
-
-The 197 bundled patterns are all English and carry no source_language, so the
-documented command passes `--fill-language en`. The flag is explicit on purpose:
-without it a pattern with no language is skipped and reported, never defaulted.
-Writes one INSERT per pattern plus its change log row, for a later
-`pywrangler d1 execute --file seed.sql`. It never contacts Cloudflare. Any
-pattern that fails a shared rule is skipped. The JSON report on stdout lists
-every problem by community_id.
+"""
+Turn MinusPod's bundled patterns into SQL: `import_seed_patterns.py /path/to/MinusPod --fill-language en`.
+The language flag is explicit, a pattern failing a shared rule is skipped and reported, and nothing contacts Cloudflare.
 """
 
 import argparse

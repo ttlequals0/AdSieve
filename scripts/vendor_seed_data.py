@@ -1,9 +1,6 @@
-"""Vendor MinusPod's tag vocabulary and sponsor seed list into backend/app/seed_data.py.
-
-    uv run python scripts/vendor_seed_data.py /path/to/MinusPod [--check]
-
---check exits 1 when the vendored copy differs from MinusPod's files. A Worker
-bundles only Python modules, so the CSV data becomes tuples in a module.
+"""
+Vendor MinusPod's tag vocabulary and sponsor seed list into backend/app/seed_data.py;
+`--check` exits 1 when the copy differs.
 """
 
 import csv

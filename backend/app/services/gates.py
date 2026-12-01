@@ -1,9 +1,6 @@
 """
-Submission gates that need no database: characters, text, language, category,
-tags, sponsor name, category rules and personal data.
-
-The server validates and rejects; it never cleans. Reasons come in the order
-of the design's gate table. See docs/design.md, "Decision: submission".
+Submission gates that need no database. The server validates and rejects, never cleans,
+and returns reasons in the design's gate order.
 """
 
 import hashlib

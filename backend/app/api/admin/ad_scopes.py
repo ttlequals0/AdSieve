@@ -1,8 +1,5 @@
 """
-Admin actions on ad scopes.
-
-Read candidates, add, approve and retire networks and ad platforms. Used
-by the scheduled refresh job. See docs/design.md, "Decision: ad scopes".
+Admin actions on ad scopes: read candidates, add, approve and retire. Used by the refresh job.
 """
 
 from datetime import datetime

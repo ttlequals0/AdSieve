@@ -1,15 +1,6 @@
 """
-Cloudflare Worker entry point.
-
-The Workers runtime imports this module. It wraps the FastAPI app in the
-ASGI adapter the runtime provides and hands the app two runtime services:
-`waitUntil`, so a webhook is sent after the response, and `fetch`, for the
-webhook call itself. Nothing else belongs here: the `workers` module exists
-only inside the runtime, so keeping the import in this file lets the app and
-its tests run under plain Python.
-
-The same class handles cron triggers: `scheduled` runs the cleanup task that
-`app/services/maintenance.py` registers for the cron expression.
+Cloudflare Worker entry point and the only file that imports the runtime. It installs waitUntil,
+fetch and the Cache API, checks body length before the adapter buffers, and runs cron cleanup.
 """
 
 from datetime import UTC, datetime

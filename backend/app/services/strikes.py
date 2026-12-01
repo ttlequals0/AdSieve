@@ -1,10 +1,6 @@
 """
-Votes, strikes and removal. See docs/design.md, "Decision: votes and strikes".
-
-One vote is one batch that the database decides. `counted` is derived from the other vote
-columns by two set-based statements that never read `counted` of another row, so one counted
-strike per network holds whatever order writes arrive in. Counters are recounted from `votes`
-every time, never incremented.
+Votes, strikes and removal. `counted` is derived from the other vote columns by statements
+that never read another row's `counted`, so one strike per network holds in any order.
 """
 
 import re

@@ -1,8 +1,6 @@
 """
-Interactive docs and the schema, served only outside production.
-
-The environment is known per request (it comes from the Worker env), so the
-routes exist always and answer 404 in production.
+Interactive docs and the schema. The environment is read per request, so the routes always
+exist and answer 404 in production.
 """
 
 from typing import Annotated

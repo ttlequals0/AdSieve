@@ -1,8 +1,6 @@
 """
-The cheap near-duplicate signal. See docs/design.md, "Decision: dedupe".
-
-Word overlap for spaced scripts, character trigrams for scripts written
-without spaces. It never rejects; it only feeds a notification.
+The cheap near-duplicate signal: word overlap, or character trigrams for unspaced scripts.
+It never rejects; it feeds a notification.
 """
 
 from app.utils import shared_rules as rules

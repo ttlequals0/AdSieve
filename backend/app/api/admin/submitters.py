@@ -1,8 +1,5 @@
 """
-Admin actions on submitters.
-
-Inspect a submitter, shadowban and unban.
-See docs/design.md, "Decision: moderation".
+Admin actions on submitters: inspect, shadowban and unban.
 """
 
 from datetime import datetime

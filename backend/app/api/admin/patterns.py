@@ -1,8 +1,5 @@
 """
-Admin actions on patterns.
-
-List, remove, restore, lock and link.
-See docs/design.md, "Decision: moderation".
+Admin actions on patterns: list, remove, restore, lock and link.
 """
 
 from datetime import datetime, timedelta

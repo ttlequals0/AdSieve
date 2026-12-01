@@ -1,10 +1,6 @@
 """
-Read-side queries for sync, show lookup and ad scopes.
-
-Each function runs a fixed number of statements and returns plain dicts shaped
-like the contract models, so a request does not build a pydantic model per row.
-All statements use bound parameters and an index; see tests/test_read_routes.py
-for the query plans.
+Read-side queries for sync, show lookup and ad scopes: a fixed number of indexed statements
+per request, no pydantic model per row (see tests/test_read_routes.py for the plans).
 """
 
 import json
@@ -57,7 +53,7 @@ def _page_sql(condition: str) -> str:
 
 
 # since = 0 is a full sync: active patterns only, no tombstones.
-# open: show-tier rows are never logged; the tier filter is a second guard.
+# Show-tier rows are never logged; the tier filter is a second guard.
 CHANGES_FULL_SQL = _page_sql("c.op = 'upsert' AND p.status = 'active' AND p.tier <> 'show'")
 CHANGES_DELTA_SQL = _page_sql("p.tier <> 'show' AND (c.op = 'remove' OR p.status = 'active')")
 

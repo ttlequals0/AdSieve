@@ -1,11 +1,6 @@
 """
-Submission: every gate in the design's order, then one atomic write.
-
-The reads (writer state, duplicate, variant link, ad scope) are separate
-queries; the write is one batch. Two identical submissions can both pass the
-reads, so the unique index on the canonical hash decides: the loser's batch
-fails whole and is answered as a duplicate. See docs/design.md, "Decision:
-submission" and "Decision: dedupe".
+Submission: every gate in order, then one atomic write. Two identical submissions can pass the
+reads together, so the unique hash index decides and the loser is answered as a duplicate.
 """
 
 import json

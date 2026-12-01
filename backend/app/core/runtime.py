@@ -1,9 +1,6 @@
 """
-The two things a request needs from the Workers runtime, behind interfaces.
-
-`backend/entry.py` is the only file that imports the runtime. It calls
-`install` at start-up with `waitUntil` and `fetch` adapters. Under plain Python
-(tests, local tools) the defaults run work on the event loop and send nothing.
+What a request needs from the Workers runtime (waitUntil, fetch, the Cache API), behind interfaces.
+Only backend/entry.py installs them; plain Python gets inert defaults.
 """
 
 import asyncio

@@ -1,8 +1,6 @@
 """
-Personal data in pattern text: consumer-domain email and non-toll-free phone numbers.
-
-Ported from MinusPod's community_tags.py and community_export.py. The client
-strips these; the server rejects a pattern that still carries one.
+Consumer-domain email and non-toll-free phone numbers, ported from MinusPod. The client
+strips them; the server rejects a pattern that still carries one.
 """
 
 import re

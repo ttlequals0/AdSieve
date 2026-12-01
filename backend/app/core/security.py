@@ -1,10 +1,6 @@
 """
-Identity and admin authentication. See docs/design.md, "Decision: identity".
-
-The private instance ID is 32 random bytes, hex encoded. The server keeps only
-its SHA-256 as the public submitter ID. An IP address is reduced (IPv6 to its
-/48) and hashed with HMAC-SHA256 under a server secret. None of these
-functions logs, and no exception message carries a raw ID or address.
+Identity and admin authentication. The server keeps only SHA-256 of the instance ID and an HMAC
+of the IP reduced to its network (IPv6 /48); nothing here logs or puts a raw value in an error.
 """
 
 import hashlib

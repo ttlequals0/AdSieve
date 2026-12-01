@@ -1,9 +1,6 @@
 """
-Abuse caps and strike rules, held in one place.
-
-Defaults are the design's values (docs/design.md, "Decision: abuse limits" and
-"Decision: votes and strikes"). The `settings` table overrides them without a
-deploy; migration 0001 seeds the same values.
+Abuse caps and strike rules in one place. The `settings` table overrides these defaults
+without a deploy; migrations seed the same values.
 """
 
 from dataclasses import dataclass, fields
