@@ -37,6 +37,8 @@ def test_vectors_match_module_version() -> None:
         "validate_text.json",
         "validate_name.json",
         "seed_patterns.json",
+        "canonical_forms.json",
+        "names_in_text.json",
     ):
         assert load(name)["meta"]["rules_version"] == rules.SHARED_RULES_VERSION, name
 

@@ -3,7 +3,6 @@ Submission gates that need no database. The server validates and rejects, never 
 and returns reasons in the design's gate order.
 """
 
-import hashlib
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -25,13 +24,6 @@ UNIVERSAL_TAG = "universal"
 SHOW_ONLY_CATEGORIES = frozenset(
     {Category.intro, Category.outro, Category.recap, Category.interaction}
 )
-NON_ENGLISH = "xx"  # a language the English stopword filter does not apply to
-# Name boundaries: a name edge in an unspaced script (Han, kana, Thai, Lao, Khmer, Myanmar) needs
-# no word boundary. The same rule as MinusPod's utils/text.py word_boundary_re.
-_UNSPACED = "က-႟ក-៿฀-໿぀-ヿㇰ-ㇿ" "㐀-䶿一-鿿豈-﫿ｦ-ﾟ\U00020000-\U0002fa1f"
-_UNSPACED_RE = re.compile("[" + _UNSPACED + "]")
-_BEFORE = r"(?<![^\W" + _UNSPACED + "])"
-_AFTER = r"(?![^\W" + _UNSPACED + "])"
 _MIN_FUZZY_CHARS = 3
 _WORD_RE = re.compile(r"\w+")
 _LATIN_RE = re.compile("[A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f\u1e00-\u1eff]")
@@ -82,47 +74,6 @@ def primary_language(tag: str) -> str:
 @cache
 def vocabulary() -> frozenset[str]:
     return frozenset(seed_data.TAGS) | {UNIVERSAL_TAG}
-
-
-def _name_re(terms: list[str]) -> re.Pattern[str]:
-    """Whole-word match for spaced scripts; edges in unspaced scripts need no boundary."""
-    parts = []
-    for term in sorted(terms, key=lambda t: (-len(t), t)):
-        before = not _UNSPACED_RE.match(term[0])
-        after = not _UNSPACED_RE.match(term[-1])
-        parts.append(
-            (_BEFORE if before else "") + "(?i:" + re.escape(term) + ")" + (_AFTER if after else "")
-        )
-    return re.compile("|".join(parts))
-
-
-def _is_word(ch: str) -> bool:
-    return ch.isalnum() or ch == "_"
-
-
-def _ascii_names_in_text(terms: list[str], text: str) -> bool:
-    """The whole-word match for ASCII terms and text, by case-insensitive find."""
-    lowered = text.lower()
-    for term in terms:
-        needle = term.lower()
-        at = lowered.find(needle)
-        while at != -1:
-            end = at + len(needle)
-            if (at == 0 or not _is_word(text[at - 1])) and (
-                end == len(text) or not _is_word(text[end])
-            ):
-                return True
-            at = lowered.find(needle, at + 1)
-    return False
-
-
-def names_in_text(names: list[str], text: str) -> bool:
-    terms = sorted({n.strip() for n in names if n and n.strip()})
-    if not terms:
-        return False
-    if text.isascii() and all(t.isascii() for t in terms):
-        return _ascii_names_in_text(terms, text)
-    return _name_re(terms).search(text) is not None
 
 
 @cache
@@ -179,23 +130,6 @@ def reason(code: ErrorCode, field: str, message: str) -> GateReason:
     return GateReason(code=code, field=field, message=message)
 
 
-def hash_canonical(canonical: str) -> str:
-    """SHA-256 hex of canonical text; the same digest as rules.canonical_hash of its source."""
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-
-
-def canonical_forms(text: str, language: str) -> tuple[str, str]:
-    """The canonical text for the language and under the other stopword mode, from one pass."""
-    plain = rules.canonicalize_for_dedupe(text, NON_ENGLISH)
-    filtered = " ".join(t for t in plain.split(" ") if t and t not in rules._CANONICAL_DROP)
-    return (filtered, plain) if language == "en" else (plain, filtered)
-
-
-def other_hash(text: str, language: str) -> str:
-    """The text's hash under the stopword mode the language does not use."""
-    return hash_canonical(canonical_forms(text, language)[1])
-
-
 def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | None]:
     """Run every database-free gate. Returns all failures in gate order, or the prepared record."""
     reasons: list[GateReason] = []
@@ -222,7 +156,7 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
             break
 
     # Length: the range is checked by the model; the canonical text must not be empty.
-    canonical, other_canonical = canonical_forms(sub.text_template, language)
+    canonical, other_canonical = rules.canonical_forms(sub.text_template, language)
     if not canonical:
         reasons.append(
             reason(
@@ -302,7 +236,7 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
         reasons.append(
             reason(ErrorCode.category_rule, "sponsor", f"{category} needs a sponsor name")
         )
-    elif not names_in_text([sub.sponsor, *sub.sponsor_aliases], sub.text_template):
+    elif not rules.names_in_text([sub.sponsor, *sub.sponsor_aliases], sub.text_template):
         reasons.append(
             reason(
                 ErrorCode.category_rule,
@@ -329,9 +263,9 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
     return [], Prepared(
         language=language,
         sponsor_key=sponsor_key,
-        canonical_hash=hash_canonical(canonical),
+        canonical_hash=rules.hash_canonical(canonical),
         canonical_text=canonical,
-        other_hash=hash_canonical(other_canonical),
+        other_hash=rules.hash_canonical(other_canonical),
         tags=list(dict.fromkeys(sub.sponsor_tags)),
         sponsor_match=classify_sponsor(sub.sponsor),
         intro_variants=kept[VariantSide.intro],

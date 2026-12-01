@@ -8,9 +8,9 @@ quadratic pattern (4x the input, 16x the time), not machine speed.
 | EMAIL scan (str.find + DOMAIN_RE.match) | services/pii.py | starts only at an at sign; the runs it reads lie between at signs, so they never overlap |
 | PHONE_RE | services/pii.py | every quantifier is bounded (at most 4 digits, one separator) |
 | re.sub non-digits | services/pii.py is_tollfree | a character class, one pass, on a match of at most 20 characters |
-| _name_re | services/gates.py | an alternation of at most 11 escaped literals of at most 60 characters: linear in the text times a constant |
+| _name_re | utils/shared_rules.py | an alternation of at most 11 escaped literals of at most 60 characters: linear in the text times a constant; ASCII input uses str.find instead |
 | _WORD_RE, _LATIN_RE, _LOOKALIKE_RE | services/gates.py | a character-class scan, no nested quantifier |
-| _UNSPACED_RE | services/gates.py | a one-character class |
+| _UNSPACED_RE | utils/shared_rules.py | a one-character class |
 | _MARKDOWN | services/notifications.py | a one-character class |
 | _PARAM | services/strikes.py | runs on fixed SQL constants only |
 | _INSTANCE_ID_RE | core/security.py | a fixed-length class, fullmatch |
@@ -24,8 +24,9 @@ import time
 from collections.abc import Callable
 
 from app.services import pii
-from app.services.gates import mixes_scripts, names_in_text
+from app.services.gates import mixes_scripts
 from app.utils import shared_rules as rules
+from app.utils.shared_rules import names_in_text
 
 
 def best(fn: Callable[[], object]) -> float:

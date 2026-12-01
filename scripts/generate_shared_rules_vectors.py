@@ -13,6 +13,7 @@ from typing import Any
 
 from community_text_rules import clean, validate_name_chars, validate_sponsor_name, validate_text
 from utils.pattern_similarity import canonicalize_for_dedupe
+from utils.text import word_boundary_re
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "tests" / "vectors"
@@ -323,6 +324,33 @@ CLEAN_CASES: list[Any] = [
 ]
 
 
+NAME_CASES_IN_TEXT: list[tuple[list[str], str]] = [
+    (["Acme"], "This episode is brought to you by Acme. Go to acme.example."),
+    (["Acme"], "Acmeville is a town"),
+    (["Acme"], "an ACME. ad"),
+    (["acme.example"], "go to ACME.example now"),
+    (["a_b"], "x a_b y"),
+    (["a_b"], "xa_b"),
+    (["Yahoo!"], "Try Yahoo! today"),
+    (["Yahoo!"], "Try Yahoo!x today"),
+    (["Acme"], "\u672c\u671f\u8282\u76ee\u7531Acme\u8d5e\u52a9"),
+    (["\u8d5e\u52a9"], "\u672c\u671f\u8282\u76ee\u7531Acme\u8d5e\u52a9"),
+    (["\u30a2\u30af\u30e1"], "\u3053\u308c\u306f\u30a2\u30af\u30e1\u3067\u3059"),
+    (["Stra\u00dfe"], "Die STRASSE und die Stra\u00dfe"),
+    (["\u0130stanbul"], "visit \u0130stanbul now"),
+    (["Caf\u00e9"], "a caf\u00e9 and a CAF\u00c9"),
+    (["Kelvin"], "\u212aelvin said"),
+    (["Acme", "Example Co"], "Thanks to example co for this"),
+    (["Acme", "Example Co"], "Thanks to example company"),
+    (["  Acme  "], "Acme"),
+    ([""], "anything"),
+    ([], "anything"),
+    (["Acme"], ""),
+    (["a" * 60], "a" * 60),
+    (["a" * 60], "a" * 61),
+]
+
+
 def load_seed_patterns(minuspod: Path) -> list[dict[str, Any]]:
     rows = []
     for path in sorted((minuspod / "patterns" / "community").glob("*.json")):
@@ -331,6 +359,13 @@ def load_seed_patterns(minuspod: Path) -> list[dict[str, Any]]:
         data = json.loads(path.read_text(encoding="utf-8"))
         rows.append(data)
     return rows
+
+
+def english_mode(language: str | None) -> bool:
+    """MinusPod's rule for the English lists: English or no language."""
+    if not language:
+        return True
+    return str(language).strip().lower().replace("_", "-").split("-")[0] == "en"
 
 
 def sha(text: str) -> str:
@@ -358,6 +393,34 @@ def main() -> None:
         out = canonicalize_for_dedupe(text, language)
         canonical.append({"input": text, "language": language, "canonical": out, "hash": sha(out)})
     write("canonicalize.json", {"cases": canonical})
+
+    forms = []
+    for text, language in CANONICAL_CASES:
+        if not isinstance(text, str):
+            continue
+        mine = canonicalize_for_dedupe(text, language)
+        other = canonicalize_for_dedupe(text, "xx" if english_mode(language) else "en")
+        forms.append(
+            {
+                "input": text,
+                "language": language,
+                "forms": [mine, other],
+                "hashes": [sha(mine), sha(other)],
+            }
+        )
+    write("canonical_forms.json", {"cases": forms})
+
+    found = []
+    for names, text in NAME_CASES_IN_TEXT:
+        pattern = word_boundary_re(names)
+        found.append(
+            {
+                "names": names,
+                "text": text,
+                "expected": pattern is not None and pattern.search(text) is not None,
+            }
+        )
+    write("names_in_text.json", {"cases": found})
 
     write("clean.json", {"cases": [{"input": t, "expected": clean(t)} for t in CLEAN_CASES]})
 

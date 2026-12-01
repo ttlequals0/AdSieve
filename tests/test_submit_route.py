@@ -12,7 +12,8 @@ from httpx import AsyncClient
 
 from app.core.database import CountingDatabase, SqliteDatabase
 from app.services import notifications as events
-from app.services.gates import classify_sponsor, names_in_text
+from app.services.gates import classify_sponsor
+from app.utils.shared_rules import names_in_text
 from tests.write_helpers import (
     INSTANCE_A,
     INSTANCE_B,

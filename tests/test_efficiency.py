@@ -1,10 +1,7 @@
 """
-Round trips and CPU on the submit path: one canonicalisation per text, a name match that equals the
-regex it replaced, cap refusals before the gates, and a ban that lands mid-submit.
+Round trips on the submit path: cap refusals before the gates, and a ban that lands mid-submit.
 """
 
-import random
-import re
 from collections.abc import Sequence
 from typing import Any
 
@@ -12,81 +9,10 @@ from httpx import AsyncClient
 
 from app.core.database import CountingDatabase, Result, SqliteDatabase, Statement, get_db
 from app.main import app
-from app.services import gates, submit
-from app.utils import shared_rules as rules
+from app.services import submit
 from tests import seed_helpers as seed
 from tests.test_submit_route import body, post
 from tests.write_helpers import INSTANCE_A, INSTANCE_B, IP_A, IP_B, pub
-
-POOL = list("abcxyz AZ09 \t\n.,!/-_'ßİKſσς́‍é中文" "カกＡ") + [
-    "the ",
-    " and ",
-    "2024",
-    "12/31/99",
-    "Monday",
-    "January",
-    "acme",
-    "Acme.",
-    "co",
-    "x" * 3,
-]
-
-
-def noise(rng: random.Random, n: int = 40) -> str:
-    return "".join(rng.choice(POOL) for _ in range(rng.randint(0, n)))
-
-
-def test_one_canonicalisation_gives_both_modes() -> None:
-    rng = random.Random(7)
-    for _ in range(3000):
-        text = noise(rng)
-        for language in ("en", "de", "zh"):
-            other = "xx" if language == "en" else "en"
-            assert gates.canonical_forms(text, language) == (
-                rules.canonicalize_for_dedupe(text, language),
-                rules.canonicalize_for_dedupe(text, other),
-            )
-            assert gates.hash_canonical(
-                gates.canonical_forms(text, language)[0]
-            ) == rules.canonical_hash(text, language)
-            assert gates.other_hash(text, language) == rules.canonical_hash(text, other)
-
-
-def reference_names_in_text(names: list[str], text: str) -> bool:
-    """The per-submission regex the find-based match replaced."""
-    terms = sorted({n.strip() for n in names if n and n.strip()})
-    if not terms:
-        return False
-    parts = []
-    for term in sorted(terms, key=lambda t: (-len(t), t)):
-        before = not gates._UNSPACED_RE.match(term[0])
-        after = not gates._UNSPACED_RE.match(term[-1])
-        parts.append(
-            (gates._BEFORE if before else "")
-            + "(?i:"
-            + re.escape(term)
-            + ")"
-            + (gates._AFTER if after else "")
-        )
-    return re.compile("|".join(parts)).search(text) is not None
-
-
-def test_name_match_equals_the_regex_it_replaced() -> None:
-    rng = random.Random(11)
-    for _ in range(5000):
-        names = [noise(rng, 6) for _ in range(rng.randint(0, 3))]
-        text = noise(rng, 60)
-        assert gates.names_in_text(names, text) == reference_names_in_text(names, text), (
-            names,
-            text,
-        )
-    for names, text in (
-        (["Acme"], "an acme. ad"),
-        (["Acme"], "acmeville"),
-        (["acme.example"], "go to ACME.example now"),
-        (["a_b"], "x a_b"),
-    ):
-        assert gates.names_in_text(names, text) == reference_names_in_text(names, text)
 
 
 class BanDuringSubmit:

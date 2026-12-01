@@ -10,7 +10,7 @@ from app.core.database import Database, IntegrityViolation, Result, Row, Stateme
 from app.models.admin import LinkRequest, RemoveRequest
 from app.models.common import PatternStatus, RemovalReason, SponsorMatch
 from app.services import catalog, refusals, strikes
-from app.services.gates import other_hash
+from app.utils import shared_rules as rules
 
 GET_SQL = "SELECT * FROM patterns WHERE community_id = ?1"
 # ?1 pattern ID, ?2 now, ?3 reason, ?4 note. The batch ends with the row, so one trip answers.
@@ -162,7 +162,9 @@ def both_hashes(row: Row) -> tuple[str, str]:
         return stored, str(row["other_hash"])
     # Only a row the seed import has not filled yet lacks it; a taken-down row has no text left.
     return stored, (
-        other_hash(row["text_template"], row["source_language"]) if row["text_template"] else stored
+        rules.hash_canonical(rules.canonical_forms(row["text_template"], row["source_language"])[1])
+        if row["text_template"]
+        else stored
     )
 
 

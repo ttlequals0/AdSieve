@@ -14,7 +14,6 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 
-from app.services.gates import canonical_forms, hash_canonical
 from app.utils import shared_rules as rules
 from app.utils.clock import iso
 
@@ -126,8 +125,8 @@ def build_rows(
             report["skipped"].append(cid)
             continue
         primary = (language or fill_language or "").lower().split("-")[0]
-        canonical_text, other_text = canonical_forms(data["text_template"], primary)
-        canonical = hash_canonical(canonical_text)
+        canonical_text, other_text = rules.canonical_forms(data["text_template"], primary)
+        canonical = rules.hash_canonical(canonical_text)
         sponsor = data.get("sponsor")
         key = (canonical, primary, rules.canonicalize_for_dedupe(sponsor or "", primary))
         if key in seen:
@@ -154,7 +153,7 @@ def build_rows(
                 "tier": "all",
                 "canonical_hash": canonical,
                 "canonical_text": canonical_text,
-                "other_hash": hash_canonical(other_text),
+                "other_hash": rules.hash_canonical(other_text),
                 "submitter_id": SEED_SUBMITTER,
                 "sponsor_match": (
                     data.get("sponsor_match") if data.get("sponsor_match") in MATCHES else "unknown"

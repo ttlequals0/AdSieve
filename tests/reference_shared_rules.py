@@ -9,7 +9,7 @@ import re
 import unicodedata
 from collections.abc import Mapping
 
-SHARED_RULES_VERSION = "1.0.0"
+SHARED_RULES_VERSION = "1.1.0"
 
 MAX_SPONSOR_NAME_CHARS = 60
 MAX_SPONSOR_NAME_WORDS = 6

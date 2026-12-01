@@ -8,7 +8,7 @@ import re
 import unicodedata
 from collections.abc import Mapping
 
-SHARED_RULES_VERSION = "1.0.0"
+SHARED_RULES_VERSION = "1.1.0"
 
 MAX_SPONSOR_NAME_CHARS = 60
 MAX_SPONSOR_NAME_WORDS = 6
@@ -121,23 +121,45 @@ def _keep_char(ch: str) -> bool:
     return ch.isalnum() or ch.isspace() or unicodedata.category(ch)[0] == "M"
 
 
-def canonicalize_for_dedupe(text: str, language: str | None = None) -> str:
-    """NFKC, casefold, dates and years and punctuation removed; English lists only for English."""
+def _canonical_plain(text: str) -> str:
+    """The canonical text before the English stopword filter."""
     if not text:
         return ""
     s = _nfkc(_nfkc(text).casefold())
     s = _DATE_RE.sub(" ", s)
     s = _YEAR_RE.sub(" ", s)
     s = "".join(ch if _keep_char(ch) else " " for ch in s)
-    s = _WHITESPACE_RUN_RE.sub(" ", s).strip()
-    if not s or not _is_english(language):
-        return s
-    return " ".join(t for t in s.split(" ") if t and t not in _CANONICAL_DROP)
+    return _WHITESPACE_RUN_RE.sub(" ", s).strip()
+
+
+def drop_stopwords(canonical: str) -> str:
+    """The English stopword, day, month and relative-time filter, applied to canonical text."""
+    if not canonical:
+        return canonical
+    return " ".join(t for t in canonical.split(" ") if t and t not in _CANONICAL_DROP)
+
+
+def canonicalize_for_dedupe(text: str, language: str | None = None) -> str:
+    """NFKC, casefold, dates and years and punctuation removed; English lists only for English."""
+    plain = _canonical_plain(text)
+    return drop_stopwords(plain) if _is_english(language) else plain
+
+
+def canonical_forms(text: str, language: str | None = None) -> tuple[str, str]:
+    """The canonical text for the language and the one under the other stopword mode, in one pass."""
+    plain = _canonical_plain(text)
+    filtered = drop_stopwords(plain)
+    return (filtered, plain) if _is_english(language) else (plain, filtered)
+
+
+def hash_canonical(canonical: str) -> str:
+    """SHA-256 hex of canonical text, as UTF-8."""
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def canonical_hash(text: str, language: str | None = None) -> str:
     """SHA-256 hex of the UTF-8 canonical text. Empty canonical text hashes the empty string."""
-    return hashlib.sha256(canonicalize_for_dedupe(text, language).encode("utf-8")).hexdigest()
+    return hash_canonical(canonicalize_for_dedupe(text, language))
 
 
 # Character rules
@@ -307,3 +329,55 @@ def validate_sponsor_name(name: object, label: str = "sponsor") -> str | None:
     if _longest_mark_run(unicodedata.normalize("NFD", s)) > MAX_NAME_MARK_RUN:
         return f"{label} has more than {MAX_NAME_MARK_RUN} combining marks in a row"
     return None
+
+
+# Names in text
+
+# Han, kana, Thai, Lao, Khmer, Myanmar: written without spaces between words.
+_UNSPACED = (
+    "\u1000-\u109f\u1780-\u17ff\u0e00-\u0eff\u3040-\u30ff\u31f0-\u31ff"
+    "\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f\U00020000-\U0002fa1f"
+)
+_UNSPACED_RE = re.compile("[" + _UNSPACED + "]")
+_BEFORE = r"(?<![^\W" + _UNSPACED + "])"
+_AFTER = r"(?![^\W" + _UNSPACED + "])"
+
+
+def _name_re(terms: list[str]) -> re.Pattern[str]:
+    parts = []
+    for term in sorted(terms, key=lambda t: (-len(t), t)):
+        before = not _UNSPACED_RE.match(term[0])
+        after = not _UNSPACED_RE.match(term[-1])
+        parts.append(
+            (_BEFORE if before else "") + "(?i:" + re.escape(term) + ")" + (_AFTER if after else "")
+        )
+    return re.compile("|".join(parts))
+
+
+def _ascii_names_in_text(terms: list[str], text: str) -> bool:
+    lowered = text.lower()
+    for term in terms:
+        needle = term.lower()
+        at = lowered.find(needle)
+        while at != -1:
+            end = at + len(needle)
+            before_ok = at == 0 or not (text[at - 1].isalnum() or text[at - 1] == "_")
+            after_ok = end == len(text) or not (text[end].isalnum() or text[end] == "_")
+            if before_ok and after_ok:
+                return True
+            at = lowered.find(needle, at + 1)
+    return False
+
+
+def names_in_text(names: list[str], text: str) -> bool:
+    """True when any name is in the text as a whole word, ignoring case.
+
+    A name edge in an unspaced script needs no word boundary. Pure ASCII input is matched by
+    find; anything else by the equivalent regular expression.
+    """
+    terms = sorted({n.strip() for n in names if n and n.strip()})
+    if not terms:
+        return False
+    if text.isascii() and all(t.isascii() for t in terms):
+        return _ascii_names_in_text(terms, text)
+    return _name_re(terms).search(text) is not None

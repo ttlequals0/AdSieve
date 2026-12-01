@@ -1,6 +1,6 @@
 {
  "meta": {
-  "rules_version": "1.0.0",
+  "rules_version": "1.1.0",
   "generated_from": "MinusPod functions; see scripts/generate_shared_rules_vectors.py",
   "unidata_version": "15.0.0"
  },
