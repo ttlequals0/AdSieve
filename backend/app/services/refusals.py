@@ -30,7 +30,7 @@ def removed(h: str, o: str, exclude: str = "NULL") -> str:
     """
     return (
         f"r.canonical_hash IN ({h}, {o}) AND r.status = 'removed' "
-        f"AND r.removal_reason <> 'withdrawn' AND r.community_id IS NOT {exclude}"
+        f"AND r.removal_reason IS NOT 'withdrawn' AND r.community_id IS NOT {exclude}"
     )
 
 

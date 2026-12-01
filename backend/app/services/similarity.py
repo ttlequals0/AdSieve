@@ -19,7 +19,7 @@ def tokens(text: str, language: str) -> list[str]:
 def tokens_of(canonical: str, language: str) -> list[str]:
     if language in UNSPACED_LANGUAGES:
         solid = canonical.replace(" ", "")
-        return [solid[i : i + CHUNK] for i in range(max(len(solid) - CHUNK + 1, 1))]
+        return [solid[i : i + CHUNK] for i in range(len(solid) - CHUNK + 1)]
     return canonical.split()
 
 

@@ -25,8 +25,6 @@ from app.utils.clock import day_window, hour_window, iso
 # daily cap is refused before any gate runs.
 WRITER_STATE_SQL = (
     "SELECT "  # noqa: S608 - interpolates fixed constants only, never input
-    + refusals.banned("?1", "?2")
-    + " AS banned, "
     "EXISTS (SELECT 1 FROM patterns WHERE submitter_id = ?1 AND status <> 'hidden') AS published, "
     "(SELECT count FROM rate_counters WHERE key = ?3 AND window = ?5) AS submitter_count, "
     "(SELECT count FROM rate_counters WHERE key = ?4 AND window = ?5) AS ip_count, " + LIMIT_COLUMNS
