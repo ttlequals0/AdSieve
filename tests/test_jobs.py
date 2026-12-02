@@ -213,24 +213,22 @@ def test_backup_requires_private_storage_and_upload_age_expiry(
             validate_bucket(bucket)
 
 
-@pytest.mark.parametrize(
-    "mode,authorized", [("governance", True), ("compliance", True), (None, False)]
-)
-def test_backup_refuses_locked_or_unreadable_retention(mode: str | None, authorized: bool) -> None:
-    with pytest.raises(ValueError):
-        validate_bucket(
-            {
-                "bucketType": "allPrivate",
-                "lifecycleRules": [
-                    {
-                        "fileNamePrefix": "adsieve/",
-                        "daysFromUploadingToHiding": 29,
-                        "daysFromHidingToDeleting": 1,
-                    }
-                ],
-                "fileLockConfiguration": {
-                    "isClientAuthorizedToRead": authorized,
-                    "value": {"defaultRetention": {"mode": mode}} if authorized else None,
-                },
-            }
-        )
+def locked_bucket(lock: dict[str, object]) -> dict[str, object]:
+    rule = {
+        "fileNamePrefix": "adsieve/",
+        "daysFromUploadingToHiding": 29,
+        "daysFromHidingToDeleting": 1,
+    }
+    return {"bucketType": "allPrivate", "lifecycleRules": [rule], "fileLockConfiguration": lock}
+
+
+@pytest.mark.parametrize("mode", ["governance", "compliance"])
+def test_backup_refuses_default_retention(mode: str) -> None:
+    lock = {"isClientAuthorizedToRead": True, "value": {"defaultRetention": {"mode": mode}}}
+    with pytest.raises(ValueError, match="Default object retention"):
+        validate_bucket(locked_bucket(lock))
+
+
+def test_backup_warns_when_object_lock_is_unreadable(caplog: pytest.LogCaptureFixture) -> None:
+    validate_bucket(locked_bucket({"isClientAuthorizedToRead": False, "value": None}))
+    assert "cannot read the bucket's object-lock setting" in caplog.text
