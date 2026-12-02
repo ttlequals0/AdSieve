@@ -20,7 +20,7 @@ Set these repository variables and secrets before enabling the workflows:
 | `CLOUDFLARE_ACCOUNT_ID`, `D1_DATABASE_ID` variables | Database to back up |
 | `CLOUDFLARE_API_TOKEN` secret | D1 export permission for that account |
 | `B2_BUCKET_ID` variable | Private bucket with an expiry rule covering `adsieve/` |
-| `B2_APPLICATION_KEY_ID`, `B2_APPLICATION_KEY` secrets | Bucket-scoped key with `listBuckets`, `readBucketRetentions`, `listFiles`, `writeFiles` and `deleteFiles` |
+| `B2_APPLICATION_KEY_ID`, `B2_APPLICATION_KEY` secrets | Bucket-scoped key with `listBuckets`, `listFiles`, `writeFiles` and `deleteFiles`. With `readBucketRetentions` the job also checks that no default object lock blocks expiry. A key made in the B2 web UI lacks it, and the job then logs a warning and skips that check |
 | `SCOPE_MINIMUM` variable | Minimum active shows, chosen after reviewing the first report |
 | `NETWORK_GROUPING` variable | Optional `publisher`, `owner_email_domain`, `feed_domain` or `author` |
 | `REFRESH_APPLY` variable | Set to `true` after reviewing counts and setting `SCOPE_MINIMUM` |

@@ -1,6 +1,7 @@
 import argparse
 import gzip
 import hashlib
+import logging
 import os
 import tempfile
 import time
@@ -11,6 +12,7 @@ from urllib.parse import quote
 
 import httpx
 
+logger = logging.getLogger(__name__)
 PREFIX = "adsieve/"
 RETENTION_DAYS = 30
 
@@ -57,7 +59,11 @@ def validate_bucket(bucket: dict[str, Any]) -> None:
         raise ValueError("The backup prefix needs an upload-age lifecycle of at most 30 days")
     lock = bucket.get("fileLockConfiguration", {})
     if not lock.get("isClientAuthorizedToRead") or lock.get("value") is None:
-        raise ValueError("The backup key needs readBucketRetentions to verify expiry")
+        logger.warning(
+            "The backup key cannot read the bucket's object-lock setting; "
+            "default retention is not checked"
+        )
+        return
     if lock["value"]["defaultRetention"]["mode"]:
         raise ValueError("Default object retention would prevent backup expiry")
 
