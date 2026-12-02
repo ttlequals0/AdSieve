@@ -4,12 +4,13 @@ version = "0.1.0"
 description = "Community pattern server for MinusPod"
 readme = "README.md"
 license = "MIT"
-requires-python = ">=3.13"
+requires-python = ">=3.14"
 dependencies = [
     "fastapi",
 ]
 
 [dependency-groups]
+jobs = ["httpx>=0.28"]
 dev = [
     "workers-py",
     "workers-runtime-sdk",
@@ -25,11 +26,11 @@ dev = [
 
 [tool.black]
 line-length = 100
-target-version = ["py313"]
+target-version = ["py314"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py313"
+target-version = "py314"
 src = ["backend"]
 
 [tool.ruff.lint]
@@ -41,6 +42,8 @@ select = [
     "C",  # flake8-comprehensions
     "B",  # flake8-bugbear
     "UP", # pyupgrade
+    "S608", # SQL built from strings: each use states why it is safe
+    "RUF100", # a noqa that suppresses nothing
 ]
 ignore = [
     "E501", # line too long
@@ -56,15 +59,15 @@ known-first-party = ["app"]
 known-third-party = ["fastapi", "pydantic"]
 
 [tool.mypy]
-python_version = "3.13"
+python_version = "3.14"
 mypy_path = "backend"
-files = ["backend/app"]
+files = ["backend/app", "jobs"]
 strict = true
 warn_return_any = true
 warn_unused_configs = true
 
 [tool.pytest.ini_options]
-testpaths = ["backend/tests"]
+testpaths = ["tests"]
 pythonpath = ["backend"]
 python_files = ["test_*.py", "*_test.py"]
 asyncio_mode = "auto"
@@ -79,3 +82,7 @@ addopts = [
 
 [tool.coverage.run]
 source = ["backend/app"]
+
+[tool.uv]
+# pywrangler deploy needs uv 0.13.4 or newer.
+required-version = ">=0.13.4"

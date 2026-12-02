@@ -2,6 +2,7 @@
 __pycache__/
 *.py[codz]
 .venv/
+.minuspod/
 *.egg-info/
 build/
 dist/
@@ -24,7 +25,16 @@ python_modules/
 pylock.toml
 node_modules/
 
+# Agent scratch and local instructions
+CLAUDE.md
+AGENTS.md
+.superpowers/
+superpowers/
+
 # Editors and OS
 .idea/
 .vscode/
 .DS_Store
+
+# Scratch files from scripts
+tmp*.sql

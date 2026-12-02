@@ -1,6 +1,8 @@
 # AdSieve, the community pattern server: design
 
-Status: design agreed. Only the project skeleton is built.
+Status: design agreed. The server's read, write and admin routes and its two cleanup tasks are built.
+The scheduled jobs (backup, mirror export, dedupe, ad scope refresh) are built.
+Their production credentials and schedules are not enabled. Refresh defaults to reports until the maintainer chooses thresholds.
 The app-side work for build steps 1 and 2 is itemized in
 [MinusPod app work, steps 1 and 2](minuspod-app-steps-1-2.md).
 
@@ -83,8 +85,8 @@ per month per account and lifts every limit above; moving to it needs no
 redesign.
 
 D1 is the source of truth. A public mirror of active patterns and a private
-daily backup of the whole database are described under "pattern data, mirror
-and backup". D1's own point-in-time restore covers 7 days on the free tier.
+daily backup of the whole database are implemented in `jobs/`; see "pattern data,
+mirror and backup". D1's own point-in-time restore covers 7 days on the free tier.
 
 The server URL is a client setting, so an operator can point an install at a
 self-hosted server or a fork.
@@ -100,8 +102,11 @@ Kept from the template:
 - The package layout under `backend/app/`: `api/` with a versioned router,
   `core/`, `models/`, `services/`, `utils/`, `config.py`, `main.py`.
 - Health endpoints, environment-based settings, a 404 and 500 handler.
+  `/health/ready` runs one query and logs only the exception type when it fails.
 - Ruff, Black, mypy in strict mode, pytest, pre-commit, and a local script
-  that runs what CI runs.
+  (`scripts/run_ci_checks.sh`) that runs what CI runs. CI
+  (`.github/workflows/main.yml`) runs it on Python 3.14 with read-only
+  `contents` permission.
 
 Changed because the target is a Worker:
 
@@ -123,12 +128,15 @@ backend/
       health.py
       v1/            patterns, votes, sync, shows, ad_scopes
       admin/         patterns, submitters, ip_bans, ad_scopes
-    core/            database (D1), security (ID and IP hashing, admin token)
+    core/            database (D1), migrations, runtime seams, security (ID and IP hashing, admin token)
     models/          request and response schemas
-    services/        gates, sanitize, strikes, rate_limits, notifications
-    utils/
-  migrations/        SQL files for D1
-  tests/
+    services/        gates, variants, submit, voting, strikes, refusals, rate_limits,
+                     notifications, moderation, shadowban, catalog, maintenance
+    utils/           shared_rules (vendored into MinusPod), clock
+migrations/          SQL files for D1
+contract/            OpenAPI document and fixtures
+scripts/             contract generator, seed import, vendoring, replay and CI scripts
+tests/               pytest suite, kept out of the Worker bundle
 jobs/                backup, mirror export, dedupe, ad scope refresh
 docs/
 assets/
@@ -141,8 +149,8 @@ Tests run against the standard library's SQLite behind the same `Database`
 interface. D1 is SQLite, so the same SQL and the same migration files run on
 both.
 
-The skeleton runs under `pywrangler dev`, serves its health routes, and reads
-from a local D1 database.
+The app runs under `pywrangler dev` against a local D1 database and serves
+the health, `/v1` and `/admin` routes.
 
 CPU time per request on the deployed free tier has not been measured. Python starts
 slower than JavaScript, and the free tier allows 10 ms. The first server task
@@ -150,10 +158,26 @@ is to deploy the skeleton and measure. If it does not fit, Workers Paid at $5
 a month is the fallback and nothing else in the design changes.
 
 Both sides are Python, so the small rules that client and server must agree
-on are written once: dedupe canonicalization and its hash, the character
-rules, and the sponsor name rule. That one module is vendored into both
-repositories with a single set of test vectors. The heavy similarity comparison still runs on the
-client, because of the CPU limit.
+on are written once, in `backend/app/utils/shared_rules.py`. The module uses
+the standard library only and exports:
+
+- Canonicalization: `canonicalize_for_dedupe`, `canonical_forms` (the canonical
+  text under both stopword modes), `drop_stopwords`, `hash_canonical` and
+  `canonical_hash`.
+- Character rules: `clean`, `validate_text` and `validate_text_fields`.
+- The sponsor name rule: `validate_name_chars`, `validate_sponsor_name` and its
+  limits (60 characters, 6 words, 10 aliases).
+- `names_in_text`, the whole-word name match, which needs no word boundary
+  at the edge of a name in an unspaced script.
+
+The module is vendored into MinusPod as a byte-identical copy. It carries
+`SHARED_RULES_VERSION` (`1.1.0`), and any change to it bumps that
+constant. The test vectors in `tests/vectors/` are recorded from MinusPod's own
+functions by `scripts/generate_shared_rules_vectors.py`, carry the version they
+were recorded at, and a test fails when it differs from the constant. The
+mixed-script word check is not part of the module: it runs on the server only.
+The heavy similarity comparison still runs on the client, because of the CPU
+limit.
 
 ## Decision: identity
 
@@ -168,8 +192,9 @@ the input is 256 random bits, not a user-chosen string.
 Reads carry no ID. The server cannot tell which instance synced.
 
 The server also stores `HMAC-SHA256(IP, server secret)` on each write, taken
-from `CF-Connecting-IP`. An IPv6 address is reduced to its /64 first. The raw
-address is never stored or logged.
+from `CF-Connecting-IP`. An IPv6 address is reduced to its /48 first, so one
+network is a /48 for strikes and for caps. The raw address is never stored or
+logged.
 
 Settings shows the ID for copying and accepts a pasted one, so an operator can
 keep an identity across a reinstall and still withdraw earlier submissions.
@@ -203,17 +228,18 @@ written to D1:
 
 | Gate | Rule |
 |---|---|
-| Shape | Known fields only, correct types, body under 16 KB |
+| Shape | Known fields only, correct types, body under 16 KB, at most 500 entries in a variant list |
 | Characters | See the sanitization section |
 | Length | `text_template` 50 to 3500 characters |
-| Duration | `avg_duration` at most 300 seconds when present |
-| Language | `source_language` present and a valid ISO 639-1 code |
+| Duration | `avg_duration` above 0 and at most 300 seconds when present |
+| Language | `source_language` present, in MinusPod's tag shape: two or three letters and optional subtags (`en`, `yue`, `pt-BR`). The server keeps the lowercased primary subtag and checks no code list |
 | Category | One of the seven segment categories, or absent |
-| Tags | Every tag in the vocabulary. At least one tag, or `universal`, for the all tier |
-| Sponsor name | Passes the sponsor name rule in the sanitization section |
+| Tags | At most 10, each in the vocabulary. At least one tag, or `universal`, for the all tier |
+| Sponsor name | Passes the sponsor name rule in the sanitization section. A name or alias made only of common words is refused, also once a domain suffix is removed ("show.com"), unless it is on the seed list. An alias has at least 3 characters |
 | Category rules | `sponsor`: sponsor required and named in the text. `cross_promo`, `self_promo`: a name required and named, not checked against the sponsor list. `intro`, `outro`, `recap`, `interaction`: no sponsor, show tier only |
 | PII | Consumer-domain email or non-toll-free phone number rejects the pattern |
-| Exact duplicate | Hash of the canonical text is not already published for that sponsor and language |
+| Exact duplicate | Hash of the canonical text is not already published for that sponsor and language. Removed and taken-down text is refused on the hash alone, whatever the sponsor or language, under both stopword modes (`previously_removed`, `taken_down`). Withdrawn text is not refused |
+| Variants | A variant that fails is dropped and the pattern is accepted. A variant needs at least 20 characters after trimming, at least 3 distinct canonical words (6 distinct character chunks for scripts written without spaces), and at least 30 percent of its distinct words occurring in the text, wherever they sit. MinusPod merges variants from several episodes into one pattern, so they differ in wording from the template and position says little. Exact copies collapse into the first, and more than 5 distinct variants on a side refuse the submission. A forbidden character, personal data or a mixed-script word in a variant also refuses it, as it does in the text. The server cannot tell generic speech from ad speech in a variant that is part of the template. The defences are strikes, the client's own check before it cuts, and the admin lock |
 | Variant link | A claimed `variant_of` is an active pattern with the same sponsor and language |
 | Tier | All, network, ad platform or show. A network or ad platform ID must be a published, non-retired ad scope |
 
@@ -250,8 +276,18 @@ Results:
 | `rejected` | 422 | Failed a gate. Reasons listed |
 | `rate_limited` | 429 | With `Retry-After` |
 
-A shadowbanned submitter always receives `created` with a `community_id` that
-is never published.
+A request can also fail before the gates: 400 for a missing or malformed
+instance ID or client address, 411 and 413 for the body rules under "abuse
+limits", 503 on a server without its secret.
+
+Every `created`, `variant` and `duplicate` answer carries `dropped_variants`: the variants not kept, each with its side, its position in the submitted list and a reason (`duplicate` for an exact copy after canonicalization, `too_short`, `no_words`, `too_few_words` or `no_overlap`). It is empty when nothing was dropped. Variants are not part of any hash, so the same text with and without a weak variant is the same pattern.
+
+A shadowbanned submitter receives the answer an unbanned one would get for the
+same request. A duplicate of a published pattern answers `duplicate`, repeating
+their own held text answers `duplicate` with the earlier ID, and a new text
+answers `created` or `variant` with a `community_id` that is never published.
+The same variants are dropped and listed. Their writes are stored hidden and
+count for nothing.
 
 ## Decision: dedupe
 
@@ -279,8 +315,10 @@ does not believe a claim of "new". It keeps three safeguards:
   or character chunks for scripts without word spacing. It never rejects. When
   a pattern submitted as new looks like a near-duplicate, the server publishes
   it and notifies the maintainer by webhook.
-- A scheduled job outside the Worker runs the client's Python comparison over
-  the export and marks late duplicates and variants through the admin API.
+- A scheduled job outside the Worker runs the client's Python comparison
+  over active patterns and marks late duplicates and variants through the
+  admin API. It keeps scopes separate and respects locked rows. Duplicate
+  linking and removal commit together, while the target is still active.
   This catches two honest clients submitting the same new ad between syncs.
 
 Variant text is never merged into an existing pattern. Anonymous input does
@@ -303,13 +341,18 @@ Character rules for every text field:
 - Unicode is normalized to one form first, so lookalike encodings cannot dodge
   the exact-duplicate hash.
 - Rejected: HTML tags and angle brackets, control characters, null bytes,
-  zero-width and other invisible characters, direction-override characters.
+  zero-width and other invisible characters, direction-override characters,
+  and a word that mixes Latin letters with Cyrillic or Greek ones. The last
+  rule is server-only, so older local text on a client is never hidden by it.
 
 Sponsor name and alias rule:
 
 - Letters, marks and digits from any script, spaces, and a small punctuation
-  set (`& . ' - + !`).
+  set (`& . ' - + ! / , ( )`).
 - At most 60 characters and 6 words. At most 10 aliases.
+- Not only common words: English stopwords in every language, the stopwords
+  of the declared language where the server has a list, and generic podcast
+  words such as show, episode and today. The list is in one place in the server.
 
 Per destination:
 
@@ -654,7 +697,9 @@ Podcast Index is the only source.
   the minimum from that. It is a job setting.
 - IDs are append-only. The job adds entries and marks them retired. It never
   renames or removes one.
-- Ad platforms are added automatically once they pass the minimum.
+- Ad platforms with reviewed name/signature mappings in
+  `jobs/platform-candidates.json` are added automatically once they pass the
+  minimum. Unknown domains appear in reports and are not assumed to be ad platforms.
 - Networks are proposed by webhook and added only after approval through the
   admin API. Publisher is not a consistent key: feeds carry an author name, an
   owner name, an owner email and a copyright line, all free text. On its first
@@ -662,8 +707,8 @@ Podcast Index is the only source.
   domain and author name, and reports each grouping side by side. The
   maintainer picks the key from that. Until then the app's 16 networks remain
   the list.
-- The first thing the job confirms is which of these fields the Podcast Index
-  file carries.
+- Each report lists the source columns and unavailable fields. Unknown shows
+  stay unchanged; only shows matched in the dump can be archived or resumed.
 
 Pruning:
 
@@ -675,13 +720,20 @@ Pruning:
 
 ## Decision: retention and transparency
 
-- A pattern removed by strikes or withdrawn by its submitter is kept, text
-  included, so it can be restored and so the same text cannot be resubmitted.
+- A pattern removed by strikes or by an admin is kept, text included, so it can
+  be restored and so the same text cannot be resubmitted. A withdrawn pattern is
+  kept too, and its text can be submitted again.
 - A takedown deletes the text at once and keeps only the canonical-text hash,
-  so the content is gone and the same text is still refused. The text leaves
-  the public mirror on the next export and the private backups within 30 days.
+  so the content is gone and the same text is still refused. Cached sync pages
+  can keep serving it for up to the cache lifetime: 300 s for a full sync, shows
+  and ad scopes, 60 s for a delta. An instance that already synced it keeps it
+  until its next sync. The text leaves the current public mirror on the next
+  export. Old GitHub objects and copies can remain accessible. Backup expiry
+  runs daily and the bucket lifecycle remains active if the job stops.
 - Submissions and votes stored hidden under a shadowban are deleted after 90
-  days.
+  days (`hidden_retention_days`) by an hourly cron task, in batches of at most
+  100 patterns and 500 votes per run. A second hourly task deletes up to 1000
+  rate counters from earlier days.
 - The server stores a hashed instance ID and a salted IP hash on writes, and
   nothing on reads.
 
@@ -700,18 +752,22 @@ downvote may carry a reason from a fixed list: `false_positive`,
 
 One vote per submitter per pattern. A new vote replaces the old one.
 
-An upvote updates the pattern's `last_confirmed_at`, which clients already use
-to badge a stale pattern (`compute_pattern_trust` in `src/pattern_service.py`).
+An upvote updates the pattern's `last_confirmed_at` and its change row at most
+once every 24 hours per pattern, and upvotes count once per network. Clients
+already use the date to badge a stale pattern (`compute_pattern_trust` in `src/pattern_service.py`).
 Upvotes do not cancel strikes.
 
 A downvote is a counted strike when all of these hold:
 
-- The submitter is not shadowbanned.
-- That submitter has no other counted downvote on the pattern.
-- That IP hash has no other counted downvote on the pattern.
+- The submitter is not shadowbanned and the IP hash is not banned.
+- It is not the pattern owner's own vote.
+- It is not void. A downvote is void when it was cast on a locked pattern or
+  one that was not active, or when an admin restore cleared it.
+- Among the eligible downvotes from one network, it has the lowest submitter ID.
 
-Whether a downvote counted is decided and stored when it arrives. The response
-is the same either way.
+Counting is derived. Every vote, ban, unban and restore recomputes which
+downvotes count, so one network gives one counted strike whatever order the
+votes arrived in. The response is the same either way.
 
 At 3 counted strikes the pattern's status becomes `removed` with reason
 `strikes`, and a removal is written to the change log.
@@ -721,8 +777,22 @@ At 3 counted strikes the pattern's status becomes `removed` with reason
   restores, so patterns do not flap in and out of every instance.
 - Strikes never expire.
 - A downvote from the pattern's own submitter removes it at once with reason
-  `withdrawn`.
+  `withdrawn`, and the text can be submitted again. One case differs. When
+  counted strikes from other networks (not the network recorded on the owner's
+  submission) number at least one and at least the strike threshold minus one,
+  the vote does not withdraw. It is stored as an ordinary vote that never
+  counts as a strike, and the pattern waits for removal or an admin. A pattern
+  with no recorded network, such as an imported one, counts every strike as
+  another network's. This guard against an owner dodging an imminent removal
+  keeps no state, so nothing depends on the threshold setting later, and no
+  text is made unsubmittable. It has two costs. An owner cannot pull a pattern
+  that is one strike from removal without the admin. And the vote response
+  (`withdrawn: false`) tells the owner the pattern is near removal; hiding that
+  would need the same answer either way, which would hide a real withdrawal
+  from the owner's client too.
 - A locked pattern records downvotes and they never count.
+- A vote on a pattern that does not exist, was taken down, or is hidden from
+  the voter answers 404.
 
 How votes are cast on an instance:
 
@@ -744,20 +814,24 @@ across syncs.
 {
   "changes": [
     {"seq": 412, "op": "upsert", "community_id": "...", "pattern": {}},
-    {"seq": 413, "op": "remove", "community_id": "..."}
+    {"seq": 413, "op": "remove", "community_id": "...", "reason": "strikes"}
   ],
   "next": 413,
   "has_more": false,
-  "vocabulary_version": 1
+  "vocabulary_version": 1,
+  "ad_scopes_version": 1
 }
 ```
 
-`since=0` returns every active pattern as upserts, paged. Those pages are
-cached at the edge, so a full sync rarely reads from D1. The client stores
+`since=0` returns every active pattern as upserts, paged. A page holds at
+most 100 changes, and 100 is the default. Those pages are cached at the edge,
+so a full sync rarely reads from D1. The show tier is not in this log. The client stores
 `next` as its cursor and asks for changes after it on later syncs.
 
-The change log is compacted. When a client's cursor is older than the compaction floor, the server answers
-410 and the client runs a full resync. It pages from `since=0` and then
+The change log keeps the latest change per pattern and is compacted. When a
+client's cursor is older than the compaction floor, or ahead of the log, the
+server answers 410 with `cursor_expired` and the floor as `oldest_seq`, and
+the client runs a full resync. Only the stale-cursor answer is cached. It pages from `since=0` and then
 reconciles deletes. The existing guard still applies: it refuses to delete
 more than half of the non-protected community rows.
 
@@ -790,11 +864,12 @@ the maintainer uses curl or a small script in the server repository.
 | Route | Purpose |
 |---|---|
 | `GET /admin/patterns` | List by status, submitter, sponsor match, or recent downvotes |
-| `POST /admin/patterns/{id}/remove` | Remove with a reason, including `takedown` |
-| `POST /admin/patterns/{id}/restore` | Republish a removed pattern and clear its counted strikes |
+| `POST /admin/patterns/{id}/remove` | Remove with a reason and an optional note, including `takedown`. A takedown empties the text and keeps the hash under both stopword modes. Removing a removed pattern is 409, except as a takedown |
+| `POST /admin/patterns/{id}/restore` | Republish a removed pattern, clear its counted strikes and lock it, so the same votes cannot remove it until an admin unlocks. 409 for taken-down text, text removed under another pattern, text another pattern holds, or a row with no other-mode hash yet |
 | `POST /admin/patterns/{id}/lock` | Make the pattern immune to strikes. `DELETE` unlocks |
-| `GET/POST /admin/ad-scopes` | Read candidates with counts; add, approve or retire a network or ad platform. Used by the refresh job |
-| `POST /admin/patterns/{id}/link` | Mark a pattern as a duplicate or variant of another. Used by the scheduled dedupe job |
+| `GET/POST /admin/ad-scopes` | Read candidates; add, approve, retire or refresh a scope. Refresh updates counts and can reactivate a published scope |
+| `POST /admin/patterns/{id}/link` | Link to an active pattern with the same sponsor and language. Optional `remove_duplicate` removes an unlocked duplicate atomically |
+| `POST /admin/shows/{show_hash}/archive` | Archive a known show or resume eligible patterns when it returns |
 | `GET /admin/submitters/{public_id}` | Submissions and votes for one submitter |
 | `POST /admin/submitters/{public_id}/shadowban` | Ban or unban a submitter |
 | `POST /admin/ip-hashes/{hash}/shadowban` | Ban or unban every write from an IP hash. Covers an abuser who keeps generating new IDs |
@@ -806,6 +881,9 @@ Shadowban:
 - The banned user's writes return success. They are stored hidden, not
   published and not counted.
 - `purge: true` on a ban also removes everything the user already published.
+  A purge is visible to the banned instance: its patterns leave sync as removals
+  with the neutral reason `other`, and its own earlier text is refused as
+  removed. Only a ban without a purge is indistinguishable.
 - When a ban lands, the user's earlier downvotes stop counting as strikes, and
   a pattern removed only because of those strikes is restored.
 
@@ -814,7 +892,12 @@ Unban:
 - New submissions and votes count again.
 - Earlier downvotes count as strikes again.
 - `restore: true` publishes what was stored hidden during the ban and restores
-  purged patterns.
+  purged patterns. No restore publishes text a fresh submission would be
+  refused for, whether it is this one, the undo of a strike removal when a ban
+  lands, or an admin restore. That means removed or taken-down text, in either
+  stopword mode. A row whose other-mode hash is not filled in yet is not
+  republished. A restored variant whose parent is not published loses its link.
+  An admin who wants an exception clears the blocking row first.
 
 Hidden items are deleted after 90 days.
 
@@ -837,10 +920,14 @@ Worker.
 | `Pattern Removed` | A pattern is removed by strikes |
 | `Unknown Sponsor` | A published pattern's sponsor is not in the seed list |
 | `Possible Duplicate` | A pattern submitted as new trips the similarity signal |
+| `Network Proposed` | A network candidate is added for review |
+| `Notifications Suppressed` | An event name has sent 5 webhooks in one UTC hour. One notice goes out and the rest of that hour are dropped |
 
 ## Decision: abuse limits
 
-Daily caps, held as server settings so they change without a deploy:
+Daily caps. A row in the `settings` table (`cap_submissions_per_submitter`,
+`cap_votes_per_submitter`, `cap_submissions_per_ip_hash`, `cap_votes_per_ip_hash`)
+overrides the default, so they change without a deploy:
 
 | Scope | Submissions | Votes |
 |---|---|---|
@@ -851,9 +938,10 @@ Over a cap the server answers 429 with a `Retry-After` header and a JSON body:
 
 ```json
 {
-  "error": "rate_limited",
+  "code": "rate_limited",
+  "message": "Daily submissions cap reached.",
   "kind": "submissions",
-  "scope": "instance",
+  "scope": "submitter",
   "limit": 50,
   "retry_at": "2026-11-30T00:00:00Z",
   "retry_after": 22800
@@ -873,24 +961,52 @@ blocks episode processing. This is a hard rule with a test behind it.
 Other limits:
 
 - One pattern per request.
-- 16 KB per request body, provisional. See the maintainer to-do. Over the
-  limit is rejected before parsing.
+- 16 KB per request body, provisional. See the maintainer to-do. A request
+  with a body needs a valid Content-Length, for every method. One over the
+  limit is 413 and one without a length is 411, both before the body is read.
+  A write on a server without its secret is 503.
+- 1000 attempts per network per day (`cap_attempts_per_ip_hash`), counted before any check, so refused
+  requests count too. One user behind a shared address can use up the network's
+  attempts for the day, and everyone on it is then refused.
 - A write without a well-formed 64-character hex ID is refused.
 - Unknown fields are refused, not ignored.
-- Read routes need no ID, are public, and are cacheable at the edge.
+- Read routes need no ID, are public, and are cacheable at the edge: 300 s for
+  a full sync, shows and ad scopes, 60 s for a delta.
 
 ## Decision: data model
 
 | Table | Holds |
 |---|---|
-| `patterns` | `community_id`, text and variants, sponsor fields, tags, category, `avg_duration`, `source_language`, tier and its network, ad platform or show ID, canonical-text hash, `variant_of`, submitter, status (active, hidden, removed, archived), removal reason, locked, `created_at`, `last_confirmed_at`, upvote and strike counts |
-| `submitters` | Public ID, role (unused for now), shadowbanned, first seen |
-| `votes` | Pattern, submitter, IP hash, value, reason, counted, hidden, time |
+| `patterns` | `community_id`, text and variants, sponsor fields and `sponsor_key`, tags, category, `avg_duration`, `source_language`, tier and its network, ad platform or show hash, `canonical_hash`, `canonical_text` and `other_hash` (the hash under the other stopword mode), `variant_of`, `duplicate_of`, submitter, `ip_hash` of the writing network (null for imported patterns), status (active, hidden, removed, archived), removal reason and note, locked, `created_at`, `last_confirmed_at`, `hidden_at`, `removed_at`, upvote, downvote and counted-strike counts |
+| `submitters` | Public ID, role (unused for now), shadowbanned and when, first seen. The reserved `seed` submitter is a row here |
+| `votes` | Pattern, submitter, IP hash, value, reason, counted, hidden, void, time, hidden time |
 | `ip_bans` | IP hash, time |
-| `changes` | Sequence number, op, `community_id` |
+| `changes` | Sequence number, op, `community_id`, time. One row per pattern, replaced by its latest change. The show tier is not logged |
+| `takedown_hashes` | Canonical hash of taken-down text, time |
+| `shows` | Show hash, first seen, archived time |
 | `rate_counters` | Key, window, count |
-| `ad_scope_networks`, `ad_scope_platforms` | ID, name, signatures, added-in version, retired |
-| `settings` | Rate caps and other values changed without a deploy |
+| `ad_scope_networks`, `ad_scope_platforms` | ID, name, signatures, position, added-in version, retired, status (published or candidate), active show count |
+| `settings` | Rate caps, strike threshold, hidden retention days, vocabulary and ad scope versions, the change log floor |
+
+The refresh job archives a dead show's active patterns through the admin API.
+When it returns, only patterns that pass the stored hash and ban checks resume.
+
+Migrations are plain SQL in `migrations/`, applied in name order:
+
+| File | Does |
+|---|---|
+| `0001_identity_and_scopes.sql` | Settings with defaults, submitters with the seed row, IP bans, ad scope tables, shows |
+| `0002_patterns_and_changes.sql` | Patterns with their indexes and constraints, the change log, takedown hashes |
+| `0003_votes_and_rate_limits.sql` | Votes and rate counters |
+| `0004_seed_ad_scopes.sql` | The 10 ad platforms and 16 networks of MinusPod's built-in lists, published at version 1 |
+| `0005_writer_columns_and_indexes.sql` | `ip_hash`, `removal_note`, `canonical_text`, `other_hash` and `void` columns, supporting indexes, the duplicate index that frees withdrawn text, the attempt cap setting |
+| `0006_published_duplicate_index.sql` | Limits duplicate uniqueness to active and archived rows, allowing a takedown to erase withdrawn and resubmitted copies |
+
+`tests/schema_snapshot.json` pins the schema these files produce, for a fresh
+database and for one at 0003 holding the seed patterns, and a test fails when
+either differs. The deployed database stopped at 0003 and applies 0004 and
+0005 and 0006 in order. Only databases using the discarded development
+migrations need recreation; the current 0005 schema upgrades in place.
 
 ## Decision: pattern data, mirror and backup
 
@@ -898,9 +1014,16 @@ No pattern data stays in the main repository.
 
 - The 197 existing patterns are imported to the server once, with their
   `community_id` values kept, under a reserved `seed` submitter, with
-  `source_language` set to `en`. Tags are filled offline before the import:
-  16 of the 197 have none. They are not locked, so downvotes can remove
-  the ones that have gone stale.
+  `source_language` set to `en` (`--fill-language en`). Tags are filled offline
+  before the import: 16 of the 197 have none. They are not locked, so downvotes
+  can remove the ones that have gone stale. `scripts/import_seed_patterns.py`
+  writes the SQL and contacts nothing; the SQL runs with `pywrangler d1 execute`.
+  It is safe to repeat: on a row that exists it fills `canonical_text` and
+  `other_hash` where they are empty and changes nothing else.
+- Deploy order: apply the migrations, then run the seed import again so every
+  row has its other-mode hash. A row without it is not republished: restore
+  answers 409, a ban or unban skips it, and the similarity signal ignores it.
+  Every new write stores both.
 - `patterns/community/` and its index are deleted from the main repository
   when the server goes live. The three pattern workflows and the submission
   tooling (`community_pattern_validator.py`, `generate_manifest.py`,
@@ -912,16 +1035,21 @@ No pattern data stays in the main repository.
 
 Public mirror. The pattern repository holds the server code on `main` with
 normal history, and the catalog on a `data` branch that each export replaces
-with a single fresh commit. The branch has no history, so a takedown removes
-the text completely on the next export. The mirror holds active patterns only.
+with a single fresh commit. A takedown removes text from the current catalog
+on the next export. Old objects, caches, forks and copies can remain accessible.
+Replacing branch history does not guarantee their deletion; see
+[GitHub's deletion limits](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository).
+The mirror holds active patterns only and omits writer IDs and IP hashes.
 
 Private backup. A scheduled GitHub Actions job in the pattern repository
 exports the whole database daily to a private Backblaze B2 bucket. A bucket
-lifecycle rule deletes copies after 30 days. The backup holds everything,
+lifecycle rule expires uploads within a configured 30 day window, with daily
+cleanup of versions at least 30 days old. The job verifies bucket privacy and
+the lifecycle before uploading. The backup holds everything,
 including votes, bans, hidden submissions, removed patterns, hashed instance
-IDs and IP hashes. A restore loses at most one day. Deleted content, taken-down
-text included, is gone from backups within 30 days, and the transparency
-documentation says so.
+IDs and IP hashes. Successful daily backups provide a recovery point from
+the preceding day. Failed runs require attention. B2 applies lifecycle rules
+periodically, so deletion at the age boundary is not instantaneous.
 
 ## Decision: consent and defaults
 
@@ -1058,15 +1186,15 @@ into work items in the companion document for the MinusPod app.
    network and platform lists in tables, the upstream show guid, sponsor-name
    review in Pattern Cleanup.
 3. **Server.** Starts with deploying the skeleton to measure CPU time on the
-   free tier. An API contract with request and response fixtures comes next, and both
-   repositories test against it. The server is then built as one piece, with
+   free tier (not yet done). An API contract with request and response fixtures comes next, and both
+   repositories test against it (built: `contract/`, version 0.14.0). The server is then built as one piece, with
    moderation from the first day:
-   - database and seed import, with tags and language fixed offline
-   - sync, ad scopes and show lookup
-   - submit with its gates, votes and strikes
-   - admin API, shadowban and notifications
-   - the `data` branch mirror and the B2 backup
-   - the scheduled dedupe job and the ad scope refresh from Podcast Index
+   - database and seed import, with tags and language fixed offline (built)
+   - sync, ad scopes and show lookup (built)
+   - submit with its gates, votes and strikes (built)
+   - admin API, shadowban and notifications (built)
+   - the `data` branch mirror and the B2 backup (built, not enabled)
+   - the scheduled dedupe job and the ad scope refresh from Podcast Index (built, not enabled)
 4. **App sync against the server,** with the consent prompt and the System
    health row.
 5. **App submit.** The review step with cleanup and client-side dedupe.
@@ -1087,7 +1215,8 @@ submission opens.
   - hostile sponsor names against the sanitizer, the regex builder and the
     prompt list
 - Server tests run on SQLite behind the `Database` interface, with the
-  migration files applied.
+  migration files applied. They include the schema snapshot, the contract
+  check (`tests/test_contract.py`) and the shared-rules vectors.
 - Server:
   - every gate, and sanitization rejects
   - exact-duplicate hash on non-Latin text, and the variant-link check
@@ -1119,8 +1248,9 @@ submission opens.
   - a show-tier submission names the show
   - what is kept and for how long
   - what a takedown deletes
-  - the 30-day backup window The current text says no IP or podcast is shared, which stops
-  being true.
+  - the 30-day backup window
+
+  The current text says no IP or podcast is shared, which stops being true.
 - `docs/pattern-cleanup.md`: the submit dialog step.
 - `docs/configuration.md`: the new settings.
 - `docs/api-and-webhooks.md`: the vote route and the status block.
@@ -1175,8 +1305,6 @@ submission opens.
   takes 3 bytes per character triples that, so 16 KB stays.
 - Deploy the skeleton and measure CPU time per request on the free tier
   before building further.
-- The Worker bundle currently includes `backend/tests/`. Exclude it from the
-  deploy.
 - Measure real pattern sizes on the live instance before fixing the 16 KB
   request cap. Take the largest serialized submission payload (text, variants,
   aliases, tags) across all local patterns, and the 95th percentile. Set the
@@ -1187,3 +1315,5 @@ submission opens.
 1. The minimum active-show count for ad scopes, set after the first refresh
    run.
 2. The grouping key for networks, chosen after the first refresh runs.
+
+Python 3.14 is the minimum for the package, tooling and CI.

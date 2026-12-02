@@ -1,0 +1,13 @@
+{
+  "headers": {
+    "Authorization": "Bearer example-admin-token-0123456789abcdef"
+  },
+  "path_params": {
+    "community_id": "2f6d0b81-c4a3-4e97-95b8-7a1e3d60c2f4"
+  },
+  "query": {},
+  "body": {
+    "kind": "variant",
+    "target": "0b6e5c1a-7d34-4f1e-9a52-3c8d1e6f7a40"
+  }
+}

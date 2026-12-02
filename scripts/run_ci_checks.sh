@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Runs the same checks as .github/workflows/main.yml.
+# The one list of CI checks: .github/workflows/main.yml runs this script.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 uv sync --quiet
 echo "== ruff"
-uv run ruff check backend
+uv run ruff check backend tests scripts jobs
 echo "== black"
-uv run black --check backend
+uv run black --check backend tests scripts jobs
 echo "== mypy"
 uv run mypy
 echo "== pytest"

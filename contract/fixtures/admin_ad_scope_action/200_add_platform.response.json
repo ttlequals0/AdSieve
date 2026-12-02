@@ -1,0 +1,9 @@
+{
+  "status": 200,
+  "body": {
+    "ad_scopes_version": 8,
+    "kind": "ad_platform",
+    "id": "adserve_example",
+    "state": "published"
+  }
+}

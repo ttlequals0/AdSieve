@@ -1,0 +1,35 @@
+name: Catalog dedupe
+on:
+  schedule:
+    - cron: '43 4 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: catalog-dedupe
+  cancel-in-progress: false
+jobs:
+  dedupe:
+    if: github.ref == 'refs/heads/main' && vars.ADSIEVE_JOBS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: '>=0.13.4'
+          python-version: '3.14'
+      - run: uv sync --locked --no-dev --group jobs
+      - run: uv run --no-dev --group jobs python -m jobs.dedupe --report "$RUNNER_TEMP/dedupe.json" --apply
+        env:
+          PYTHONPATH: backend
+          ADSIEVE_URL: ${{ vars.ADSIEVE_URL }}
+          ADSIEVE_ADMIN_TOKEN: ${{ secrets.ADSIEVE_ADMIN_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dedupe-report
+          path: ${{ runner.temp }}/dedupe.json
+          retention-days: 7

@@ -1,0 +1,829 @@
+{
+ "indexes": {
+  "idx_ad_scope_networks_status_position": {
+   "columns": [
+    "status",
+    "position"
+   ],
+   "partial": 0,
+   "sql": "CREATE INDEX idx_ad_scope_networks_status_position ON ad_scope_networks (status, position)",
+   "table": "ad_scope_networks",
+   "unique": 0
+  },
+  "idx_ad_scope_platforms_status_position": {
+   "columns": [
+    "status",
+    "position"
+   ],
+   "partial": 0,
+   "sql": "CREATE INDEX idx_ad_scope_platforms_status_position ON ad_scope_platforms (status, position)",
+   "table": "ad_scope_platforms",
+   "unique": 0
+  },
+  "idx_changes_tombstones": {
+   "columns": [
+    "op",
+    "changed_at"
+   ],
+   "partial": 1,
+   "sql": "CREATE INDEX idx_changes_tombstones ON changes (op, changed_at) WHERE op = 'remove'",
+   "table": "changes",
+   "unique": 0
+  },
+  "idx_patterns_canonical_hash": {
+   "columns": [
+    "canonical_hash"
+   ],
+   "partial": 0,
+   "sql": "CREATE INDEX idx_patterns_canonical_hash ON patterns (canonical_hash)",
+   "table": "patterns",
+   "unique": 0
+  },
+  "idx_patterns_duplicate": {
+   "columns": [
+    "canonical_hash",
+    "source_language",
+    "sponsor_key"
+   ],
+   "partial": 1,
+   "sql": "CREATE UNIQUE INDEX idx_patterns_duplicate ON patterns (canonical_hash, source_language, sponsor_key) WHERE status IN ('active', 'archived')",
+   "table": "patterns",
+   "unique": 1
+  },
+  "idx_patterns_duplicate_of": {
+   "columns": [
+    "duplicate_of"
+   ],
+   "partial": 1,
+   "sql": "CREATE INDEX idx_patterns_duplicate_of ON patterns (duplicate_of) WHERE duplicate_of IS NOT NULL",
+   "table": "patterns",
+   "unique": 0
+  },
+  "idx_patterns_hidden": {
+   "columns": [
+    "hidden_at"
+   ],
+   "partial": 1,
+   "sql": "CREATE INDEX idx_patterns_hidden ON patterns (hidden_at) WHERE hidden_at IS NOT NULL",
+   "table": "patterns",
+   "unique": 0
+  },
+  "idx_patterns_ip_hash": {
+   "columns": [
+    "ip_hash"
+   ],
+   "partial": 1,
+   "sql": "CREATE INDEX idx_patterns_ip_hash ON patterns (ip_hash) WHERE ip_hash IS NOT NULL",
+   "table": "patterns",
+   "unique": 0
+  },
+  "idx_patterns_show": {
+   "columns": [
+    "show_hash",
+    "status"
+   ],
+   "partial": 0,
+   "sql": "CREATE INDEX idx_patterns_show ON patterns (show_hash, status)",
+   "table": "patterns",
+   "unique": 0
+  },
+  "idx_patterns_similar": {
+   "columns": [
+    "sponsor_key",
+    "source_language",
+    "created_at"
+   ],
+   "partial": 0,
+   "sql": "CREATE INDEX idx_patterns_similar ON patterns (sponsor_key, source_language, created_at DESC)",
+   "table": "patterns",
+   "unique": 0
+  },
+  "idx_patterns_sponsor": {
+   "columns": [
+    "sponsor_key",
+    "source_language",
+    "status"
+   ],
+   "partial": 0,
+   "sql": "CREATE INDEX idx_patterns_sponsor ON patterns (sponsor_key, source_language, status)",
+   "table": "patterns",
+   "unique": 0
+  },
+  "idx_patterns_sponsor_match": {
+   "columns": [
+    "sponsor_match",
+    "status"
+   ],
+   "partial": 0,
+   "sql": "CREATE INDEX idx_patterns_sponsor_match ON patterns (sponsor_match, status)",
+   "table": "patterns",
+   "unique": 0
+  },
+  "idx_patterns_status_created": {
+   "columns": [
+    "status",
+    "created_at",
+    "community_id"
+   ],
+   "partial": 0,
+   "sql": "CREATE INDEX idx_patterns_status_created ON patterns (status, created_at DESC, community_id)",
+   "table": "patterns",
+   "unique": 0
+  },
+  "idx_patterns_submitter": {
+   "columns": [
+    "submitter_id",
+    "status"
+   ],
+   "partial": 0,
+   "sql": "CREATE INDEX idx_patterns_submitter ON patterns (submitter_id, status)",
+   "table": "patterns",
+   "unique": 0
+  },
+  "idx_patterns_variant_of": {
+   "columns": [
+    "variant_of"
+   ],
+   "partial": 1,
+   "sql": "CREATE INDEX idx_patterns_variant_of ON patterns (variant_of) WHERE variant_of IS NOT NULL",
+   "table": "patterns",
+   "unique": 0
+  },
+  "idx_rate_counters_window": {
+   "columns": [
+    "window"
+   ],
+   "partial": 0,
+   "sql": "CREATE INDEX idx_rate_counters_window ON rate_counters (window)",
+   "table": "rate_counters",
+   "unique": 0
+  },
+  "idx_votes_counted_ip": {
+   "columns": [
+    "community_id",
+    "ip_hash"
+   ],
+   "partial": 1,
+   "sql": "CREATE INDEX idx_votes_counted_ip ON votes (community_id, ip_hash) WHERE value = 'down' AND counted = 1",
+   "table": "votes",
+   "unique": 0
+  },
+  "idx_votes_eligible": {
+   "columns": [
+    "community_id",
+    "ip_hash",
+    "submitter_id"
+   ],
+   "partial": 1,
+   "sql": "CREATE INDEX idx_votes_eligible ON votes (community_id, ip_hash, submitter_id) WHERE value = 'down' AND hidden = 0 AND void = 0",
+   "table": "votes",
+   "unique": 0
+  },
+  "idx_votes_hidden": {
+   "columns": [
+    "hidden_at"
+   ],
+   "partial": 1,
+   "sql": "CREATE INDEX idx_votes_hidden ON votes (hidden_at) WHERE hidden_at IS NOT NULL",
+   "table": "votes",
+   "unique": 0
+  },
+  "idx_votes_recent_down": {
+   "columns": [
+    "created_at"
+   ],
+   "partial": 1,
+   "sql": "CREATE INDEX idx_votes_recent_down ON votes (created_at) WHERE value = 'down'",
+   "table": "votes",
+   "unique": 0
+  },
+  "idx_votes_submitter": {
+   "columns": [
+    "submitter_id",
+    "created_at"
+   ],
+   "partial": 0,
+   "sql": "CREATE INDEX idx_votes_submitter ON votes (submitter_id, created_at)",
+   "table": "votes",
+   "unique": 0
+  }
+ },
+ "settings": {
+  "ad_scopes_published_at": "1970-01-01T00:00:00Z",
+  "ad_scopes_version": "1",
+  "cap_attempts_per_ip_hash": "1000",
+  "cap_submissions_per_ip_hash": "100",
+  "cap_submissions_per_submitter": "50",
+  "cap_votes_per_ip_hash": "400",
+  "cap_votes_per_submitter": "200",
+  "changes_floor": "0",
+  "hidden_retention_days": "90",
+  "strike_threshold": "3",
+  "vocabulary_version": "1"
+ },
+ "tables": {
+  "ad_scope_networks": [
+   [
+    "id",
+    "TEXT",
+    1,
+    null,
+    1
+   ],
+   [
+    "name",
+    "TEXT",
+    1,
+    null,
+    0
+   ],
+   [
+    "signatures",
+    "TEXT",
+    1,
+    "'[]'",
+    0
+   ],
+   [
+    "position",
+    "INTEGER",
+    1,
+    null,
+    0
+   ],
+   [
+    "added_in",
+    "INTEGER",
+    1,
+    null,
+    0
+   ],
+   [
+    "retired",
+    "INTEGER",
+    1,
+    "0",
+    0
+   ],
+   [
+    "status",
+    "TEXT",
+    1,
+    "'published'",
+    0
+   ],
+   [
+    "active_show_count",
+    "INTEGER",
+    1,
+    "0",
+    0
+   ]
+  ],
+  "ad_scope_platforms": [
+   [
+    "id",
+    "TEXT",
+    1,
+    null,
+    1
+   ],
+   [
+    "name",
+    "TEXT",
+    1,
+    null,
+    0
+   ],
+   [
+    "signatures",
+    "TEXT",
+    1,
+    "'[]'",
+    0
+   ],
+   [
+    "position",
+    "INTEGER",
+    1,
+    null,
+    0
+   ],
+   [
+    "added_in",
+    "INTEGER",
+    1,
+    null,
+    0
+   ],
+   [
+    "retired",
+    "INTEGER",
+    1,
+    "0",
+    0
+   ],
+   [
+    "status",
+    "TEXT",
+    1,
+    "'published'",
+    0
+   ],
+   [
+    "active_show_count",
+    "INTEGER",
+    1,
+    "0",
+    0
+   ]
+  ],
+  "changes": [
+   [
+    "seq",
+    "INTEGER",
+    0,
+    null,
+    1
+   ],
+   [
+    "op",
+    "TEXT",
+    1,
+    null,
+    0
+   ],
+   [
+    "community_id",
+    "TEXT",
+    1,
+    null,
+    0
+   ],
+   [
+    "changed_at",
+    "TEXT",
+    1,
+    null,
+    0
+   ]
+  ],
+  "ip_bans": [
+   [
+    "ip_hash",
+    "TEXT",
+    1,
+    null,
+    1
+   ],
+   [
+    "banned_at",
+    "TEXT",
+    1,
+    null,
+    0
+   ]
+  ],
+  "patterns": [
+   [
+    "community_id",
+    "TEXT",
+    1,
+    null,
+    1
+   ],
+   [
+    "text_template",
+    "TEXT",
+    1,
+    null,
+    0
+   ],
+   [
+    "intro_variants",
+    "TEXT",
+    1,
+    "'[]'",
+    0
+   ],
+   [
+    "outro_variants",
+    "TEXT",
+    1,
+    "'[]'",
+    0
+   ],
+   [
+    "avg_duration",
+    "REAL",
+    0,
+    null,
+    0
+   ],
+   [
+    "category",
+    "TEXT",
+    0,
+    null,
+    0
+   ],
+   [
+    "sponsor",
+    "TEXT",
+    0,
+    null,
+    0
+   ],
+   [
+    "sponsor_key",
+    "TEXT",
+    1,
+    "''",
+    0
+   ],
+   [
+    "sponsor_aliases",
+    "TEXT",
+    1,
+    "'[]'",
+    0
+   ],
+   [
+    "sponsor_tags",
+    "TEXT",
+    1,
+    "'[]'",
+    0
+   ],
+   [
+    "source_language",
+    "TEXT",
+    1,
+    null,
+    0
+   ],
+   [
+    "tier",
+    "TEXT",
+    1,
+    null,
+    0
+   ],
+   [
+    "network_id",
+    "TEXT",
+    0,
+    null,
+    0
+   ],
+   [
+    "ad_platform_id",
+    "TEXT",
+    0,
+    null,
+    0
+   ],
+   [
+    "show_hash",
+    "TEXT",
+    0,
+    null,
+    0
+   ],
+   [
+    "canonical_hash",
+    "TEXT",
+    1,
+    null,
+    0
+   ],
+   [
+    "variant_of",
+    "TEXT",
+    0,
+    null,
+    0
+   ],
+   [
+    "duplicate_of",
+    "TEXT",
+    0,
+    null,
+    0
+   ],
+   [
+    "submitter_id",
+    "TEXT",
+    1,
+    null,
+    0
+   ],
+   [
+    "sponsor_match",
+    "TEXT",
+    1,
+    "'unknown'",
+    0
+   ],
+   [
+    "submitted_app_version",
+    "TEXT",
+    0,
+    null,
+    0
+   ],
+   [
+    "status",
+    "TEXT",
+    1,
+    "'active'",
+    0
+   ],
+   [
+    "removal_reason",
+    "TEXT",
+    0,
+    null,
+    0
+   ],
+   [
+    "locked",
+    "INTEGER",
+    1,
+    "0",
+    0
+   ],
+   [
+    "created_at",
+    "TEXT",
+    1,
+    null,
+    0
+   ],
+   [
+    "last_confirmed_at",
+    "TEXT",
+    1,
+    null,
+    0
+   ],
+   [
+    "hidden_at",
+    "TEXT",
+    0,
+    null,
+    0
+   ],
+   [
+    "removed_at",
+    "TEXT",
+    0,
+    null,
+    0
+   ],
+   [
+    "upvotes",
+    "INTEGER",
+    1,
+    "0",
+    0
+   ],
+   [
+    "downvotes",
+    "INTEGER",
+    1,
+    "0",
+    0
+   ],
+   [
+    "counted_strikes",
+    "INTEGER",
+    1,
+    "0",
+    0
+   ],
+   [
+    "ip_hash",
+    "TEXT",
+    0,
+    null,
+    0
+   ],
+   [
+    "removal_note",
+    "TEXT",
+    0,
+    null,
+    0
+   ],
+   [
+    "canonical_text",
+    "TEXT",
+    0,
+    null,
+    0
+   ],
+   [
+    "other_hash",
+    "TEXT",
+    0,
+    null,
+    0
+   ]
+  ],
+  "rate_counters": [
+   [
+    "key",
+    "TEXT",
+    1,
+    null,
+    1
+   ],
+   [
+    "window",
+    "TEXT",
+    1,
+    null,
+    2
+   ],
+   [
+    "count",
+    "INTEGER",
+    1,
+    "0",
+    0
+   ]
+  ],
+  "settings": [
+   [
+    "key",
+    "TEXT",
+    1,
+    null,
+    1
+   ],
+   [
+    "value",
+    "TEXT",
+    1,
+    null,
+    0
+   ],
+   [
+    "updated_at",
+    "TEXT",
+    1,
+    "'1970-01-01T00:00:00Z'",
+    0
+   ]
+  ],
+  "shows": [
+   [
+    "show_hash",
+    "TEXT",
+    1,
+    null,
+    1
+   ],
+   [
+    "first_seen",
+    "TEXT",
+    1,
+    null,
+    0
+   ],
+   [
+    "archived_at",
+    "TEXT",
+    0,
+    null,
+    0
+   ]
+  ],
+  "submitters": [
+   [
+    "public_id",
+    "TEXT",
+    1,
+    null,
+    1
+   ],
+   [
+    "role",
+    "TEXT",
+    0,
+    null,
+    0
+   ],
+   [
+    "shadowbanned",
+    "INTEGER",
+    1,
+    "0",
+    0
+   ],
+   [
+    "shadowbanned_at",
+    "TEXT",
+    0,
+    null,
+    0
+   ],
+   [
+    "first_seen",
+    "TEXT",
+    1,
+    "'1970-01-01T00:00:00Z'",
+    0
+   ]
+  ],
+  "takedown_hashes": [
+   [
+    "canonical_hash",
+    "TEXT",
+    1,
+    null,
+    1
+   ],
+   [
+    "taken_down_at",
+    "TEXT",
+    1,
+    null,
+    0
+   ]
+  ],
+  "votes": [
+   [
+    "community_id",
+    "TEXT",
+    1,
+    null,
+    1
+   ],
+   [
+    "submitter_id",
+    "TEXT",
+    1,
+    null,
+    2
+   ],
+   [
+    "ip_hash",
+    "TEXT",
+    1,
+    null,
+    0
+   ],
+   [
+    "value",
+    "TEXT",
+    1,
+    null,
+    0
+   ],
+   [
+    "reason",
+    "TEXT",
+    0,
+    null,
+    0
+   ],
+   [
+    "counted",
+    "INTEGER",
+    1,
+    "0",
+    0
+   ],
+   [
+    "hidden",
+    "INTEGER",
+    1,
+    "0",
+    0
+   ],
+   [
+    "created_at",
+    "TEXT",
+    1,
+    null,
+    0
+   ],
+   [
+    "hidden_at",
+    "TEXT",
+    0,
+    null,
+    0
+   ],
+   [
+    "void",
+    "INTEGER",
+    1,
+    "0",
+    0
+   ]
+  ]
+ }
+}

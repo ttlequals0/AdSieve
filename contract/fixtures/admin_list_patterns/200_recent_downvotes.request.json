@@ -1,0 +1,12 @@
+{
+  "headers": {
+    "Authorization": "Bearer example-admin-token-0123456789abcdef"
+  },
+  "path_params": {},
+  "query": {
+    "status": "active",
+    "downvoted_within_days": 7,
+    "limit": 50
+  },
+  "body": null
+}

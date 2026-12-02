@@ -1,0 +1,33 @@
+name: Public catalog mirror
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: catalog-mirror
+  cancel-in-progress: false
+jobs:
+  mirror:
+    if: github.ref == 'refs/heads/main' && vars.ADSIEVE_JOBS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: '>=0.13.4'
+          python-version: '3.14'
+      - run: uv sync --locked --no-dev --group jobs
+      - run: uv run --no-dev --group jobs python -m jobs.mirror --out "$RUNNER_TEMP/catalog" --publish
+        env:
+          PYTHONPATH: backend
+          ADSIEVE_URL: ${{ vars.ADSIEVE_URL }}
+          ADSIEVE_ADMIN_TOKEN: ${{ secrets.ADSIEVE_ADMIN_TOKEN }}
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com

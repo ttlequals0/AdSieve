@@ -1,0 +1,10 @@
+{
+  "headers": {
+    "Authorization": "Bearer example-admin-token-0123456789abcdef"
+  },
+  "path_params": {
+    "public_id": "1677d80a859f5e2909bda3aed18735d4c5c61599f6f1fd9b22154d44e58adc62"
+  },
+  "query": {},
+  "body": null
+}

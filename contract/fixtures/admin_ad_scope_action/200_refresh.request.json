@@ -1,0 +1,14 @@
+{
+  "headers": {
+    "Authorization": "Bearer example-admin-token-0123456789abcdef"
+  },
+  "path_params": {},
+  "query": {},
+  "body": {
+    "action": "refresh",
+    "kind": "ad_platform",
+    "id": "megaphone_example",
+    "active_show_count": 1200,
+    "retired": true
+  }
+}

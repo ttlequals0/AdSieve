@@ -1,0 +1,12 @@
+{
+  "headers": {
+    "Authorization": "Bearer wrong"
+  },
+  "path_params": {},
+  "query": {},
+  "body": {
+    "action": "retire",
+    "kind": "network",
+    "id": "old_network"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "headers": {
+    "Authorization": "Bearer wrong"
+  },
+  "path_params": {
+    "hash": "3b65ad1d5d04f78cddc590a2507c544f45bf4fcef1727e97679b984f1fdf6d1e"
+  },
+  "query": {},
+  "body": {
+    "banned": true
+  }
+}
