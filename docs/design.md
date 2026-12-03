@@ -1299,6 +1299,18 @@ submission opens.
 - **Keeping pull request submission alongside the server.** Rejected: two
   sources of truth.
 
+## Decision: versioning
+
+The server version is semver for the deployed Worker and jobs. A patch is a
+fix, a minor is new behavior or a contract change, and a major is a breaking
+contract change after 1.0. It lives in `backend/app/version.py`, inside the
+Worker bundle, and `pyproject.toml` must match; a test checks it. `/health`
+reports it. `CONTRACT_VERSION` is semver for the API contract alone and moves
+on any change to `openapi.json` or the fixtures. Below 1.0 a client-breaking
+change bumps the contract minor, and every contract bump implies at least a
+server minor bump. `CHANGELOG.md` lists each release, and
+`scripts/publish_release.sh <version>` tags it from main.
+
 ## Maintainer to-do
 
 - First data point, from a bundle of 166 passing patterns: payloads are 0.6

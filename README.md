@@ -159,6 +159,18 @@ put its ID in `wrangler.toml`. Apply all migrations through 0006, then run the
 seed import again so every row has its second hash. Deploy with
 `uv run pywrangler deploy`. [migrations/README.md](migrations/README.md) has the steps.
 
+## Versioning
+
+The server version is semver for the deployed Worker and jobs. A patch is a
+fix, a minor is new behavior or a contract change, and a major is a breaking
+contract change after 1.0. It lives in `backend/app/version.py`, inside the
+Worker bundle, and `pyproject.toml` must match; a test checks it. `/health`
+reports it. `CONTRACT_VERSION` is semver for the API contract alone and moves
+on any change to `openapi.json` or the fixtures. Below 1.0 a client-breaking
+change bumps the contract minor, and every contract bump implies at least a
+server minor bump. `CHANGELOG.md` lists each release, and
+`scripts/publish_release.sh <version>` tags it from main.
+
 ## Documents
 
 - [Design](docs/design.md): every decision and the reason for it, the data

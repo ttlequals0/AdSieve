@@ -8,12 +8,14 @@ from typing import Any
 
 from pydantic import BaseModel, Field, SecretStr
 
+from app.version import __version__
+
 
 class Settings(BaseModel):
     """Application settings."""
 
     APP_NAME: str = Field(default="AdSieve", description="Application name")
-    APP_VERSION: str = Field(default="0.1.0", description="Application version")
+    APP_VERSION: str = Field(default=__version__, description="Application version")
     APP_DESCRIPTION: str = Field(
         default="Community pattern server for MinusPod",
         description="Application description",
