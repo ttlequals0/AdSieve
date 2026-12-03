@@ -91,3 +91,26 @@ def test_main_refuses_a_missing_or_non_https_url(capsys: pytest.CaptureFixture[s
     assert health.main(["x"]) == 2
     assert health.main(["x", "http://example.com"]) == 2
     assert "usage" in capsys.readouterr().err
+
+
+def test_fetch_sends_its_own_user_agent(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, str | None] = {}
+
+    class Response:
+        def __enter__(self) -> Response:
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            return None
+
+        def read(self) -> bytes:
+            return b'{"status": "healthy"}'
+
+    def fake_urlopen(request: object, timeout: float) -> Response:
+        seen["agent"] = request.get_header("User-agent")  # type: ignore[attr-defined]
+        return Response()
+
+    monkeypatch.setattr(health.urllib.request, "urlopen", fake_urlopen)
+    assert health.fetch_health("https://example.com/health") == {"status": "healthy"}
+    assert seen["agent"] == health.USER_AGENT
+    assert "urllib" not in health.USER_AGENT.lower()
