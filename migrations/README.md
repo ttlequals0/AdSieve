@@ -18,7 +18,7 @@ holding the seed patterns.
 
 D1 is SQLite, so the same files run against the in-memory database the tests
 use (`app.core.migrations.apply_migrations`). A push to main applies them to
-the remote database, see "Deploy order". To apply them by hand:
+the remote database (see "Deploy order"). To apply them by hand:
 
 ```bash
 uv run pywrangler d1 migrations apply adsieve --remote --force
@@ -63,12 +63,12 @@ the local database unless `--remote` is added.
 
 ## Deploy order
 
-A push to main deploys automatically once CI passes, when the repository
-variable `ADSIEVE_DEPLOY_ENABLED` is `true`. The `deploy` job in
+When the repository variable `ADSIEVE_DEPLOY_ENABLED` is `true`, a push to main
+deploys once CI passes. The `deploy` job in
 `.github/workflows/main.yml` runs these steps in order. A failed step stops the
 job, so a later step never runs.
 
-1. Back up the database to B2 with `python -m jobs.backup`. A failed backup stops the deploy.
+1. Back up the database to B2 with `python -m jobs.backup`.
 2. Apply pending migrations: `uv run pywrangler d1 migrations apply adsieve --remote --force`.
 3. Deploy the Worker: `uv run pywrangler deploy`.
 4. Check `/health` with `scripts/check_deploy_health.py`. It retries for about two minutes and fails unless the status is `healthy` and `version` equals `__version__` in `backend/app/version.py`.
@@ -87,4 +87,4 @@ after the deploy:
 
 - Re-run the seed import, then execute its SQL with `uv run pywrangler d1 execute adsieve --remote --file seed.sql`. It is safe to repeat: it fills `canonical_text` and `other_hash` on rows that lack them and leaves every other column alone.
 
-Until step 2 finishes, rows from before 0005 have no `other_hash`: the server never republishes such a row (restore answers 409 and a ban or unban skips it) and leaves it out of the similarity signal. Every new write stores both columns.
+Until the seed import finishes, rows from before 0005 have no `other_hash`: the server never republishes such a row (restore answers 409 and a ban or unban skips it) and leaves it out of the similarity signal. Every new write stores both columns.

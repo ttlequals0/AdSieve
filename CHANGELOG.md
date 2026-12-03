@@ -15,9 +15,8 @@ has its own version, in `contract/README.md`.
   `scripts/publish_release.sh` tags and publishes a release from it.
 
 - A push to main now backs up the database, applies pending migrations,
-  deploys the Worker and checks that `/health` reports the new version. It
-  runs after CI passes and only when the repository variable
-  `ADSIEVE_DEPLOY_ENABLED` is `true`. It needs the secret
+  deploys the Worker and checks that `/health` reports the new version. It runs after CI passes, only when the repository variable
+  `ADSIEVE_DEPLOY_ENABLED` is `true`, and needs the secret
   `CLOUDFLARE_DEPLOY_TOKEN` and the variable `ADSIEVE_URL`. A migration runs
   before the new Worker code, so it must stay compatible with the Worker
   already running.
