@@ -392,8 +392,8 @@ async def test_a_flooded_show_is_cut_without_crowding_out_another(
     ]
 
 
-async def seed_show(db: SqliteDatabase, show: str, count: int, tag: int, **cols: int) -> None:
-    """Active show-tier patterns, 12-hex ID suffix = index, one minute apart; `cols` set counters."""
+async def seed_show(db: SqliteDatabase, show: str, count: int, tag: int) -> None:
+    """Active show-tier patterns, 12-hex ID suffix = index, one minute apart."""
     template = load("get_changes/200_full_page.response.json")["body"]["changes"][0]["pattern"]
     await seed.put_show(db, show)
     for n in range(count):
@@ -406,10 +406,6 @@ async def seed_show(db: SqliteDatabase, show: str, count: int, tag: int, **cols:
             "upvotes": 0,
         }
         await seed.put_pattern(db, pattern, show_hash=show)
-    for col, value in cols.items():
-        await db.execute(
-            f"UPDATE patterns SET {col} = ? WHERE show_hash = ?", [value, show]
-        )  # noqa: S608 - test-controlled column
 
 
 def served(body: dict[str, Any]) -> dict[str, list[str]]:
