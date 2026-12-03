@@ -77,10 +77,9 @@ CHANGES_DELTA_SQL = _page_sql("p.tier <> 'show' AND (c.op = 'remove' OR p.status
 SHOWS_MAX_PER_SHOW = 200
 
 # The oldest patterns of a show are kept: strikes remove bad old ones, a flood arrives newest.
+_SHOWS_OUTER = ", ".join(PATTERN_FIELDS)
 SHOWS_SQL = (
-    "SELECT show_hash, "
-    + ", ".join(PATTERN_FIELDS)
-    + " FROM ("  # noqa: S608 - interpolates fixed constants only, never input
+    f"SELECT show_hash, {_SHOWS_OUTER} FROM ("  # noqa: S608 - interpolates fixed constants only, never input
     f"SELECT s.show_hash AS show_hash, {PATTERN_COLUMNS}, "
     "ROW_NUMBER() OVER (PARTITION BY s.show_hash ORDER BY p.created_at, p.community_id) AS rn "
     "FROM shows s JOIN patterns p INDEXED BY idx_patterns_show "
