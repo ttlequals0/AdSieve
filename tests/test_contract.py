@@ -104,7 +104,8 @@ def test_response_fixture_parses(entry: dict[str, Any]) -> None:
     fixture = load(entry["response"])
     assert fixture["status"] == entry["status"]
     model = OPS[entry["operation_id"]]["responses"][entry["status"]]
-    if entry["status"] >= 400 and entry["operation_id"] != "get_health_ready":
+    declared = OPS[entry["operation_id"]]["responses"]
+    if entry["status"] >= 400 and model is not declared.get(200):
         assert model is ErrorResponse
     parsed = model.model_validate(fixture["body"])
     if isinstance(parsed, ErrorResponse):
