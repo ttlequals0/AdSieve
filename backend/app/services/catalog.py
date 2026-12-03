@@ -72,16 +72,21 @@ def _page_sql(condition: str) -> str:
 CHANGES_FULL_SQL = _page_sql("c.op = 'upsert' AND p.status = 'active' AND p.tier <> 'show'")
 CHANGES_DELTA_SQL = _page_sql("p.tier <> 'show' AND (c.op = 'remove' OR p.status = 'active')")
 
-# One bucket holds dozens of shows. 2,000 rows is 20 days of one network's daily limit
-# (100 submissions) landing in a single bucket, far above an honest one.
-SHOWS_MAX_ROWS = 2000
+# Per show, so a flood in one show cannot push another out of the bucket. An honest show holds a
+# few dozen patterns (variants merge into one); 200 is 4 days of one submitter's daily limit (50).
+SHOWS_MAX_PER_SHOW = 200
 
+# The oldest patterns of a show are kept: strikes remove bad old ones, a flood arrives newest.
 SHOWS_SQL = (
-    f"SELECT s.show_hash, {PATTERN_COLUMNS} "  # noqa: S608 - interpolates fixed constants only, never input
+    "SELECT show_hash, "
+    + ", ".join(PATTERN_FIELDS)
+    + " FROM ("  # noqa: S608 - interpolates fixed constants only, never input
+    f"SELECT s.show_hash AS show_hash, {PATTERN_COLUMNS}, "
+    "ROW_NUMBER() OVER (PARTITION BY s.show_hash ORDER BY p.created_at, p.community_id) AS rn "
     "FROM shows s JOIN patterns p INDEXED BY idx_patterns_show "
     "ON p.show_hash = s.show_hash AND p.status = 'active' "
-    "WHERE s.show_hash BETWEEN ? AND ? "
-    f"ORDER BY s.show_hash, p.created_at, p.community_id LIMIT {SHOWS_MAX_ROWS}"
+    "WHERE s.show_hash BETWEEN ? AND ?) "
+    f"WHERE rn <= {SHOWS_MAX_PER_SHOW} ORDER BY show_hash, created_at, community_id"
 )
 
 AD_SCOPES_SQL = (
@@ -142,7 +147,7 @@ async def get_changes(db: Database, since: int, limit: int) -> ChangesPage:
 
 
 async def get_shows(db: Database, prefix: str) -> dict[str, Any]:
-    """One statement: the shows in the bucket with their active patterns, at most SHOWS_MAX_ROWS."""
+    """One statement: the shows in the bucket with their active patterns, at most SHOWS_MAX_PER_SHOW each."""
     low, high = prefix + "0" * 60, prefix + "f" * 60
     shows: dict[str, list[dict[str, Any]]] = {}
     for row in await db.fetch_all(SHOWS_SQL, [low, high]):

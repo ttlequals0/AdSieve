@@ -10,7 +10,7 @@ has its own version, in `contract/README.md`.
 
 - A phone number in a sponsor name or alias is now refused by the same check that covers the pattern text. It used to pass and appear in the catalog.
 - A shadowbanned submitter who downvotes their own withdrawn pattern twice now gets the same answer as everyone else. The second answer used to differ.
-- `GET /v1/shows/{prefix}` returns at most 2,000 patterns, ordered by show hash, then creation time. A larger bucket is cut at the end instead of growing without limit. The contract is unchanged.
+- `GET /v1/shows/{prefix}` returns at most 200 patterns per show, the oldest first, so one show with a flood of submissions cannot push another show out of the bucket. The contract is unchanged.
 
 ## [0.2.0] - 2026-12-03
 
