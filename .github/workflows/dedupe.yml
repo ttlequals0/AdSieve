@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: '43 4 * * *'
   workflow_dispatch:
+    inputs:
+      apply:
+        description: Apply the changes. Left off, the run only writes a report.
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -22,8 +27,17 @@ jobs:
           version: '>=0.13.4'
           python-version: '3.14'
       - run: uv sync --locked --no-dev --group jobs
-      - run: uv run --no-dev --group jobs python -m jobs.dedupe --report "$RUNNER_TEMP/dedupe.json" --apply
+      - name: Report duplicates or apply the removals
+        shell: bash
+        run: |
+          args=(--report "$RUNNER_TEMP/dedupe.json")
+          if [[ "$EVENT" == schedule || "$APPLY" == true ]]; then
+            args+=(--apply)
+          fi
+          uv run --no-dev --group jobs python -m jobs.dedupe "${args[@]}"
         env:
+          EVENT: ${{ github.event_name }}
+          APPLY: ${{ inputs.apply }}
           PYTHONPATH: backend
           ADSIEVE_URL: ${{ vars.ADSIEVE_URL }}
           ADSIEVE_ADMIN_TOKEN: ${{ secrets.ADSIEVE_ADMIN_TOKEN }}

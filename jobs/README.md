@@ -18,7 +18,7 @@ Set these repository variables and secrets before enabling the workflows:
 | `ADSIEVE_URL` variable | HTTPS address of the deployed Worker |
 | `ADSIEVE_ADMIN_TOKEN` secret | Worker admin token for mirror, dedupe and refresh |
 | `CLOUDFLARE_ACCOUNT_ID`, `D1_DATABASE_ID` variables | Database to back up |
-| `CLOUDFLARE_API_TOKEN` secret | D1 export permission for that account |
+| `CLOUDFLARE_API_TOKEN` secret | A token limited to D1 for that account; see "Backup token" |
 | `B2_BUCKET_ID` variable | Private bucket with an expiry rule covering `adsieve/` |
 | `B2_APPLICATION_KEY_ID`, `B2_APPLICATION_KEY` secrets | Bucket-scoped key with `listBuckets`, `listFiles`, `writeFiles` and `deleteFiles`. With `readBucketRetentions` the job also checks that no default object lock blocks expiry. A key made in the B2 web UI lacks it, and the job then logs a warning and skips that check |
 | `SCOPE_MINIMUM` variable | Minimum active shows, chosen after reviewing the first report |
@@ -28,6 +28,22 @@ Set these repository variables and secrets before enabling the workflows:
 The mirror uses the workflow token with `contents: write`. Other jobs keep
 read-only repository permissions. Branch rules must permit the workflow to
 replace `data`. A lease prevents overwriting a concurrent export.
+
+## Backup token
+
+Only the backup workflow uses `CLOUDFLARE_API_TOKEN`. Give it a token that
+can reach D1 and nothing else, separate from the token used to deploy:
+
+1. In the Cloudflare dashboard, open My Profile, then API Tokens, then Create
+   Token, then Custom token.
+2. Permissions: Account, D1, Edit. The export call is a POST. If Cloudflare's
+   D1 export API page lists a lower permission as enough, use that one. No
+   Workers and no Zone permissions.
+3. Account Resources: include only the AdSieve account. Set an expiry and
+   note the date.
+4. Store it with `gh secret set CLOUDFLARE_API_TOKEN` and paste it at the
+   prompt, then run the Database backup workflow by hand to confirm it.
+5. Keep the deploy token only in the local environment file, not in Actions.
 
 ## Backup and restore
 
@@ -104,6 +120,30 @@ PYTHONPATH=backend uv run --group jobs python -m jobs.refresh_scopes --database 
 ```
 
 Both commands read `ADSIEVE_URL` and `ADSIEVE_ADMIN_TOKEN` from the environment.
+
+A manual run of either workflow is report-only. The Dedupe and Podcast Index
+refresh workflows take an `apply` input that defaults to false. Dedupe passes
+`--apply` on its schedule or when `apply` is true. Refresh applies only when
+`REFRESH_APPLY` is `true` and the run is scheduled or `apply` is true. To
+inspect the current catalog, dispatch each with `apply` off, then download the
+report artifact:
+
+```bash
+gh workflow run dedupe.yml --ref main -f apply=false
+gh workflow run refresh-scopes.yml --ref main -f apply=false
+gh run download <run-id>
+```
+
+Choose `SCOPE_MINIMUM` and `NETWORK_GROUPING` from the first refresh report,
+then set `REFRESH_APPLY`.
+
+## Seed checks and the MinusPod pin
+
+CI checks out MinusPod at the commit pinned in `.github/workflows/main.yml`
+with `patterns/community/`, and the seed tests read it through `MINUSPOD_DIR`.
+MinusPod removes that directory when it cuts over to this server, so keep the
+pin on a commit that still has it. Move the pin only after the seed checks
+read the `data` branch mirror instead.
 
 The Worker runs the bounded housekeeping deletes on cron triggers in
 `backend/app/services/maintenance.py`:
