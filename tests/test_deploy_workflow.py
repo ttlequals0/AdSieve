@@ -35,6 +35,7 @@ def test_deploy_waits_for_checks_and_runs_only_on_enabled_pushes_to_main() -> No
 def test_steps_run_backup_then_migrations_then_deploy_then_health_check() -> None:
     markers = [
         "python -m jobs.backup",
+        'D1_DATABASE_ID/" wrangler.toml',
         "d1 migrations apply adsieve --remote",
         "pywrangler deploy",
         "scripts/check_deploy_health.py",
@@ -44,7 +45,15 @@ def test_steps_run_backup_then_migrations_then_deploy_then_health_check() -> Non
         next(i for i, command in enumerate(commands) if marker in command) for marker in markers
     ]
     assert positions == sorted(positions)
-    assert len(set(positions)) == 4
+    assert len(set(positions)) == 5
+
+
+def test_the_placeholder_database_id_in_wrangler_toml_is_what_the_job_replaces() -> None:
+    placeholder = "00000000-0000-0000-0000-000000000000"
+    assert f'database_id = "{placeholder}"' in (WORKFLOW.parents[2] / "wrangler.toml").read_text()
+    swap = next(c for c in run_steps() if "wrangler.toml" in c)
+    assert swap.count(placeholder) == 2
+    assert 'test -n "$D1_DATABASE_ID"' in swap
 
 
 def test_migrations_apply_without_a_prompt() -> None:

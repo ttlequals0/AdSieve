@@ -73,6 +73,8 @@ job, so a later step never runs.
 3. Deploy the Worker: `uv run pywrangler deploy`.
 4. Check `/health` with `scripts/check_deploy_health.py`. It retries for about two minutes and fails unless the status is `healthy` and `version` equals `__version__` in `backend/app/version.py`.
 
+Before step 2 the job writes the database ID from the repository variable `D1_DATABASE_ID` into `wrangler.toml`, which keeps a placeholder in git.
+
 Migrations run before the new Worker code, so the Worker version already
 running must work against the migrated schema. Keep each migration additive:
 new tables, new nullable columns, new indexes. A destructive change, such as

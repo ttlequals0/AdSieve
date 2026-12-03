@@ -63,6 +63,13 @@ jobs:
           B2_BUCKET_ID: ${{ vars.B2_BUCKET_ID }}
           B2_APPLICATION_KEY_ID: ${{ secrets.B2_APPLICATION_KEY_ID }}
           B2_APPLICATION_KEY: ${{ secrets.B2_APPLICATION_KEY }}
+      - name: Point wrangler at the production database
+        run: |
+          test -n "$D1_DATABASE_ID"
+          sed -i "s/00000000-0000-0000-0000-000000000000/$D1_DATABASE_ID/" wrangler.toml
+          ! grep -q 00000000-0000-0000-0000-000000000000 wrangler.toml
+        env:
+          D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
       - name: Apply pending migrations
         run: uv run pywrangler d1 migrations apply adsieve --remote --force
         env:
