@@ -1,5 +1,6 @@
 """The deploy job in main.yml: gate, order and the settings that keep it safe."""
 
+import tomllib
 from pathlib import Path
 
 import yaml
@@ -80,3 +81,14 @@ def test_wrangler_steps_use_the_deploy_token_and_the_backup_uses_its_own() -> No
             assert token == "${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}"
         if "jobs.backup" in run:
             assert token == "${{ secrets.CLOUDFLARE_API_TOKEN }}"
+
+
+def test_wrangler_toml_stores_no_request_metadata() -> None:
+    config = tomllib.loads((WORKFLOW.parents[2] / "wrangler.toml").read_text())
+    assert config["workers_dev"] is False
+    assert config["preview_urls"] is False
+    obs = config["observability"]
+    assert obs["enabled"] is True
+    assert obs["logs"]["invocation_logs"] is False
+    assert not obs.get("traces", {}).get("enabled", False)
+    assert config["d1_databases"][0]["database_id"] == "00000000-0000-0000-0000-000000000000"
