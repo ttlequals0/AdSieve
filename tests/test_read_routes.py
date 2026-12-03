@@ -4,6 +4,7 @@ plus paging, the compaction floor, filtering and query plans.
 """
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -265,7 +266,10 @@ async def test_query_plans_use_an_index(migrated_db: SqliteDatabase, name: str) 
     scans = plan
     for harmless in ("SCAN CONSTANT ROW", "SCAN page", "SCAN sqlite_sequence"):
         scans = scans.replace(harmless, "")
-    assert "SCAN" not in scans.replace("SCAN (subquery-2)", "")  # no full table scans
+    scans = re.sub(
+        r"SCAN \(subquery-\d+\)", "", scans
+    )  # a scan of a derived result is not a table scan
+    assert "SCAN" not in scans
 
 
 async def test_negative_cursor_is_422_on_every_spelling_the_app_routes(
@@ -357,25 +361,96 @@ async def test_avg_duration_is_pinned_in_both_builders(
         assert abs(sql_value - exact) <= 1e-9 * max(1.0, exact)
 
 
-async def test_a_show_bucket_is_capped_and_keeps_the_oldest_patterns(
+async def test_a_flooded_show_is_cut_without_crowding_out_another(
     migrated_client: AsyncClient, migrated_db: SqliteDatabase
 ) -> None:
     template = load("get_changes/200_full_page.response.json")["body"]["changes"][0]["pattern"]
-    show = "abab" + "0" * 60
-    await seed.put_show(migrated_db, show)
-    total = catalog.SHOWS_MAX_ROWS + 5
-    for i in range(total):
+    flooded, honest = "abab" + "0" * 60, "abab" + "f" * 60
+    for show in (flooded, honest):
+        await seed.put_show(migrated_db, show)
+
+    async def add(show: str, n: int, prefix: str) -> None:
         pattern = {
             **template,
-            "community_id": f"00000000-0000-4000-8000-{i:012x}",
+            "community_id": f"{prefix}0000000-0000-4000-8000-{n:012x}",
             "tier": "show",
             "network_id": None,
-            "created_at": f"2026-01-01T00:{i // 3600:02d}:{i % 3600 // 60:02d}Z",
+            "created_at": f"2026-01-01T00:{n // 3600:02d}:{n % 3600 // 60:02d}Z",
         }
         await seed.put_pattern(migrated_db, pattern, show_hash=show)
-    response = await migrated_client.get("/v1/shows/abab")
-    ids = [p["community_id"] for s in response.json()["shows"] for p in s["patterns"]]
-    assert len(ids) == catalog.SHOWS_MAX_ROWS
-    assert ids[0].endswith("000000000000") and ids[-1].endswith(
-        f"{catalog.SHOWS_MAX_ROWS - 1:012x}"
+
+    for n in range(catalog.SHOWS_MAX_PER_SHOW + 5):
+        await add(flooded, n, "0")
+    for n in range(3):
+        await add(honest, n, "1")
+    shows = (await migrated_client.get("/v1/shows/abab")).json()["shows"]
+    assert [s["show_hash"] for s in shows] == [flooded, honest]
+    ids = [p["community_id"][-12:] for p in shows[0]["patterns"]]
+    assert ids == [f"{n:012x}" for n in range(catalog.SHOWS_MAX_PER_SHOW)]
+    assert [p["community_id"][-12:] for p in shows[1]["patterns"]] == [
+        f"{n:012x}" for n in range(3)
+    ]
+
+
+async def seed_show(db: SqliteDatabase, show: str, count: int, tag: int, day: int = 1) -> None:
+    """Active show-tier patterns, 12-hex ID suffix = index, one minute apart from `day`."""
+    template = load("get_changes/200_full_page.response.json")["body"]["changes"][0]["pattern"]
+    await seed.put_show(db, show)
+    for n in range(count):
+        pattern = {
+            **template,
+            "community_id": f"{tag:08x}-0000-4000-8000-{n:012x}",
+            "tier": "show",
+            "network_id": None,
+            "created_at": f"2026-01-{day:02d}T00:{n // 60:02d}:{n % 60:02d}Z",
+            "upvotes": 0,
+        }
+        await seed.put_pattern(db, pattern, show_hash=show)
+
+
+def served(body: dict[str, Any]) -> dict[str, list[str]]:
+    return {s["show_hash"]: [p["community_id"][-12:] for p in s["patterns"]] for s in body["shows"]}
+
+
+async def test_struck_junk_sinks_and_upvotes_change_nothing(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(catalog, "SHOWS_SQL", catalog.shows_sql(per_show=3, total=100))
+    show = "abab" + "0" * 60
+    await seed_show(migrated_db, show, 6, 1)
+    ids = [f"{1:08x}-0000-4000-8000-{n:012x}" for n in range(6)]
+    await migrated_db.execute(
+        "UPDATE patterns SET counted_strikes = 2 WHERE community_id = ?", [ids[0]]
     )
+    await migrated_db.execute(
+        "UPDATE patterns SET counted_strikes = 1 WHERE community_id = ?", [ids[1]]
+    )
+    await migrated_db.execute("UPDATE patterns SET upvotes = 500 WHERE community_id = ?", [ids[5]])
+    got = served((await migrated_client.get("/v1/shows/abab")).json())
+    # Fewest counted strikes first, then age; a heavily upvoted newest pattern gains nothing.
+    assert got[show] == [f"{n:012x}" for n in (2, 3, 4)]
+
+
+async def test_an_over_cap_bucket_thins_the_newest_shows_first(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(catalog, "SHOWS_SQL", catalog.shows_sql(per_show=10, total=50))
+    shows = [f"abab{n:02x}" + "0" * 58 for n in range(20)]
+    for n, show in enumerate(shows):
+        await seed_show(migrated_db, show, 10, n, day=20 - n)  # a higher hash is an older show
+    got = served((await migrated_client.get("/v1/shows/abab")).json())
+    assert list(got) == shows  # every show is present, in hash order
+    assert sum(len(v) for v in got.values()) == 50
+    assert [len(got[h]) for h in shows[:10]] == [2] * 10  # the newest shows give up rows first
+    assert [len(got[h]) for h in shows[10:]] == [3] * 10
+    assert all(v == [f"{n:012x}" for n in range(len(v))] for v in got.values())
+
+
+async def test_an_honest_bucket_is_returned_in_full_in_age_order(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    low, high = "abab" + "0" * 60, "abab" + "f" * 60
+    await seed_show(migrated_db, high, 4, 2)
+    await seed_show(migrated_db, low, 5, 1)
+    got = served((await migrated_client.get("/v1/shows/abab")).json())
+    assert got == {low: [f"{n:012x}" for n in range(5)], high: [f"{n:012x}" for n in range(4)]}

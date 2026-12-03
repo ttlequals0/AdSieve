@@ -72,17 +72,30 @@ def _page_sql(condition: str) -> str:
 CHANGES_FULL_SQL = _page_sql("c.op = 'upsert' AND p.status = 'active' AND p.tier <> 'show'")
 CHANGES_DELTA_SQL = _page_sql("p.tier <> 'show' AND (c.op = 'remove' OR p.status = 'active')")
 
-# One bucket holds dozens of shows. 2,000 rows is 20 days of one network's daily limit
-# (100 submissions) landing in a single bucket, far above an honest one.
+# Per show, so a flood in one show cannot push another out of the bucket. An honest show holds a
+# few dozen patterns (variants merge into one); 200 is 4 days of one submitter's daily limit (50).
+SHOWS_MAX_PER_SHOW = 200
+# Across the bucket, taken by per-show rank first so every show is thinned evenly, none dropped.
 SHOWS_MAX_ROWS = 2000
 
-SHOWS_SQL = (
-    f"SELECT s.show_hash, {PATTERN_COLUMNS} "  # noqa: S608 - interpolates fixed constants only, never input
-    "FROM shows s JOIN patterns p INDEXED BY idx_patterns_show "
-    "ON p.show_hash = s.show_hash AND p.status = 'active' "
-    "WHERE s.show_hash BETWEEN ? AND ? "
-    f"ORDER BY s.show_hash, p.created_at, p.community_id LIMIT {SHOWS_MAX_ROWS}"
-)
+_SHOWS_OUTER = ", ".join(PATTERN_FIELDS)
+
+
+def shows_sql(per_show: int, total: int) -> str:
+    """Show lookup. Rank: fewest counted strikes, then oldest. Bucket cut: rank, then oldest show."""
+    return (
+        f"SELECT show_hash, {_SHOWS_OUTER} FROM (SELECT * FROM ("  # noqa: S608 - interpolates fixed constants only, never input
+        f"SELECT s.show_hash AS show_hash, {PATTERN_COLUMNS}, ROW_NUMBER() OVER (PARTITION BY s.show_hash "
+        "ORDER BY p.counted_strikes, p.created_at, p.community_id) AS rn, "
+        "MIN(p.created_at) OVER (PARTITION BY s.show_hash) AS show_age "
+        "FROM shows s JOIN patterns p INDEXED BY idx_patterns_show "
+        "ON p.show_hash = s.show_hash AND p.status = 'active' "
+        "WHERE s.show_hash BETWEEN ? AND ?) "
+        f"WHERE rn <= {per_show} ORDER BY rn, show_age, show_hash LIMIT {total}) ORDER BY show_hash, rn"
+    )
+
+
+SHOWS_SQL = shows_sql(SHOWS_MAX_PER_SHOW, SHOWS_MAX_ROWS)
 
 AD_SCOPES_SQL = (
     "SELECT 'meta' AS kind, key AS id, value AS name, '[]' AS signatures, 0 AS added_in, 0 AS retired, 0 AS position "
@@ -142,7 +155,7 @@ async def get_changes(db: Database, since: int, limit: int) -> ChangesPage:
 
 
 async def get_shows(db: Database, prefix: str) -> dict[str, Any]:
-    """One statement: the shows in the bucket with their active patterns, at most SHOWS_MAX_ROWS."""
+    """One statement: the shows in the bucket with their active patterns, at most SHOWS_MAX_PER_SHOW each and SHOWS_MAX_ROWS in all."""
     low, high = prefix + "0" * 60, prefix + "f" * 60
     shows: dict[str, list[dict[str, Any]]] = {}
     for row in await db.fetch_all(SHOWS_SQL, [low, high]):
