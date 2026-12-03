@@ -26,7 +26,7 @@ git fetch origin main --quiet
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] \
   || { echo "HEAD is not origin/main; pull first" >&2; exit 1; }
 
-FILE_VERSION=$(python3 -c "import re; print(re.search(r'\"([^\"]+)\"', open('backend/app/version.py').read()).group(1))")
+FILE_VERSION=$(python3 -c "import re; print(re.search(r'__version__\\s*=\\s*\"([^\"]+)\"', open('backend/app/version.py').read()).group(1))")
 [ "$FILE_VERSION" = "$VERSION" ] \
   || { echo "backend/app/version.py has $FILE_VERSION, expected $VERSION" >&2; exit 1; }
 
