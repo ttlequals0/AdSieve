@@ -2,14 +2,17 @@
 
 Plain SQL files for D1, applied in name order: `0001_identity_and_scopes.sql`,
 `0002_patterns_and_changes.sql`, `0003_votes_and_rate_limits.sql`,
-`0004_seed_ad_scopes.sql`, `0005_writer_columns_and_indexes.sql` and
-`0006_published_duplicate_index.sql`.
+`0004_seed_ad_scopes.sql`, `0005_writer_columns_and_indexes.sql`,
+`0006_published_duplicate_index.sql` and `0007_seed_scopes_published_at.sql`.
 
-The deployed database stopped at 0003 and applies 0004 through 0006. Databases
+The deployed database stopped at 0003 and applies 0004 through 0007. Databases
 using the discarded 0004 to 0010 development sequence must be recreated.
 A database using the current 0004 and 0005 files applies 0006 in place.
 Migration 0006 restricts duplicate uniqueness to active and archived rows, so
 a takedown can erase text that was withdrawn and resubmitted.
+Migration 0007 replaces the epoch placeholder in `ad_scopes_published_at`
+with the apply time. It touches no other row, and leaves a time an admin
+scope action has already set.
 `tests/schema_snapshot.json` pins the schema they produce, for a fresh database and for one at 0003
 holding the seed patterns.
 
@@ -56,7 +59,7 @@ the local database unless `--remote` is added.
 
 ## Deploy order
 
-1. Apply all migrations through 0006: `uv run pywrangler d1 migrations apply adsieve --remote`.
+1. Apply all migrations through 0007: `uv run pywrangler d1 migrations apply adsieve --remote`.
 2. Re-run the seed import, then execute its SQL with `uv run pywrangler d1 execute adsieve --remote --file seed.sql`. It is safe to repeat: it fills `canonical_text` and `other_hash` on rows that lack them and leaves every other column alone.
 3. Deploy the Worker after migrations and seed import complete.
 

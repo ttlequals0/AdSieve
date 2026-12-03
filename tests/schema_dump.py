@@ -7,6 +7,8 @@ from typing import Any
 
 from app.core.database import Database
 
+EPOCH = "1970-01-01T00:00:00Z"
+
 
 def collapse(sql: str | None) -> str | None:
     return re.sub(r"\s+", " ", sql).strip() if sql else None
@@ -38,4 +40,7 @@ async def dump_schema(db: Database) -> dict[str, Any]:
             }
     for row in await db.fetch_all("SELECT key, value FROM settings ORDER BY key"):
         out["settings"][row["key"]] = row["value"]
+    # Migration 0007 stamps the apply time, so the snapshot pins only that it is not the epoch.
+    if out["settings"].get("ad_scopes_published_at", EPOCH) != EPOCH:
+        out["settings"]["ad_scopes_published_at"] = "<migration time>"
     return out

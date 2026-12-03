@@ -1001,11 +1001,12 @@ Migrations are plain SQL in `migrations/`, applied in name order:
 | `0004_seed_ad_scopes.sql` | The 10 ad platforms and 16 networks of MinusPod's built-in lists, published at version 1 |
 | `0005_writer_columns_and_indexes.sql` | `ip_hash`, `removal_note`, `canonical_text`, `other_hash` and `void` columns, supporting indexes, the duplicate index that frees withdrawn text, the attempt cap setting |
 | `0006_published_duplicate_index.sql` | Limits duplicate uniqueness to active and archived rows, allowing a takedown to erase withdrawn and resubmitted copies |
+| `0007_seed_scopes_published_at.sql` | Replaces the epoch placeholder in `ad_scopes_published_at` with the apply time; an admin-set time stays |
 
 `tests/schema_snapshot.json` pins the schema these files produce, for a fresh
 database and for one at 0003 holding the seed patterns, and a test fails when
-either differs. The deployed database stopped at 0003 and applies 0004 and
-0005 and 0006 in order. Only databases using the discarded development
+either differs. The deployed database stopped at 0003 and applies 0004 through
+0007 in order. Only databases using the discarded development
 migrations need recreation; the current 0005 schema upgrades in place.
 
 ## Decision: pattern data, mirror and backup

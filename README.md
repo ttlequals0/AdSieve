@@ -155,7 +155,7 @@ write attempts a day, refused ones included, so one user behind a shared
 address can use up the attempts of everyone on it.
 
 To deploy, create the database with `uv run pywrangler d1 create adsieve`,
-put its ID in `wrangler.toml`. Apply all migrations through 0006, then run the
+put its ID in `wrangler.toml`. Apply all migrations through 0007, then run the
 seed import again so every row has its second hash. Deploy with
 `uv run pywrangler deploy`. [migrations/README.md](migrations/README.md) has the steps.
 
