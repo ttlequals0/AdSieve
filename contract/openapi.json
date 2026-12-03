@@ -2839,7 +2839,7 @@
     },
     "/health/ready": {
       "get": {
-        "description": "Readiness check. Verifies the database answers a query.",
+        "description": "Readiness check. Verifies the database answers a query; 503 when it does not.",
         "operationId": "get_health_ready",
         "responses": {
           "200": {
@@ -2851,6 +2851,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyResponse"
+                }
+              }
+            },
+            "description": "The database does not answer."
           }
         },
         "summary": "Readiness Check",

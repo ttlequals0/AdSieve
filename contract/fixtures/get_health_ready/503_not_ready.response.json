@@ -1,5 +1,5 @@
 {
-  "status": 200,
+  "status": 503,
   "body": {
     "status": "not_ready",
     "database": "disconnected",

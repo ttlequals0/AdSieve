@@ -955,11 +955,11 @@
       "operation_id": "get_health_ready",
       "method": "GET",
       "route": "/health/ready",
-      "status": 200,
+      "status": 503,
       "name": "not_ready",
       "request_kind": "valid",
-      "request": "get_health_ready/200_not_ready.request.json",
-      "response": "get_health_ready/200_not_ready.response.json"
+      "request": "get_health_ready/503_not_ready.request.json",
+      "response": "get_health_ready/503_not_ready.response.json"
     }
   ]
 }

@@ -41,7 +41,7 @@ async def test_readiness_reports_server_and_contract_versions(client: AsyncClien
     [
         ("get_health/200_ok", HealthResponse),
         ("get_health_ready/200_ready", ReadyResponse),
-        ("get_health_ready/200_not_ready", ReadyResponse),
+        ("get_health_ready/503_not_ready", ReadyResponse),
     ],
 )
 def test_health_fixtures_parse_and_match_the_versions(name: str, model: type) -> None:
@@ -81,7 +81,9 @@ async def test_readiness_failure_does_not_leak_the_error_text(
         return Broken()  # type: ignore[return-value]
 
     app.dependency_overrides[get_db] = override
-    data = (await client.get("/health/ready")).json()
+    response = await client.get("/health/ready")
+    assert response.status_code == 503
+    data = response.json()
     assert data == {
         "status": "not_ready",
         "database": "disconnected",

@@ -46,6 +46,9 @@ numbers differ, it keeps reading but pauses submissions and votes and says
 why. A failed read, or an answer without `contract_version` (a server older
 than 0.2.0), counts as unknown and pauses nothing.
 
+`/health/ready` answers 200 with `status: ready`, or 503 with the same body
+shape and `status: not_ready` when the database does not answer.
+
 ## Conventions
 
 - Writes carry the private instance ID in the `X-Instance-ID` header, 64
