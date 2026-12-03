@@ -17,11 +17,15 @@ scope action has already set.
 holding the seed patterns.
 
 D1 is SQLite, so the same files run against the in-memory database the tests
-use (`app.core.migrations.apply_migrations`). Apply them to D1 with:
+use (`app.core.migrations.apply_migrations`). A push to main applies them to
+the remote database, see "Deploy order". To apply them by hand:
 
 ```bash
-uv run pywrangler d1 migrations apply adsieve
+uv run pywrangler d1 migrations apply adsieve --remote --force
 ```
+
+Leave out `--remote` to apply them to the local database. `--force` skips the
+confirmation prompt.
 
 Rules for D1:
 
@@ -59,8 +63,28 @@ the local database unless `--remote` is added.
 
 ## Deploy order
 
-1. Apply all migrations through 0007: `uv run pywrangler d1 migrations apply adsieve --remote`.
-2. Re-run the seed import, then execute its SQL with `uv run pywrangler d1 execute adsieve --remote --file seed.sql`. It is safe to repeat: it fills `canonical_text` and `other_hash` on rows that lack them and leaves every other column alone.
-3. Deploy the Worker after migrations and seed import complete.
+A push to main deploys automatically once CI passes, when the repository
+variable `ADSIEVE_DEPLOY_ENABLED` is `true`. The `deploy` job in
+`.github/workflows/main.yml` runs these steps in order. A failed step stops the
+job, so a later step never runs.
+
+1. Back up the database to B2 with `python -m jobs.backup`. A failed backup stops the deploy.
+2. Apply pending migrations: `uv run pywrangler d1 migrations apply adsieve --remote --force`.
+3. Deploy the Worker: `uv run pywrangler deploy`.
+4. Check `/health` with `scripts/check_deploy_health.py`. It retries for about two minutes and fails unless the status is `healthy` and `version` equals `__version__` in `backend/app/version.py`.
+
+Migrations run before the new Worker code, so the Worker version already
+running must work against the migrated schema. Keep each migration additive:
+new tables, new nullable columns, new indexes. A destructive change, such as
+dropping or renaming a column or table, takes two releases. The first release
+stops using the old schema and the second one drops it.
+
+Migrations are not rolled back. If step 3 or 4 fails after step 2 succeeded,
+fix forward, or restore from the backup taken in step 1.
+
+The seed import is not part of the deploy job. When a release needs it, run it by hand
+after the deploy:
+
+- Re-run the seed import, then execute its SQL with `uv run pywrangler d1 execute adsieve --remote --file seed.sql`. It is safe to repeat: it fills `canonical_text` and `other_hash` on rows that lack them and leaves every other column alone.
 
 Until step 2 finishes, rows from before 0005 have no `other_hash`: the server never republishes such a row (restore answers 409 and a ban or unban skips it) and leaves it out of the similarity signal. Every new write stores both columns.

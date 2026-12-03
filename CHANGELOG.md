@@ -14,8 +14,18 @@ has its own version, in `contract/README.md`.
 - The server version has one source, `backend/app/version.py`, and
   `scripts/publish_release.sh` tags and publishes a release from it.
 
+- A push to main now backs up the database, applies pending migrations,
+  deploys the Worker and checks that `/health` reports the new version. It
+  runs after CI passes and only when the repository variable
+  `ADSIEVE_DEPLOY_ENABLED` is `true`. It needs the secret
+  `CLOUDFLARE_DEPLOY_TOKEN` and the variable `ADSIEVE_URL`. A migration runs
+  before the new Worker code, so it must stay compatible with the Worker
+  already running.
+
 ### Changed
 
+- A new push to main no longer cancels a CI run that is already running on main.
+  Only pull request runs are cancelled by a newer push.
 - The public catalog mirror runs daily instead of hourly. Run it by hand after
   a takedown.
 - Manual dedupe and scope refresh runs only report unless `apply` is set. A
