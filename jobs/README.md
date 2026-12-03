@@ -7,7 +7,7 @@ Python 3.14 is required.
 | Job | Does |
 |---|---|
 | Backup, daily at 03:19 UTC | Exports D1 as compressed SQL to a private B2 bucket; deletes versions at least 30 days old |
-| Mirror, hourly at minute 23 UTC | Publishes `catalog.json` on `data` as a single root commit |
+| Mirror, daily at 06:23 UTC | Publishes `catalog.json` on `data` as a single root commit |
 | Dedupe, daily at 04:43 UTC | Compares active patterns using MinusPod's comparison and thresholds |
 | Refresh, Sundays at 05:13 UTC | Downloads Podcast Index and reports counts; applies changes only when configured |
 
@@ -18,7 +18,7 @@ Set these repository variables and secrets before enabling the workflows:
 | `ADSIEVE_URL` variable | HTTPS address of the deployed Worker |
 | `ADSIEVE_ADMIN_TOKEN` secret | Worker admin token for mirror, dedupe and refresh |
 | `CLOUDFLARE_ACCOUNT_ID`, `D1_DATABASE_ID` variables | Database to back up |
-| `CLOUDFLARE_API_TOKEN` secret | D1 export permission for that account |
+| `CLOUDFLARE_API_TOKEN` secret | A token limited to D1 for that account; see "Backup token" |
 | `B2_BUCKET_ID` variable | Private bucket with an expiry rule covering `adsieve/` |
 | `B2_APPLICATION_KEY_ID`, `B2_APPLICATION_KEY` secrets | Bucket-scoped key with `listBuckets`, `listFiles`, `writeFiles` and `deleteFiles`. With `readBucketRetentions` the job also checks that no default object lock blocks expiry. A key made in the B2 web UI lacks it, and the job then logs a warning and skips that check |
 | `SCOPE_MINIMUM` variable | Minimum active shows, chosen after reviewing the first report |
@@ -28,6 +28,22 @@ Set these repository variables and secrets before enabling the workflows:
 The mirror uses the workflow token with `contents: write`. Other jobs keep
 read-only repository permissions. Branch rules must permit the workflow to
 replace `data`. A lease prevents overwriting a concurrent export.
+
+## Backup token
+
+Only the backup workflow uses `CLOUDFLARE_API_TOKEN`. Give it a token that
+can reach D1 and nothing else, separate from the token used to deploy:
+
+1. In the Cloudflare dashboard, open My Profile, then API Tokens, then Create
+   Token, then Custom token.
+2. Permissions: Account, D1, Edit. The export call is a POST. If Cloudflare's
+   D1 export API page lists a lower permission as enough, use that one. No
+   Workers and no Zone permissions.
+3. Account Resources: include only the AdSieve account. Set an expiry and
+   note the date.
+4. Store it with `gh secret set CLOUDFLARE_API_TOKEN` and paste it at the
+   prompt, then run the Database backup workflow by hand to confirm it.
+5. Keep the deploy token only in the local environment file, not in Actions.
 
 ## Backup and restore
 
@@ -61,6 +77,9 @@ scheduling alone does not guarantee a recovery point.
 fields match `PublicPattern`; show entries also carry `show_hash`. Hidden,
 removed and archived patterns, writer IDs, IP hashes and moderation details
 are excluded. Failed pagination aborts publication.
+
+After a takedown, run the mirror by hand so the text leaves the public
+catalog before the next daily run: `gh workflow run mirror.yml --ref main`.
 
 A new root commit replaces the current `data` branch on each export. Old
 objects, caches, forks and downloaded copies can remain accessible.
@@ -101,6 +120,29 @@ PYTHONPATH=backend uv run --group jobs python -m jobs.refresh_scopes --database 
 ```
 
 Both commands read `ADSIEVE_URL` and `ADSIEVE_ADMIN_TOKEN` from the environment.
+
+A manual run of the Dedupe or Podcast Index refresh workflow is report-only
+unless its `apply` input is set; the input defaults to false. A scheduled run
+always has `apply` on. Refresh also needs the `REFRESH_APPLY` variable to be
+`true` before it applies anything. To inspect the current catalog, dispatch each with `apply` off, then download the
+report artifact:
+
+```bash
+gh workflow run dedupe.yml --ref main -f apply=false
+gh workflow run refresh-scopes.yml --ref main -f apply=false
+gh run download <run-id>
+```
+
+Choose `SCOPE_MINIMUM` and `NETWORK_GROUPING` from the first refresh report,
+then set `REFRESH_APPLY`.
+
+## Seed checks and the MinusPod pin
+
+CI checks out MinusPod at the commit pinned in `.github/workflows/main.yml`.
+The seed tests read its `patterns/community/` directory through `MINUSPOD_DIR`.
+MinusPod removes that directory when it cuts over to this server, so keep the
+pin on a commit that still has it. Move the pin only after the seed checks
+read the `data` branch mirror instead.
 
 The Worker runs the bounded housekeeping deletes on cron triggers in
 `backend/app/services/maintenance.py`:

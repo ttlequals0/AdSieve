@@ -2,23 +2,30 @@
 
 Plain SQL files for D1, applied in name order: `0001_identity_and_scopes.sql`,
 `0002_patterns_and_changes.sql`, `0003_votes_and_rate_limits.sql`,
-`0004_seed_ad_scopes.sql`, `0005_writer_columns_and_indexes.sql` and
-`0006_published_duplicate_index.sql`.
+`0004_seed_ad_scopes.sql`, `0005_writer_columns_and_indexes.sql`,
+`0006_published_duplicate_index.sql` and `0007_seed_scopes_published_at.sql`.
 
-The deployed database stopped at 0003 and applies 0004 through 0006. Databases
+The deployed database is at 0006 and applies 0007. Databases
 using the discarded 0004 to 0010 development sequence must be recreated.
 A database using the current 0004 and 0005 files applies 0006 in place.
 Migration 0006 restricts duplicate uniqueness to active and archived rows, so
 a takedown can erase text that was withdrawn and resubmitted.
+Migration 0007 replaces the epoch placeholder in `ad_scopes_published_at`
+with the seed publish date, 2026-12-02. It touches no other row, and leaves a time an admin
+scope action has already set.
 `tests/schema_snapshot.json` pins the schema they produce, for a fresh database and for one at 0003
 holding the seed patterns.
 
 D1 is SQLite, so the same files run against the in-memory database the tests
-use (`app.core.migrations.apply_migrations`). Apply them to D1 with:
+use (`app.core.migrations.apply_migrations`). A push to main applies them to
+the remote database (see "Deploy order"). To apply them by hand:
 
 ```bash
-uv run pywrangler d1 migrations apply adsieve
+uv run pywrangler d1 migrations apply adsieve --remote --force
 ```
+
+Leave out `--remote` to apply them to the local database. `--force` skips the
+confirmation prompt.
 
 Rules for D1:
 
@@ -56,8 +63,28 @@ the local database unless `--remote` is added.
 
 ## Deploy order
 
-1. Apply all migrations through 0006: `uv run pywrangler d1 migrations apply adsieve --remote`.
-2. Re-run the seed import, then execute its SQL with `uv run pywrangler d1 execute adsieve --remote --file seed.sql`. It is safe to repeat: it fills `canonical_text` and `other_hash` on rows that lack them and leaves every other column alone.
-3. Deploy the Worker after migrations and seed import complete.
+When the repository variable `ADSIEVE_DEPLOY_ENABLED` is `true`, a push to main
+deploys once CI passes. The `deploy` job in
+`.github/workflows/main.yml` runs these steps in order. A failed step stops the
+job, so a later step never runs.
 
-Until step 2 finishes, rows from before 0005 have no `other_hash`: the server never republishes such a row (restore answers 409 and a ban or unban skips it) and leaves it out of the similarity signal. Every new write stores both columns.
+1. Back up the database to B2 with `python -m jobs.backup`.
+2. Apply pending migrations: `uv run pywrangler d1 migrations apply adsieve --remote --force`.
+3. Deploy the Worker: `uv run pywrangler deploy`.
+4. Check `/health` with `scripts/check_deploy_health.py`. It retries for about two minutes and fails unless the status is `healthy` and `version` equals `__version__` in `backend/app/version.py`.
+
+Migrations run before the new Worker code, so the Worker version already
+running must work against the migrated schema. Keep each migration additive:
+new tables, new nullable columns, new indexes. A destructive change, such as
+dropping or renaming a column or table, takes two releases. The first release
+stops using the old schema and the second one drops it.
+
+Migrations are not rolled back. If step 3 or 4 fails after step 2 succeeded,
+fix forward, or restore from the backup taken in step 1.
+
+The seed import is not part of the deploy job. When a release needs it, run it by hand
+after the deploy:
+
+- Re-run the seed import, then execute its SQL with `uv run pywrangler d1 execute adsieve --remote --file seed.sql`. It is safe to repeat: it fills `canonical_text` and `other_hash` on rows that lack them and leaves every other column alone.
+
+Until the seed import finishes, rows from before 0005 have no `other_hash`: the server never republishes such a row (restore answers 409 and a ban or unban skips it) and leaves it out of the similarity signal. Every new write stores both columns.

@@ -154,10 +154,38 @@ expect every read to reach D1 on `workers.dev`. Each network may make 1000
 write attempts a day, refused ones included, so one user behind a shared
 address can use up the attempts of everyone on it.
 
-To deploy, create the database with `uv run pywrangler d1 create adsieve`,
-put its ID in `wrangler.toml`. Apply all migrations through 0006, then run the
-seed import again so every row has its second hash. Deploy with
-`uv run pywrangler deploy`. [migrations/README.md](migrations/README.md) has the steps.
+To set up, create the database with `uv run pywrangler d1 create adsieve` and
+put its ID in `wrangler.toml`.
+
+A push to main deploys by itself after CI passes. The `deploy` job in
+`.github/workflows/main.yml` backs up the database, applies pending
+migrations, deploys the Worker and checks that `/health` reports the new
+version. It runs only when the repository variable `ADSIEVE_DEPLOY_ENABLED` is
+`true`. Migrations run before the new code, so each one must stay compatible
+with the Worker already running. [migrations/README.md](migrations/README.md)
+has the steps and that rule.
+
+One-time setup for the deploy job:
+
+- Create the secret `CLOUDFLARE_DEPLOY_TOKEN`: an API token with Workers Scripts edit and D1 edit.
+- Set the variable `ADSIEVE_URL` to the Worker's `https://` address, with no path.
+- Set the variable `ADSIEVE_DEPLOY_ENABLED` to `true`.
+- The backup step reuses the variables and secrets that `backup.yml` uses.
+
+To deploy by hand, run `uv run pywrangler d1 migrations apply adsieve --remote --force`,
+then `uv run pywrangler deploy`.
+
+## Versioning
+
+The server version is semver for the deployed Worker and jobs. A patch is a
+fix, a minor is new behavior or a contract change, and a major is a breaking
+contract change after 1.0. It lives in `backend/app/version.py`, inside the
+Worker bundle, and `pyproject.toml` must match; a test checks it. `/health`
+reports it. `CONTRACT_VERSION` is semver for the API contract alone and moves
+on any change to `openapi.json` or the fixtures. Below 1.0 a client-breaking
+change bumps the contract minor, and every contract bump implies at least a
+server minor bump. `CHANGELOG.md` lists each release, and
+`scripts/publish_release.sh <version>` tags it from main.
 
 ## Documents
 

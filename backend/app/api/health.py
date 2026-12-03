@@ -3,37 +3,54 @@ Health check endpoints.
 """
 
 import logging
-from typing import Annotated, Any
+from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 
 from app.api.deps import get_settings
 from app.config import Settings
 from app.core.database import Database, get_db
+from app.models.common import CONTRACT_VERSION
+from app.models.health import HealthResponse, ReadyResponse
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-@router.get("/health")
-async def health_check(settings: Annotated[Settings, Depends(get_settings)]) -> dict[str, str]:
+@router.get("/health", operation_id="get_health", response_model=HealthResponse)
+async def health_check(settings: Annotated[Settings, Depends(get_settings)]) -> HealthResponse:
     """Basic health check. Does not touch the database."""
-    return {
-        "status": "healthy",
-        "environment": settings.ENVIRONMENT,
-        "version": settings.APP_VERSION,
-    }
+    return HealthResponse(
+        status="healthy",
+        environment=settings.ENVIRONMENT,
+        version=settings.APP_VERSION,
+        contract_version=CONTRACT_VERSION,
+    )
 
 
-@router.get("/health/ready")
+@router.get(
+    "/health/ready",
+    operation_id="get_health_ready",
+    response_model=ReadyResponse,
+    responses={503: {"model": ReadyResponse, "description": "The database does not answer."}},
+)
 async def readiness_check(
-    settings: Annotated[Settings, Depends(get_settings)], db: Database = Depends(get_db)
-) -> dict[str, Any]:
-    """Readiness check. Verifies the database answers a query."""
-    base = {"environment": settings.ENVIRONMENT, "version": settings.APP_VERSION}
+    response: Response,
+    settings: Annotated[Settings, Depends(get_settings)],
+    db: Database = Depends(get_db),
+) -> ReadyResponse:
+    """Readiness check. Verifies the database answers a query; 503 when it does not."""
+    ready = True
     try:
         await db.fetch_one("SELECT 1 AS ok")
     except Exception as exc:
         logger.error("Readiness check failed: %s", type(exc).__name__)
-        return {"status": "not_ready", "database": "disconnected", **base}
-    return {"status": "ready", "database": "connected", **base}
+        ready = False
+        response.status_code = 503
+    return ReadyResponse(
+        status="ready" if ready else "not_ready",
+        database="connected" if ready else "disconnected",
+        environment=settings.ENVIRONMENT,
+        version=settings.APP_VERSION,
+        contract_version=CONTRACT_VERSION,
+    )

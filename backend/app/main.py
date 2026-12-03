@@ -32,7 +32,7 @@ app = FastAPI(
 app.add_exception_handler(RequestValidationError, validation_error_handler)
 app.add_exception_handler(ApiError, api_error_handler)
 app.add_middleware(BodyLimitMiddleware)
-app.include_router(health_router, tags=["health"], include_in_schema=False)
+app.include_router(health_router, tags=["health"])
 app.include_router(docs_router)
 app.include_router(v1_router, prefix="/v1")
 app.include_router(admin_router, prefix="/admin")

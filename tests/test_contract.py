@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from app.api.deps import get_settings
 from app.core.database import Database, SqliteDatabase, get_db
 from app.main import app
-from app.models import ad_scopes, admin, common, patterns, shows, sync, votes
+from app.models import ad_scopes, admin, common, health, patterns, shows, sync, votes
 from app.models.common import CONTRACT_VERSION, ErrorCode, ErrorResponse
 from tests.write_helpers import SETTINGS
 
@@ -26,7 +26,7 @@ INDEX = json.loads((FIXTURES / "index.json").read_text(encoding="ascii"))
 ENTRIES: list[dict[str, Any]] = INDEX["fixtures"]
 MODELS = {
     name: obj
-    for module in (admin, ad_scopes, common, patterns, shows, sync, votes)
+    for module in (admin, ad_scopes, common, health, patterns, shows, sync, votes)
     for name, obj in vars(module).items()
     if isinstance(obj, type) and issubclass(obj, BaseModel)
 }
@@ -104,7 +104,8 @@ def test_response_fixture_parses(entry: dict[str, Any]) -> None:
     fixture = load(entry["response"])
     assert fixture["status"] == entry["status"]
     model = OPS[entry["operation_id"]]["responses"][entry["status"]]
-    if entry["status"] >= 400:
+    declared = OPS[entry["operation_id"]]["responses"]
+    if entry["status"] >= 400 and model is not declared.get(200):
         assert model is ErrorResponse
     parsed = model.model_validate(fixture["body"])
     if isinstance(parsed, ErrorResponse):

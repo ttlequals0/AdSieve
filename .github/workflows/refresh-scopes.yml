@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: '13 5 * * 0'
   workflow_dispatch:
+    inputs:
+      apply:
+        description: Apply the changes. Left off, the run only writes a report.
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -32,7 +37,7 @@ jobs:
           if [[ -n "$NETWORK_GROUPING" ]]; then
             args+=(--network-grouping "$NETWORK_GROUPING")
           fi
-          if [[ "$REFRESH_APPLY" == true ]]; then
+          if [[ "$REFRESH_APPLY" == true && "$APPLY" == true ]]; then
             args+=(--apply)
           fi
           uv run --no-dev --group jobs python -m jobs.refresh_scopes "${args[@]}"
@@ -43,6 +48,7 @@ jobs:
           SCOPE_MINIMUM: ${{ vars.SCOPE_MINIMUM }}
           NETWORK_GROUPING: ${{ vars.NETWORK_GROUPING }}
           REFRESH_APPLY: ${{ vars.REFRESH_APPLY }}
+          APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -37,6 +37,18 @@ pinned version in the same change.
 Clients ignore response fields they do not know. The server refuses request
 fields it does not know.
 
+## Checking the contract version
+
+`GET /health` and `GET /health/ready` return `version` (the server version) and
+`contract_version`. A client reads `/health` once at the start of a sync and
+compares `contract_version` with the one it pinned. When the major and minor
+numbers differ, it keeps reading but pauses submissions and votes and says
+why. A failed read, or an answer without `contract_version` (a server older
+than 0.2.0), counts as unknown and pauses nothing.
+
+`/health/ready` answers 200 with `status: ready`, or 503 with the same body
+shape and `status: not_ready` when the database does not answer.
+
 ## Conventions
 
 - Writes carry the private instance ID in the `X-Instance-ID` header, 64

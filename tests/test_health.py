@@ -5,6 +5,8 @@ Tests for health check endpoints.
 import pytest
 from httpx import AsyncClient
 
+from app.models.common import CONTRACT_VERSION
+
 
 async def test_health_check(client: AsyncClient) -> None:
     response = await client.get("/health")
@@ -13,6 +15,10 @@ async def test_health_check(client: AsyncClient) -> None:
     assert data["status"] == "healthy"
     assert "environment" in data
     assert "version" in data
+
+
+async def test_health_reports_the_contract_version(client: AsyncClient) -> None:
+    assert (await client.get("/health")).json()["contract_version"] == CONTRACT_VERSION
 
 
 async def test_readiness_check(client: AsyncClient) -> None:
@@ -46,12 +52,15 @@ async def test_readiness_failure_does_not_leak_the_error_text(
         return Broken()  # type: ignore[return-value]
 
     app.dependency_overrides[get_db] = override
-    data = (await client.get("/health/ready")).json()
+    response = await client.get("/health/ready")
+    assert response.status_code == 503
+    data = response.json()
     assert data == {
         "status": "not_ready",
         "database": "disconnected",
         "environment": data["environment"],
         "version": data["version"],
+        "contract_version": CONTRACT_VERSION,
     }
     assert "RuntimeError" in caplog.text and "secret" not in caplog.text
 

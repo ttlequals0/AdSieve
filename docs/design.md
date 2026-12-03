@@ -728,7 +728,7 @@ Pruning:
   can keep serving it for up to the cache lifetime: 300 s for a full sync, shows
   and ad scopes, 60 s for a delta. An instance that already synced it keeps it
   until its next sync. The text leaves the current public mirror on the next
-  export. Old GitHub objects and copies can remain accessible. Backup expiry
+  export. The mirror runs daily; after a takedown run it by hand. Old GitHub objects and copies can remain accessible. Backup expiry
   runs daily and the bucket lifecycle remains active if the job stops.
 - Submissions and votes stored hidden under a shadowban are deleted after 90
   days (`hidden_retention_days`) by an hourly cron task, in batches of at most
@@ -1001,11 +1001,11 @@ Migrations are plain SQL in `migrations/`, applied in name order:
 | `0004_seed_ad_scopes.sql` | The 10 ad platforms and 16 networks of MinusPod's built-in lists, published at version 1 |
 | `0005_writer_columns_and_indexes.sql` | `ip_hash`, `removal_note`, `canonical_text`, `other_hash` and `void` columns, supporting indexes, the duplicate index that frees withdrawn text, the attempt cap setting |
 | `0006_published_duplicate_index.sql` | Limits duplicate uniqueness to active and archived rows, allowing a takedown to erase withdrawn and resubmitted copies |
+| `0007_seed_scopes_published_at.sql` | Replaces the epoch placeholder in `ad_scopes_published_at` with the seed publish date, 2026-12-02; an admin-set time stays |
 
 `tests/schema_snapshot.json` pins the schema these files produce, for a fresh
 database and for one at 0003 holding the seed patterns, and a test fails when
-either differs. The deployed database stopped at 0003 and applies 0004 and
-0005 and 0006 in order. Only databases using the discarded development
+either differs. The deployed database is at 0006 and applies 0007. Only databases using the discarded development
 migrations need recreation; the current 0005 schema upgrades in place.
 
 ## Decision: pattern data, mirror and backup
@@ -1040,6 +1040,7 @@ on the next export. Old objects, caches, forks and copies can remain accessible.
 Replacing branch history does not guarantee their deletion; see
 [GitHub's deletion limits](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository).
 The mirror holds active patterns only and omits writer IDs and IP hashes.
+It runs daily, and a maintainer runs it by hand after a takedown.
 
 Private backup. A scheduled GitHub Actions job in the pattern repository
 exports the whole database daily to a private Backblaze B2 bucket. A bucket
@@ -1115,6 +1116,12 @@ votes and strikes section lists which operator actions send a vote.
   - the outbox count
 - Settings: `community_server_url`, `community_instance_id` (secret),
   `community_consent`, `community_sync_cursor`, sync frequency.
+- Contract check: the server reports `version` and `contract_version` on
+  `/health`. The client reads it at the start of each sync. On a major or
+  minor mismatch with its pinned contract, sync continues, submissions and
+  votes pause with their queue intact, and Settings and the system health row
+  say why. A failed read, or an answer without `contract_version`, pauses
+  nothing.
 - Demo mode stubs every write.
 
 ## Decision: Pattern Cleanup in the review step
@@ -1187,7 +1194,7 @@ into work items in the companion document for the MinusPod app.
    review in Pattern Cleanup.
 3. **Server.** Starts with deploying the skeleton to measure CPU time on the
    free tier (not yet done). An API contract with request and response fixtures comes next, and both
-   repositories test against it (built: `contract/`, version 0.14.0). The server is then built as one piece, with
+   repositories test against it (built: `contract/`, version 0.15.0). The server is then built as one piece, with
    moderation from the first day:
    - database and seed import, with tags and language fixed offline (built)
    - sync, ad scopes and show lookup (built)
@@ -1297,6 +1304,18 @@ submission opens.
   pattern.
 - **Keeping pull request submission alongside the server.** Rejected: two
   sources of truth.
+
+## Decision: versioning
+
+The server version is semver for the deployed Worker and jobs. A patch is a
+fix, a minor is new behavior or a contract change, and a major is a breaking
+contract change after 1.0. It lives in `backend/app/version.py`, inside the
+Worker bundle, and `pyproject.toml` must match; a test checks it. `/health`
+reports it. `CONTRACT_VERSION` is semver for the API contract alone and moves
+on any change to `openapi.json` or the fixtures. Below 1.0 a client-breaking
+change bumps the contract minor, and every contract bump implies at least a
+server minor bump. `CHANGELOG.md` lists each release, and
+`scripts/publish_release.sh <version>` tags it from main.
 
 ## Maintainer to-do
 

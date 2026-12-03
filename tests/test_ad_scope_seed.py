@@ -11,6 +11,8 @@ import pytest
 from httpx import AsyncClient
 
 from app.core.database import SqliteDatabase
+from app.core.migrations import apply_migrations
+from tests.seed_helpers import db_at
 
 MINUSPOD = Path(os.environ.get("MINUSPOD_DIR", "/nonexistent-set-MINUSPOD_DIR"))
 SEED_FILE = Path(os.environ.get("MINUSPOD_AD_SCOPE_SEED", MINUSPOD / "src" / "ad_scope_seed.py"))
@@ -87,3 +89,42 @@ async def test_served_lists_start_seeded(migrated_client: AsyncClient) -> None:
     assert {e["added_in"] for e in body["networks"] + body["ad_platforms"]} == {1}
     assert not any(e["retired"] for e in body["networks"] + body["ad_platforms"])
     assert body["ad_scopes_version"] == 1
+
+
+SEED_PUBLISHED = "2026-12-02T00:00:00Z"
+PUBLISHED_AT = "SELECT value, updated_at FROM settings WHERE key = 'ad_scopes_published_at'"
+
+
+async def test_a_fresh_database_reports_the_seed_publish_date(migrated_client: AsyncClient) -> None:
+    assert (await migrated_client.get("/v1/ad-scopes")).json()["published_at"] == SEED_PUBLISHED
+
+
+async def test_0007_stamps_the_epoch_only_and_changes_no_other_row(tmp_path: Path) -> None:
+    db = await db_at(tmp_path, "0006")
+    assert (await db.fetch_one(PUBLISHED_AT)) == {
+        "value": "1970-01-01T00:00:00Z",
+        "updated_at": "1970-01-01T00:00:00Z",
+    }
+    others = await db.fetch_all("SELECT * FROM settings WHERE key <> 'ad_scopes_published_at'")
+    scopes = await db.fetch_all("SELECT * FROM ad_scope_networks ORDER BY id")
+    platforms = await db.fetch_all("SELECT * FROM ad_scope_platforms ORDER BY id")
+    assert await apply_migrations(db) == ["0007_seed_scopes_published_at.sql"]
+    row = await db.fetch_one(PUBLISHED_AT)
+    assert row == {"value": SEED_PUBLISHED, "updated_at": SEED_PUBLISHED}
+    assert (
+        await db.fetch_all("SELECT * FROM settings WHERE key <> 'ad_scopes_published_at'") == others
+    )
+    assert await db.fetch_all("SELECT * FROM ad_scope_networks ORDER BY id") == scopes
+    assert await db.fetch_all("SELECT * FROM ad_scope_platforms ORDER BY id") == platforms
+    db.close()
+
+
+async def test_0007_leaves_a_time_an_admin_action_already_set(tmp_path: Path) -> None:
+    db = await db_at(tmp_path, "0006")
+    await db.execute(
+        "UPDATE settings SET value = '2026-11-30T17:40:00Z' WHERE key = 'ad_scopes_published_at'"
+    )
+    await apply_migrations(db)
+    row = await db.fetch_one(PUBLISHED_AT)
+    assert row and row["value"] == "2026-11-30T17:40:00Z"
+    db.close()
