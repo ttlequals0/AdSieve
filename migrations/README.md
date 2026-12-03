@@ -5,7 +5,7 @@ Plain SQL files for D1, applied in name order: `0001_identity_and_scopes.sql`,
 `0004_seed_ad_scopes.sql`, `0005_writer_columns_and_indexes.sql`,
 `0006_published_duplicate_index.sql` and `0007_seed_scopes_published_at.sql`.
 
-The deployed database stopped at 0003 and applies 0004 through 0007. Databases
+The deployed database is at 0006 and applies 0007. Databases
 using the discarded 0004 to 0010 development sequence must be recreated.
 A database using the current 0004 and 0005 files applies 0006 in place.
 Migration 0006 restricts duplicate uniqueness to active and archived rows, so

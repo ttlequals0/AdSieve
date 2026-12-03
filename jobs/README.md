@@ -121,8 +121,8 @@ PYTHONPATH=backend uv run --group jobs python -m jobs.refresh_scopes --database 
 
 Both commands read `ADSIEVE_URL` and `ADSIEVE_ADMIN_TOKEN` from the environment.
 
-A manual run of either workflow is report-only. The Dedupe and Podcast Index
-refresh workflows take an `apply` input that defaults to false. Dedupe passes
+A manual run of the Dedupe or Podcast Index refresh workflow is report-only.
+Both take an `apply` input that defaults to false. Dedupe passes
 `--apply` on its schedule or when `apply` is true. Refresh applies only when
 `REFRESH_APPLY` is `true` and the run is scheduled or `apply` is true. To
 inspect the current catalog, dispatch each with `apply` off, then download the
@@ -139,8 +139,8 @@ then set `REFRESH_APPLY`.
 
 ## Seed checks and the MinusPod pin
 
-CI checks out MinusPod at the commit pinned in `.github/workflows/main.yml`
-with `patterns/community/`, and the seed tests read it through `MINUSPOD_DIR`.
+CI checks out MinusPod at the commit pinned in `.github/workflows/main.yml`.
+The seed tests read its `patterns/community/` directory through `MINUSPOD_DIR`.
 MinusPod removes that directory when it cuts over to this server, so keep the
 pin on a commit that still has it. Move the pin only after the seed checks
 read the `data` branch mirror instead.
