@@ -121,11 +121,10 @@ PYTHONPATH=backend uv run --group jobs python -m jobs.refresh_scopes --database 
 
 Both commands read `ADSIEVE_URL` and `ADSIEVE_ADMIN_TOKEN` from the environment.
 
-A manual run of the Dedupe or Podcast Index refresh workflow is report-only.
-Both take an `apply` input that defaults to false. Dedupe passes
-`--apply` on its schedule or when `apply` is true. Refresh applies only when
-`REFRESH_APPLY` is `true` and the run is scheduled or `apply` is true. To
-inspect the current catalog, dispatch each with `apply` off, then download the
+A manual run of the Dedupe or Podcast Index refresh workflow is report-only
+unless its `apply` input is set; the input defaults to false. A scheduled run
+always has `apply` on. Refresh also needs the `REFRESH_APPLY` variable to be
+`true` before it applies anything. To inspect the current catalog, dispatch each with `apply` off, then download the
 report artifact:
 
 ```bash

@@ -37,7 +37,7 @@ jobs:
           if [[ -n "$NETWORK_GROUPING" ]]; then
             args+=(--network-grouping "$NETWORK_GROUPING")
           fi
-          if [[ "$REFRESH_APPLY" == true && ( "$EVENT" == schedule || "$APPLY" == true ) ]]; then
+          if [[ "$REFRESH_APPLY" == true && "$APPLY" == true ]]; then
             args+=(--apply)
           fi
           uv run --no-dev --group jobs python -m jobs.refresh_scopes "${args[@]}"
@@ -48,8 +48,7 @@ jobs:
           SCOPE_MINIMUM: ${{ vars.SCOPE_MINIMUM }}
           NETWORK_GROUPING: ${{ vars.NETWORK_GROUPING }}
           REFRESH_APPLY: ${{ vars.REFRESH_APPLY }}
-          EVENT: ${{ github.event_name }}
-          APPLY: ${{ inputs.apply }}
+          APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
