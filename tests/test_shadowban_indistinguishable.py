@@ -192,6 +192,13 @@ async def s_withdraw_then_resubmit(c: AsyncClient, db: SqliteDatabase, log: list
     note(log, "undo", await vote(c, cid, "undo", ACTOR))
 
 
+async def s_withdraw_twice(c: AsyncClient, db: SqliteDatabase, log: list[Any]) -> None:
+    cid = (await post(c, body(text_template=text(10)), *ACTOR)).json()["community_id"]
+    for label in ("first withdraw", "second withdraw"):
+        note(log, label, await vote(c, cid, "down", ACTOR))
+    note(log, "up after", await vote(c, cid, "up", ACTOR))
+
+
 async def s_withdraw_earlier_pattern(c: AsyncClient, db: SqliteDatabase, log: list[Any]) -> None:
     row = await db.fetch_one(
         "SELECT community_id FROM patterns WHERE submitter_id = ?", [pub(INSTANCE_C)]
@@ -290,6 +297,7 @@ SCENARIOS: dict[str, Scenario] = {
     "taken_down_text": s_taken_down_text,
     "static_gates": s_static_gates,
     "withdraw_then_resubmit": s_withdraw_then_resubmit,
+    "withdraw_twice": s_withdraw_twice,
     "withdraw_earlier_pattern": s_withdraw_earlier_pattern,
     "admin_removed_own_text": s_admin_removed_own_text,
     "own_text_before_anothers": s_own_text_before_anothers,

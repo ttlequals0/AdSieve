@@ -72,12 +72,16 @@ def _page_sql(condition: str) -> str:
 CHANGES_FULL_SQL = _page_sql("c.op = 'upsert' AND p.status = 'active' AND p.tier <> 'show'")
 CHANGES_DELTA_SQL = _page_sql("p.tier <> 'show' AND (c.op = 'remove' OR p.status = 'active')")
 
+# One bucket holds dozens of shows. 2,000 rows is 20 days of one network's daily limit
+# (100 submissions) landing in a single bucket, far above an honest one.
+SHOWS_MAX_ROWS = 2000
+
 SHOWS_SQL = (
     f"SELECT s.show_hash, {PATTERN_COLUMNS} "  # noqa: S608 - interpolates fixed constants only, never input
     "FROM shows s JOIN patterns p INDEXED BY idx_patterns_show "
     "ON p.show_hash = s.show_hash AND p.status = 'active' "
     "WHERE s.show_hash BETWEEN ? AND ? "
-    "ORDER BY s.show_hash, p.created_at, p.community_id"
+    f"ORDER BY s.show_hash, p.created_at, p.community_id LIMIT {SHOWS_MAX_ROWS}"
 )
 
 AD_SCOPES_SQL = (
@@ -138,7 +142,7 @@ async def get_changes(db: Database, since: int, limit: int) -> ChangesPage:
 
 
 async def get_shows(db: Database, prefix: str) -> dict[str, Any]:
-    """One statement: every show in the bucket with its active patterns."""
+    """One statement: the shows in the bucket with their active patterns, at most SHOWS_MAX_ROWS."""
     low, high = prefix + "0" * 60, prefix + "f" * 60
     shows: dict[str, list[dict[str, Any]]] = {}
     for row in await db.fetch_all(SHOWS_SQL, [low, high]):

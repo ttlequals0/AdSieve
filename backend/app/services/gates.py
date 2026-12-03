@@ -250,6 +250,8 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
         ("text_template", sub.text_template),
         *(("intro_variants", v) for v in sub.intro_variants),
         *(("outro_variants", v) for v in sub.outro_variants),
+        ("sponsor", sub.sponsor or ""),
+        *(("sponsor_aliases", v) for v in sub.sponsor_aliases),
     ):
         if has_pii(value):
             reasons.append(

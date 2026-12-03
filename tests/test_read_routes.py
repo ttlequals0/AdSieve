@@ -355,3 +355,27 @@ async def test_avg_duration_is_pinned_in_both_builders(
     assert from_python == durations
     for sql_value, exact in zip(from_sql, durations, strict=True):
         assert abs(sql_value - exact) <= 1e-9 * max(1.0, exact)
+
+
+async def test_a_show_bucket_is_capped_and_keeps_the_oldest_patterns(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    template = load("get_changes/200_full_page.response.json")["body"]["changes"][0]["pattern"]
+    show = "abab" + "0" * 60
+    await seed.put_show(migrated_db, show)
+    total = catalog.SHOWS_MAX_ROWS + 5
+    for i in range(total):
+        pattern = {
+            **template,
+            "community_id": f"00000000-0000-4000-8000-{i:012x}",
+            "tier": "show",
+            "network_id": None,
+            "created_at": f"2026-01-01T00:{i // 3600:02d}:{i % 3600 // 60:02d}Z",
+        }
+        await seed.put_pattern(migrated_db, pattern, show_hash=show)
+    response = await migrated_client.get("/v1/shows/abab")
+    ids = [p["community_id"] for s in response.json()["shows"] for p in s["patterns"]]
+    assert len(ids) == catalog.SHOWS_MAX_ROWS
+    assert ids[0].endswith("000000000000") and ids[-1].endswith(
+        f"{catalog.SHOWS_MAX_ROWS - 1:012x}"
+    )

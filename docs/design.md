@@ -619,7 +619,8 @@ Fetch. SponsorBlock style, reusing `hash_prefix` from
 and sends the first 4 characters.
 
 `GET /v1/shows/{prefix}` returns every show whose hash starts with the prefix,
-each with its full hash and its patterns. The instance keeps the entry for its
+each with its full hash and its patterns, up to 2,000 patterns in all (ordered by
+show hash, then creation time) so one bucket cannot grow without bound. The instance keeps the entry for its
 own show and discards the rest. The request carries no instance ID and the
 response is cached at the edge. It runs once per subscribed show during the
 regular sync and when a show is first added.
