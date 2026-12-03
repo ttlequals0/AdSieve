@@ -7,7 +7,7 @@ Python 3.14 is required.
 | Job | Does |
 |---|---|
 | Backup, daily at 03:19 UTC | Exports D1 as compressed SQL to a private B2 bucket; deletes versions at least 30 days old |
-| Mirror, hourly at minute 23 UTC | Publishes `catalog.json` on `data` as a single root commit |
+| Mirror, daily at 06:23 UTC | Publishes `catalog.json` on `data` as a single root commit |
 | Dedupe, daily at 04:43 UTC | Compares active patterns using MinusPod's comparison and thresholds |
 | Refresh, Sundays at 05:13 UTC | Downloads Podcast Index and reports counts; applies changes only when configured |
 
@@ -61,6 +61,9 @@ scheduling alone does not guarantee a recovery point.
 fields match `PublicPattern`; show entries also carry `show_hash`. Hidden,
 removed and archived patterns, writer IDs, IP hashes and moderation details
 are excluded. Failed pagination aborts publication.
+
+After a takedown, run the mirror by hand so the text leaves the public
+catalog before the next daily run: `gh workflow run mirror.yml --ref main`.
 
 A new root commit replaces the current `data` branch on each export. Old
 objects, caches, forks and downloaded copies can remain accessible.

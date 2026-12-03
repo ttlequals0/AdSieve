@@ -728,7 +728,7 @@ Pruning:
   can keep serving it for up to the cache lifetime: 300 s for a full sync, shows
   and ad scopes, 60 s for a delta. An instance that already synced it keeps it
   until its next sync. The text leaves the current public mirror on the next
-  export. Old GitHub objects and copies can remain accessible. Backup expiry
+  export. The mirror runs daily; after a takedown run it by hand. Old GitHub objects and copies can remain accessible. Backup expiry
   runs daily and the bucket lifecycle remains active if the job stops.
 - Submissions and votes stored hidden under a shadowban are deleted after 90
   days (`hidden_retention_days`) by an hourly cron task, in batches of at most
@@ -1040,6 +1040,7 @@ on the next export. Old objects, caches, forks and copies can remain accessible.
 Replacing branch history does not guarantee their deletion; see
 [GitHub's deletion limits](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository).
 The mirror holds active patterns only and omits writer IDs and IP hashes.
+It runs daily, and a maintainer runs it by hand after a takedown.
 
 Private backup. A scheduled GitHub Actions job in the pattern repository
 exports the whole database daily to a private Backblaze B2 bucket. A bucket
