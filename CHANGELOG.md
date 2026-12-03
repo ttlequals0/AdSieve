@@ -18,8 +18,8 @@ has its own version, in `contract/README.md`.
 
 - The public catalog mirror runs daily instead of hourly. Run it by hand after
   a takedown.
-- Manual dedupe and scope refresh runs only report. They change nothing unless
-  you ask for it.
+- Manual dedupe and scope refresh runs only report unless `apply` is set. A
+  scope refresh also needs the `REFRESH_APPLY` variable.
 
 ### Fixed
 
