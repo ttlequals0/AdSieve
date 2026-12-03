@@ -12,6 +12,7 @@ from pathlib import Path
 VERSION_FILE = Path(__file__).resolve().parent.parent / "backend" / "app" / "version.py"
 ATTEMPTS = 12
 DELAY_SECONDS = 10.0
+USER_AGENT = "adsieve-deploy-check"
 
 
 def source_version(path: Path = VERSION_FILE) -> str:
@@ -22,7 +23,9 @@ def source_version(path: Path = VERSION_FILE) -> str:
 
 
 def fetch_health(url: str) -> dict[str, object]:
-    request = urllib.request.Request(url, headers={"Cache-Control": "no-cache"})
+    # The edge answers 403 to the default Python-urllib user agent.
+    headers = {"Cache-Control": "no-cache", "User-Agent": USER_AGENT}
+    request = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(request, timeout=15) as response:
         body = json.load(response)
     if not isinstance(body, dict):
