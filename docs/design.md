@@ -1116,6 +1116,12 @@ votes and strikes section lists which operator actions send a vote.
   - the outbox count
 - Settings: `community_server_url`, `community_instance_id` (secret),
   `community_consent`, `community_sync_cursor`, sync frequency.
+- Contract check: the server reports `version` and `contract_version` on
+  `/health`. The client reads it at the start of each sync. On a major or
+  minor mismatch with its pinned contract, sync continues, submissions and
+  votes pause with their queue intact, and Settings and the system health row
+  say why. A failed read, or an answer without `contract_version`, pauses
+  nothing.
 - Demo mode stubs every write.
 
 ## Decision: Pattern Cleanup in the review step
@@ -1188,7 +1194,7 @@ into work items in the companion document for the MinusPod app.
    review in Pattern Cleanup.
 3. **Server.** Starts with deploying the skeleton to measure CPU time on the
    free tier (not yet done). An API contract with request and response fixtures comes next, and both
-   repositories test against it (built: `contract/`, version 0.14.0). The server is then built as one piece, with
+   repositories test against it (built: `contract/`, version 0.15.0). The server is then built as one piece, with
    moderation from the first day:
    - database and seed import, with tags and language fixed offline (built)
    - sync, ad scopes and show lookup (built)

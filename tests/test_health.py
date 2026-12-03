@@ -2,8 +2,17 @@
 Tests for health check endpoints.
 """
 
+import json
+from pathlib import Path
+
 import pytest
 from httpx import AsyncClient
+
+from app.models.common import CONTRACT_VERSION
+from app.models.health import HealthResponse, ReadyResponse
+from app.version import __version__
+
+FIXTURES = Path(__file__).resolve().parent.parent / "contract" / "fixtures"
 
 
 async def test_health_check(client: AsyncClient) -> None:
@@ -13,6 +22,32 @@ async def test_health_check(client: AsyncClient) -> None:
     assert data["status"] == "healthy"
     assert "environment" in data
     assert "version" in data
+
+
+async def test_health_reports_server_and_contract_versions(client: AsyncClient) -> None:
+    data = (await client.get("/health")).json()
+    assert data["version"] == __version__
+    assert data["contract_version"] == CONTRACT_VERSION
+
+
+async def test_readiness_reports_server_and_contract_versions(client: AsyncClient) -> None:
+    data = (await client.get("/health/ready")).json()
+    assert data["version"] == __version__
+    assert data["contract_version"] == CONTRACT_VERSION
+
+
+@pytest.mark.parametrize(
+    ("name", "model"),
+    [
+        ("get_health/200_ok", HealthResponse),
+        ("get_health_ready/200_ready", ReadyResponse),
+        ("get_health_ready/200_not_ready", ReadyResponse),
+    ],
+)
+def test_health_fixtures_parse_and_match_the_versions(name: str, model: type) -> None:
+    body = json.loads((FIXTURES / f"{name}.response.json").read_text(encoding="ascii"))["body"]
+    assert model(**body).model_dump() == body
+    assert body["contract_version"] == CONTRACT_VERSION
 
 
 async def test_readiness_check(client: AsyncClient) -> None:
@@ -52,6 +87,7 @@ async def test_readiness_failure_does_not_leak_the_error_text(
         "database": "disconnected",
         "environment": data["environment"],
         "version": data["version"],
+        "contract_version": CONTRACT_VERSION,
     }
     assert "RuntimeError" in caplog.text and "secret" not in caplog.text
 
