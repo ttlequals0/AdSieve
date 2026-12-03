@@ -82,15 +82,16 @@ _SHOWS_OUTER = ", ".join(PATTERN_FIELDS)
 
 
 def shows_sql(per_show: int, total: int) -> str:
-    """Show lookup: rank in a show is upvotes minus counted strikes, then age; ints are constants."""
+    """Show lookup. Rank: fewest counted strikes, then oldest. Bucket cut: rank, then oldest show."""
     return (
         f"SELECT show_hash, {_SHOWS_OUTER} FROM (SELECT * FROM ("  # noqa: S608 - interpolates fixed constants only, never input
         f"SELECT s.show_hash AS show_hash, {PATTERN_COLUMNS}, ROW_NUMBER() OVER (PARTITION BY s.show_hash "
-        "ORDER BY p.upvotes - p.counted_strikes DESC, p.created_at, p.community_id) AS rn "
+        "ORDER BY p.counted_strikes, p.created_at, p.community_id) AS rn, "
+        "MIN(p.created_at) OVER (PARTITION BY s.show_hash) AS show_age "
         "FROM shows s JOIN patterns p INDEXED BY idx_patterns_show "
         "ON p.show_hash = s.show_hash AND p.status = 'active' "
         "WHERE s.show_hash BETWEEN ? AND ?) "
-        f"WHERE rn <= {per_show} ORDER BY rn, show_hash LIMIT {total}) ORDER BY show_hash, rn"
+        f"WHERE rn <= {per_show} ORDER BY rn, show_age, show_hash LIMIT {total}) ORDER BY show_hash, rn"
     )
 
 

@@ -8,7 +8,7 @@ has its own version, in `contract/README.md`.
 
 ### Changed
 
-- `GET /v1/shows/{prefix}` returns at most 200 patterns per show and 2,000 in all. Inside a show, patterns with more upvotes than counted strikes come first, then the oldest. When a bucket is over the total, every show gives up its lowest-ranked patterns first, so no show drops out. The contract is unchanged.
+- `GET /v1/shows/{prefix}` returns at most 200 patterns per show and 2,000 in all. Inside a show, patterns with fewer counted strikes come first, then the oldest. When a bucket is over the total, every show gives up its lowest-ranked patterns first and the newest shows give up theirs before older ones, so no show drops out. The contract is unchanged.
 - The Worker no longer stores per-request invocation logs, so Cloudflare keeps no request headers or client addresses for it. The `workers.dev` address and preview URLs are off. The app's own log lines are still kept.
 
 ## [0.2.1] - 2026-12-03

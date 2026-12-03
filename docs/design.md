@@ -620,12 +620,14 @@ and sends the first 4 characters.
 
 `GET /v1/shows/{prefix}` returns every show whose hash starts with the prefix,
 each with its full hash and its patterns, up to 200 patterns per show and 2,000 in all.
-Rank in a show is upvotes minus counted strikes (highest first), then creation time, then ID,
-so a show filled with unvoted junk cannot lock out later patterns that the community has
-confirmed. Across the bucket the cut is by rank first (every show's first pattern, then every
-show's second, and so on), so a flood thins every show evenly and none disappears. The
-response is sorted by show hash, then rank. Own upvotes count, so the signal is weak against
-a patient attacker; strikes and the admin remain the defence. The instance keeps the entry for its
+Rank in a show is counted strikes (fewest first; one per network, never the owner's),
+then creation time, then ID. Upvotes play no part, since the owner's own and a fresh
+ID's upvotes are cheap. Across the bucket the cut is by rank first (every show's first
+pattern, then every show's second, and so on), ties broken by the show's oldest active
+pattern and then its hash, so a flood of new shows is thinned before established ones and
+none disappears. The response is sorted by show hash, then rank. The remaining limit is
+that junk submitted to a show before any honest pattern stays ahead until other networks
+strike it. The instance keeps the entry for its
 own show and discards the rest. The request carries no instance ID and the
 response is cached at the edge. It runs once per subscribed show during the
 regular sync and when a show is first added.

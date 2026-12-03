@@ -392,8 +392,8 @@ async def test_a_flooded_show_is_cut_without_crowding_out_another(
     ]
 
 
-async def seed_show(db: SqliteDatabase, show: str, count: int, tag: int) -> None:
-    """Active show-tier patterns, 12-hex ID suffix = index, one minute apart."""
+async def seed_show(db: SqliteDatabase, show: str, count: int, tag: int, day: int = 1) -> None:
+    """Active show-tier patterns, 12-hex ID suffix = index, one minute apart from `day`."""
     template = load("get_changes/200_full_page.response.json")["body"]["changes"][0]["pattern"]
     await seed.put_show(db, show)
     for n in range(count):
@@ -402,7 +402,7 @@ async def seed_show(db: SqliteDatabase, show: str, count: int, tag: int) -> None
             "community_id": f"{tag:08x}-0000-4000-8000-{n:012x}",
             "tier": "show",
             "network_id": None,
-            "created_at": f"2026-01-01T00:{n // 60:02d}:{n % 60:02d}Z",
+            "created_at": f"2026-01-{day:02d}T00:{n // 60:02d}:{n % 60:02d}Z",
             "upvotes": 0,
         }
         await seed.put_pattern(db, pattern, show_hash=show)
@@ -412,37 +412,37 @@ def served(body: dict[str, Any]) -> dict[str, list[str]]:
     return {s["show_hash"]: [p["community_id"][-12:] for p in s["patterns"]] for s in body["shows"]}
 
 
-async def test_honest_patterns_with_standing_outrank_earlier_junk(
+async def test_struck_junk_sinks_and_upvotes_change_nothing(
     migrated_client: AsyncClient, migrated_db: SqliteDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(catalog, "SHOWS_SQL", catalog.shows_sql(per_show=3, total=100))
     show = "abab" + "0" * 60
     await seed_show(migrated_db, show, 6, 1)
     ids = [f"{1:08x}-0000-4000-8000-{n:012x}" for n in range(6)]
-    await migrated_db.execute("UPDATE patterns SET upvotes = 4 WHERE community_id = ?", [ids[5]])
-    await migrated_db.execute("UPDATE patterns SET upvotes = 2 WHERE community_id = ?", [ids[4]])
     await migrated_db.execute(
-        "UPDATE patterns SET upvotes = 3, counted_strikes = 2 WHERE community_id = ?", [ids[3]]
+        "UPDATE patterns SET counted_strikes = 2 WHERE community_id = ?", [ids[0]]
     )
+    await migrated_db.execute(
+        "UPDATE patterns SET counted_strikes = 1 WHERE community_id = ?", [ids[1]]
+    )
+    await migrated_db.execute("UPDATE patterns SET upvotes = 500 WHERE community_id = ?", [ids[5]])
     got = served((await migrated_client.get("/v1/shows/abab")).json())
-    # Standing is upvotes minus counted strikes; equal standing falls back to age.
-    assert got[show] == [f"{n:012x}" for n in (5, 4, 3)]
-    await migrated_db.execute("UPDATE patterns SET upvotes = 0, counted_strikes = 0")
-    got = served((await migrated_client.get("/v1/shows/abab")).json())
-    assert got[show] == [f"{n:012x}" for n in (0, 1, 2)]
+    # Fewest counted strikes first, then age; a heavily upvoted newest pattern gains nothing.
+    assert got[show] == [f"{n:012x}" for n in (2, 3, 4)]
 
 
-async def test_many_flooded_shows_are_thinned_evenly_and_none_vanishes(
+async def test_an_over_cap_bucket_thins_the_newest_shows_first(
     migrated_client: AsyncClient, migrated_db: SqliteDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(catalog, "SHOWS_SQL", catalog.shows_sql(per_show=10, total=50))
     shows = [f"abab{n:02x}" + "0" * 58 for n in range(20)]
-    for tag, show in enumerate(shows):
-        await seed_show(migrated_db, show, 10, tag)
+    for n, show in enumerate(shows):
+        await seed_show(migrated_db, show, 10, n, day=20 - n)  # a higher hash is an older show
     got = served((await migrated_client.get("/v1/shows/abab")).json())
     assert list(got) == shows  # every show is present, in hash order
-    counts = [len(v) for v in got.values()]
-    assert sum(counts) == 50 and max(counts) - min(counts) <= 1
+    assert sum(len(v) for v in got.values()) == 50
+    assert [len(got[h]) for h in shows[:10]] == [2] * 10  # the newest shows give up rows first
+    assert [len(got[h]) for h in shows[10:]] == [3] * 10
     assert all(v == [f"{n:012x}" for n in range(len(v))] for v in got.values())
 
 
