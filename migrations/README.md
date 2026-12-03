@@ -11,7 +11,7 @@ A database using the current 0004 and 0005 files applies 0006 in place.
 Migration 0006 restricts duplicate uniqueness to active and archived rows, so
 a takedown can erase text that was withdrawn and resubmitted.
 Migration 0007 replaces the epoch placeholder in `ad_scopes_published_at`
-with the apply time. It touches no other row, and leaves a time an admin
+with the seed publish date, 2026-12-02. It touches no other row, and leaves a time an admin
 scope action has already set.
 `tests/schema_snapshot.json` pins the schema they produce, for a fresh database and for one at 0003
 holding the seed patterns.

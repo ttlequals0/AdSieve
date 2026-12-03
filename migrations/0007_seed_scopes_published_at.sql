@@ -1,6 +1,6 @@
--- The seed lists were published at version 1 with the epoch placeholder as their publish time.
--- Stamp it once; a time set by an admin scope action is left alone.
+-- The seed lists went out at version 1 on 2026-12-02 with the epoch placeholder as their time.
+-- Stamp that day once; a time set by an admin scope action is left alone.
 UPDATE settings
-    SET value = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
-        updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+    SET value = '2026-12-02T00:00:00Z',
+        updated_at = '2026-12-02T00:00:00Z'
     WHERE key = 'ad_scopes_published_at' AND value = '1970-01-01T00:00:00Z';

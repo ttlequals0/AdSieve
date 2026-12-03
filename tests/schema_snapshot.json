@@ -209,7 +209,7 @@
   }
  },
  "settings": {
-  "ad_scopes_published_at": "<migration time>",
+  "ad_scopes_published_at": "2026-12-02T00:00:00Z",
   "ad_scopes_version": "1",
   "cap_attempts_per_ip_hash": "1000",
   "cap_submissions_per_ip_hash": "100",

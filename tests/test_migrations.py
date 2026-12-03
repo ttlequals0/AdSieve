@@ -3,7 +3,6 @@ The migration files apply cleanly, once, and leave the expected schema.
 """
 
 import json
-import shutil
 from pathlib import Path
 
 import pytest
@@ -12,6 +11,7 @@ from app.core.database import IntegrityViolation, SqliteDatabase
 from app.core.migrations import MIGRATIONS_DIR, apply_migrations, split_statements
 from app.services.limits import Limits
 from tests.schema_dump import dump_schema
+from tests.seed_helpers import db_at
 from tests.test_seed_import import pattern as seed_pattern
 from tests.test_seed_import import seed, write_corpus
 
@@ -96,13 +96,7 @@ async def test_the_deployed_route_ends_with_the_same_schema_and_keeps_the_seed_r
     tmp_path: Path,
 ) -> None:
     """A database at 0003 holding the 197 seed patterns, then every later migration."""
-    deployed = tmp_path / "deployed"
-    deployed.mkdir()
-    for path in MIGRATIONS_DIR.glob("*.sql"):
-        if path.name[:4] <= "0003":
-            shutil.copy(path, deployed / path.name)
-    db = SqliteDatabase()
-    await apply_migrations(db, deployed)
+    db = await db_at(tmp_path, "0003")
     corpus = write_corpus(tmp_path, [seed_pattern(n) for n in range(1, 198)])
     rows, _ = seed.build_rows(corpus, "en")
     assert len(rows) == 197

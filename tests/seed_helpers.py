@@ -4,12 +4,27 @@ Insert rows straight into a migrated database, for read-side tests and benchmark
 
 import hashlib
 import json
+import shutil
+from pathlib import Path
 from typing import Any
 
 from app.core.database import SqliteDatabase
+from app.core.migrations import MIGRATIONS_DIR, apply_migrations
 
 SEED_SUBMITTER = "0" * 64
 NOW = "2026-11-30T00:00:00Z"
+
+
+async def db_at(tmp_path: Path, last: str) -> SqliteDatabase:
+    """A database with the migrations numbered up to `last` applied, like a deployed one."""
+    folder = tmp_path / f"migrations_to_{last}"
+    folder.mkdir()
+    for path in MIGRATIONS_DIR.glob("*.sql"):
+        if path.name[:4] <= last:
+            shutil.copy(path, folder / path.name)
+    db = SqliteDatabase()
+    await apply_migrations(db, folder)
+    return db
 
 
 def sha(text: str) -> str:

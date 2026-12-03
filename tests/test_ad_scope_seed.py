@@ -5,15 +5,14 @@ The server's seeded network and ad platform lists equal MinusPod's built-in list
 import importlib.util
 import json
 import os
-import shutil
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from httpx import AsyncClient
 
 from app.core.database import SqliteDatabase
-from app.core.migrations import MIGRATIONS_DIR, apply_migrations
+from app.core.migrations import apply_migrations
+from tests.seed_helpers import db_at
 
 MINUSPOD = Path(os.environ.get("MINUSPOD_DIR", "/nonexistent-set-MINUSPOD_DIR"))
 SEED_FILE = Path(os.environ.get("MINUSPOD_AD_SCOPE_SEED", MINUSPOD / "src" / "ad_scope_seed.py"))
@@ -92,23 +91,16 @@ async def test_served_lists_start_seeded(migrated_client: AsyncClient) -> None:
     assert body["ad_scopes_version"] == 1
 
 
+SEED_PUBLISHED = "2026-12-02T00:00:00Z"
 PUBLISHED_AT = "SELECT value, updated_at FROM settings WHERE key = 'ad_scopes_published_at'"
 
 
-async def test_a_fresh_database_reports_a_real_published_at(migrated_client: AsyncClient) -> None:
-    published = (await migrated_client.get("/v1/ad-scopes")).json()["published_at"]
-    stamped = datetime.fromisoformat(published)
-    assert stamped.year > 2000 and abs((datetime.now(UTC) - stamped).total_seconds()) < 3600
+async def test_a_fresh_database_reports_the_seed_publish_date(migrated_client: AsyncClient) -> None:
+    assert (await migrated_client.get("/v1/ad-scopes")).json()["published_at"] == SEED_PUBLISHED
 
 
 async def test_0007_stamps_the_epoch_only_and_changes_no_other_row(tmp_path: Path) -> None:
-    before = tmp_path / "before"
-    before.mkdir()
-    for path in MIGRATIONS_DIR.glob("*.sql"):
-        if path.name[:4] <= "0006":
-            shutil.copy(path, before / path.name)
-    db = SqliteDatabase()
-    await apply_migrations(db, before)
+    db = await db_at(tmp_path, "0006")
     assert (await db.fetch_one(PUBLISHED_AT)) == {
         "value": "1970-01-01T00:00:00Z",
         "updated_at": "1970-01-01T00:00:00Z",
@@ -118,7 +110,7 @@ async def test_0007_stamps_the_epoch_only_and_changes_no_other_row(tmp_path: Pat
     platforms = await db.fetch_all("SELECT * FROM ad_scope_platforms ORDER BY id")
     assert await apply_migrations(db) == ["0007_seed_scopes_published_at.sql"]
     row = await db.fetch_one(PUBLISHED_AT)
-    assert row and row["value"] != "1970-01-01T00:00:00Z" and row["value"] == row["updated_at"]
+    assert row == {"value": SEED_PUBLISHED, "updated_at": SEED_PUBLISHED}
     assert (
         await db.fetch_all("SELECT * FROM settings WHERE key <> 'ad_scopes_published_at'") == others
     )
@@ -128,13 +120,7 @@ async def test_0007_stamps_the_epoch_only_and_changes_no_other_row(tmp_path: Pat
 
 
 async def test_0007_leaves_a_time_an_admin_action_already_set(tmp_path: Path) -> None:
-    before = tmp_path / "before"
-    before.mkdir()
-    for path in MIGRATIONS_DIR.glob("*.sql"):
-        if path.name[:4] <= "0006":
-            shutil.copy(path, before / path.name)
-    db = SqliteDatabase()
-    await apply_migrations(db, before)
+    db = await db_at(tmp_path, "0006")
     await db.execute(
         "UPDATE settings SET value = '2026-11-30T17:40:00Z' WHERE key = 'ad_scopes_published_at'"
     )
