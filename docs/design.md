@@ -619,10 +619,13 @@ Fetch. SponsorBlock style, reusing `hash_prefix` from
 and sends the first 4 characters.
 
 `GET /v1/shows/{prefix}` returns every show whose hash starts with the prefix,
-each with its full hash and its patterns, up to 200 patterns per show (the oldest,
-ordered by creation time), so one show cannot push another out of the bucket. No total
-cap applies: shows in a bucket are bounded by the submission caps, and a total cap
-would let one show starve the rest. The instance keeps the entry for its
+each with its full hash and its patterns, up to 200 patterns per show and 2,000 in all.
+Rank in a show is upvotes minus counted strikes (highest first), then creation time, then ID,
+so a show filled with unvoted junk cannot lock out later patterns that the community has
+confirmed. Across the bucket the cut is by rank first (every show's first pattern, then every
+show's second, and so on), so a flood thins every show evenly and none disappears. The
+response is sorted by show hash, then rank. Own upvotes count, so the signal is weak against
+a patient attacker; strikes and the admin remain the defence. The instance keeps the entry for its
 own show and discards the rest. The request carries no instance ID and the
 response is cached at the edge. It runs once per subscribed show during the
 regular sync and when a show is first added.

@@ -390,3 +390,71 @@ async def test_a_flooded_show_is_cut_without_crowding_out_another(
     assert [p["community_id"][-12:] for p in shows[1]["patterns"]] == [
         f"{n:012x}" for n in range(3)
     ]
+
+
+async def seed_show(db: SqliteDatabase, show: str, count: int, tag: int, **cols: int) -> None:
+    """Active show-tier patterns, 12-hex ID suffix = index, one minute apart; `cols` set counters."""
+    template = load("get_changes/200_full_page.response.json")["body"]["changes"][0]["pattern"]
+    await seed.put_show(db, show)
+    for n in range(count):
+        pattern = {
+            **template,
+            "community_id": f"{tag:08x}-0000-4000-8000-{n:012x}",
+            "tier": "show",
+            "network_id": None,
+            "created_at": f"2026-01-01T00:{n // 60:02d}:{n % 60:02d}Z",
+            "upvotes": 0,
+        }
+        await seed.put_pattern(db, pattern, show_hash=show)
+    for col, value in cols.items():
+        await db.execute(
+            f"UPDATE patterns SET {col} = ? WHERE show_hash = ?", [value, show]
+        )  # noqa: S608 - test-controlled column
+
+
+def served(body: dict[str, Any]) -> dict[str, list[str]]:
+    return {s["show_hash"]: [p["community_id"][-12:] for p in s["patterns"]] for s in body["shows"]}
+
+
+async def test_honest_patterns_with_standing_outrank_earlier_junk(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(catalog, "SHOWS_SQL", catalog.shows_sql(per_show=3, total=100))
+    show = "abab" + "0" * 60
+    await seed_show(migrated_db, show, 6, 1)
+    ids = [f"{1:08x}-0000-4000-8000-{n:012x}" for n in range(6)]
+    await migrated_db.execute("UPDATE patterns SET upvotes = 4 WHERE community_id = ?", [ids[5]])
+    await migrated_db.execute("UPDATE patterns SET upvotes = 2 WHERE community_id = ?", [ids[4]])
+    await migrated_db.execute(
+        "UPDATE patterns SET upvotes = 3, counted_strikes = 2 WHERE community_id = ?", [ids[3]]
+    )
+    got = served((await migrated_client.get("/v1/shows/abab")).json())
+    # Standing is upvotes minus counted strikes; equal standing falls back to age.
+    assert got[show] == [f"{n:012x}" for n in (5, 4, 3)]
+    await migrated_db.execute("UPDATE patterns SET upvotes = 0, counted_strikes = 0")
+    got = served((await migrated_client.get("/v1/shows/abab")).json())
+    assert got[show] == [f"{n:012x}" for n in (0, 1, 2)]
+
+
+async def test_many_flooded_shows_are_thinned_evenly_and_none_vanishes(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(catalog, "SHOWS_SQL", catalog.shows_sql(per_show=10, total=50))
+    shows = [f"abab{n:02x}" + "0" * 58 for n in range(20)]
+    for tag, show in enumerate(shows):
+        await seed_show(migrated_db, show, 10, tag)
+    got = served((await migrated_client.get("/v1/shows/abab")).json())
+    assert list(got) == shows  # every show is present, in hash order
+    counts = [len(v) for v in got.values()]
+    assert sum(counts) == 50 and max(counts) - min(counts) <= 1
+    assert all(v == [f"{n:012x}" for n in range(len(v))] for v in got.values())
+
+
+async def test_an_honest_bucket_is_returned_in_full_in_age_order(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    low, high = "abab" + "0" * 60, "abab" + "f" * 60
+    await seed_show(migrated_db, high, 4, 2)
+    await seed_show(migrated_db, low, 5, 1)
+    got = served((await migrated_client.get("/v1/shows/abab")).json())
+    assert got == {low: [f"{n:012x}" for n in range(5)], high: [f"{n:012x}" for n in range(4)]}
