@@ -4,6 +4,14 @@ All notable changes to the server are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The API contract
 has its own version, in `contract/README.md`.
 
+## [0.2.1] - 2026-12-03
+
+### Fixed
+
+- A phone number in a sponsor name or alias is now refused by the same check that covers the pattern text. It used to pass and appear in the catalog.
+- A shadowbanned submitter who downvotes their own withdrawn pattern twice now gets the same answer as everyone else. The second answer used to differ.
+- `GET /v1/shows/{prefix}` returns at most 2,000 patterns, ordered by show hash, then creation time. A larger bucket is cut at the end instead of growing without limit. The contract is unchanged.
+
 ## [0.2.0] - 2026-12-03
 
 ### Added

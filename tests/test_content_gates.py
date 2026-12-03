@@ -324,3 +324,32 @@ async def test_an_alias_needs_a_minimum_length_and_a_real_word(
     assert ("sponsor_name", "sponsor_aliases") in await sponsor_reasons(
         migrated_client, sponsor_aliases=["Ac"]
     )
+
+
+async def test_a_phone_number_cannot_hide_in_the_sponsor(migrated_client: AsyncClient) -> None:
+    got = await sponsor_reasons(migrated_client, sponsor="Call 555-123-4567", sponsor_aliases=[])
+    assert ("pii", "sponsor") in got
+
+
+async def test_a_phone_number_cannot_hide_in_an_alias(migrated_client: AsyncClient) -> None:
+    got = await sponsor_reasons(migrated_client, sponsor_aliases=["Call 555-123-4567"])
+    assert ("pii", "sponsor_aliases") in got
+
+
+@pytest.mark.parametrize("name", ["Acme＠gmail.com", "ceo@gmail.com"])
+async def test_an_email_cannot_hide_in_a_sponsor_or_alias(
+    migrated_client: AsyncClient, name: str
+) -> None:
+    assert await sponsor_reasons(migrated_client, sponsor_aliases=[name])
+    assert await sponsor_reasons(migrated_client, sponsor=name, sponsor_aliases=[])
+
+
+@pytest.mark.parametrize(
+    "name", ["Acme 360", "Studio 54", "7-Eleven", "Route 66 Diner", "Acme 24/7"]
+)
+async def test_sponsor_names_with_digits_still_pass(
+    migrated_client: AsyncClient, name: str
+) -> None:
+    data = body(text_template=TEXT + f" {name}.", sponsor=name, sponsor_aliases=[])
+    response = await post(migrated_client, data, INSTANCE_C, IP_C)
+    assert response.status_code in (200, 201), response.text

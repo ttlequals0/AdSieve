@@ -143,7 +143,8 @@ WITHDRAW = (
 )
 WITHDRAW_HIDDEN = (
     "UPDATE patterns SET removal_reason = 'withdrawn', removed_at = ?2 "
-    "WHERE community_id = ?1 AND submitter_id = ?4 AND status = 'hidden' RETURNING community_id"
+    "WHERE community_id = ?1 AND submitter_id = ?4 AND status = 'hidden' AND removal_reason IS NULL "
+    "RETURNING community_id"
 )
 ENSURE_SUBMITTER = "INSERT OR IGNORE INTO submitters (public_id, first_seen) VALUES (?4, ?2)"
 
