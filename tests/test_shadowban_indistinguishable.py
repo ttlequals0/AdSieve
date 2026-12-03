@@ -199,6 +199,44 @@ async def s_withdraw_twice(c: AsyncClient, db: SqliteDatabase, log: list[Any]) -
     note(log, "up after", await vote(c, cid, "up", ACTOR))
 
 
+async def purge_or_remove(c: AsyncClient, db: SqliteDatabase, cid: str) -> None:
+    """The admin's equivalent act: a purge ban for a banned actor, a removal for an unbanned one."""
+    if await db.fetch_one(
+        "SELECT 1 FROM submitters WHERE public_id = ? AND shadowbanned = 1", [pub(INSTANCE_C)]
+    ):
+        url = f"/admin/submitters/{pub(INSTANCE_C)}/shadowban"
+    elif await db.fetch_one("SELECT 1 FROM ip_bans WHERE ip_hash = ?", [iph(IP_C)]):
+        url = f"/admin/ip-hashes/{iph(IP_C)}/shadowban"
+    else:
+        done = await admin(c, "POST", f"/admin/patterns/{cid}/remove", {"reason": "abuse"})
+        assert done.status_code == 200
+        return
+    done = await admin(c, "POST", url, {"banned": True, "purge": True})
+    assert done.status_code == 200
+
+
+async def s_withdraw_after_purge(c: AsyncClient, db: SqliteDatabase, log: list[Any]) -> None:
+    row = await db.fetch_one(
+        "SELECT community_id FROM patterns WHERE submitter_id = ?", [pub(INSTANCE_C)]
+    )
+    assert row
+    cid = row["community_id"]
+    await purge_or_remove(c, db, cid)
+    for label in ("first withdraw", "second withdraw"):
+        note(log, label, await vote(c, cid, "down", ACTOR))
+    note(log, "up after", await vote(c, cid, "up", ACTOR))
+    note(log, "resubmit", await post(c, body(text_template=text(0)), *ACTOR))
+
+
+async def s_withdraw_after_takedown(c: AsyncClient, db: SqliteDatabase, log: list[Any]) -> None:
+    cid = (await post(c, body(text_template=text(10)), *ACTOR)).json()["community_id"]
+    done = await admin(c, "POST", f"/admin/patterns/{cid}/remove", {"reason": "takedown"})
+    assert done.status_code == 200
+    for label in ("first withdraw", "second withdraw"):
+        note(log, label, await vote(c, cid, "down", ACTOR))
+    note(log, "up after", await vote(c, cid, "up", ACTOR))
+
+
 async def s_withdraw_earlier_pattern(c: AsyncClient, db: SqliteDatabase, log: list[Any]) -> None:
     row = await db.fetch_one(
         "SELECT community_id FROM patterns WHERE submitter_id = ?", [pub(INSTANCE_C)]
@@ -298,6 +336,8 @@ SCENARIOS: dict[str, Scenario] = {
     "static_gates": s_static_gates,
     "withdraw_then_resubmit": s_withdraw_then_resubmit,
     "withdraw_twice": s_withdraw_twice,
+    "withdraw_after_purge": s_withdraw_after_purge,
+    "withdraw_after_takedown": s_withdraw_after_takedown,
     "withdraw_earlier_pattern": s_withdraw_earlier_pattern,
     "admin_removed_own_text": s_admin_removed_own_text,
     "own_text_before_anothers": s_own_text_before_anothers,
