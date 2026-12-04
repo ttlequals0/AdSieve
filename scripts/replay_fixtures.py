@@ -116,7 +116,7 @@ async def build_state(
                     await seed_admin(db, entry)
             elif entry["status"] == 410:
                 await seed.set_setting(db, "changes_floor", str(expected["body"]["oldest_seq"]))
-            elif entry["status"] == 200:
+            elif entry["status"] == 200 and not op.startswith("get_health"):
                 await seed_for(db, entry, request, expected["body"])
     finally:
         app.dependency_overrides.clear()
@@ -151,6 +151,10 @@ def normalise(entry: dict[str, Any], actual: Any, expected: Any, today: str) -> 
     expected = json.loads(json.dumps(expected))
     if not isinstance(actual, dict):
         return expected
+    if entry["operation_id"].startswith("get_health"):
+        for key in ("environment", "version", "contract_version"):
+            if key in actual:
+                expected[key] = actual[key]  # the fixture holds example values
     if entry["status"] == 201 and "community_id" in actual:
         expected["community_id"] = actual["community_id"]
     if expected.get("code") == "rate_limited" and "retry_at" in actual:
@@ -168,6 +172,7 @@ def check(
     entry: dict[str, Any], response: httpx.Response, expected: dict[str, Any], today: str
 ) -> list[str]:
     problems: list[str] = []
+    health = entry["operation_id"].startswith("get_health")
     if response.status_code != entry["status"]:
         problems.append(
             f"status {response.status_code} != {entry['status']}: {response.text[:200]}"
@@ -178,6 +183,8 @@ def check(
     except ValueError:
         return [f"body is not JSON: {response.text[:200]}"]
     problems += diff(body, normalise(entry, body, expected["body"], today))
+    if health:
+        return problems  # the probes send neither nosniff nor a cache policy
     if response.headers.get("x-content-type-options") != "nosniff":
         problems.append("missing x-content-type-options: nosniff")
     for name, value in expected.get("headers", {}).items():
@@ -218,9 +225,9 @@ async def main() -> int:
             label = f"{entry['operation_id']}-{entry['status']}-{entry['name']}"
             if args.only not in label:
                 continue
-            if entry["operation_id"].startswith("get_health"):
+            if entry["name"] == "not_ready":
                 skipped.append(label)
-                print(f"SKIPPED {label}: example values, scripts/smoke_worker.py checks health")
+                print(f"SKIPPED {label}: needs a Worker whose database is unreachable")
                 continue
             if entry["name"] == "no_secret":
                 skipped.append(label)
