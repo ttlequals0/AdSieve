@@ -55,6 +55,7 @@ def test_the_smoke_job_syncs_the_lock_before_it_runs_the_worker_and_always_uploa
     assert "if" not in steps[upload]
     assert steps[upload]["with"]["path"] == "pylock.toml"
     assert steps[upload]["with"]["if-no-files-found"] == "error"
+    assert steps[upload]["with"]["overwrite"] is True
 
 
 def test_the_lock_job_runs_on_pull_requests_and_main_without_secrets_after_smoke() -> None:
@@ -80,7 +81,6 @@ def test_the_deploy_restores_the_lock_the_smoke_test_ran() -> None:
     assert upload["with"]["name"] == download["with"]["name"]
     assert "path" not in download["with"]
     assert any("test -s pylock.toml" in c for c in run_steps())
-    assert not any("pywrangler sync" in c for c in run_steps())
 
 
 def test_the_lock_check_and_the_rollback_target_run_before_any_production_step() -> None:
@@ -95,11 +95,21 @@ def test_the_lock_check_and_the_rollback_target_run_before_any_production_step()
     download = next(i for i, s in enumerate(steps) if "download-artifact" in s.get("uses", ""))
     restored = next(i for i, s in enumerate(steps) if "test -s pylock.toml" in s.get("run", ""))
     assert download < restored
+    checked = next(i for i, s in enumerate(steps) if "compare_lock.py" in s.get("run", ""))
+    command = steps[checked]["run"]
+    assert restored < checked
+    assert command.index("cp pylock.toml") < command.index("pywrangler sync --force")
+    assert command.index("pywrangler sync --force") < command.index("compare_lock.py")
+    recorded = next(
+        i for i, s in enumerate(steps) if "deploy_rollback.py record" in s.get("run", "")
+    )
+    assert checked < recorded
 
 
 def test_steps_run_backup_then_migrations_then_deploy_then_health_check() -> None:
     markers = [
         "test -s pylock.toml",
+        "compare_lock.py",
         "deploy_rollback.py record",
         "python -m jobs.backup",
         'D1_DATABASE_ID/" wrangler.toml',
@@ -113,7 +123,7 @@ def test_steps_run_backup_then_migrations_then_deploy_then_health_check() -> Non
         next(i for i, command in enumerate(commands) if marker in command) for marker in markers
     ]
     assert positions == sorted(positions)
-    assert len(set(positions)) == 8
+    assert len(set(positions)) == 9
 
 
 def test_rollback_runs_only_after_a_deployed_worker_failed_its_health_check() -> None:
@@ -158,8 +168,8 @@ def test_wrangler_steps_use_the_deploy_token_and_the_backup_uses_its_own() -> No
     for step in steps:
         run = step.get("run", "")
         token = step.get("env", {}).get("CLOUDFLARE_API_TOKEN")
-        if "test -s pylock.toml" in run:
-            assert token is None  # the lock restore is local and holds no credentials
+        if "test -s pylock.toml" in run or "compare_lock.py" in run:
+            assert token is None  # the lock restore and check are local and hold no credentials
         elif "pywrangler" in run or "deploy_rollback" in run:
             assert token == "${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}"
         if "jobs.backup" in run:

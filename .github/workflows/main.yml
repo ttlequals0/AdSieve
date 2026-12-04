@@ -54,7 +54,8 @@ jobs:
         with:
           name: worker-lock
           path: pylock.toml
-          retention-days: 7
+          overwrite: true
+          retention-days: 7  # a deploy re-run after this fails at the download
           if-no-files-found: error
 
   lock:
@@ -102,6 +103,11 @@ jobs:
           name: worker-lock
       - name: Check the tested lock was restored
         run: test -s pylock.toml
+      - name: Sync and compare with the tested lock before any production step
+        run: |
+          cp pylock.toml "$RUNNER_TEMP/tested.toml"
+          uv run pywrangler sync --force
+          uv run python scripts/compare_lock.py "$RUNNER_TEMP/tested.toml" pylock.toml
       - name: Record the live Worker version
         id: previous
         run: uv run python scripts/deploy_rollback.py record
