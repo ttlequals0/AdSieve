@@ -14,10 +14,8 @@ from tests import seed_helpers as seed
 from tests.write_helpers import ADMIN_TOKEN, NOW
 
 FIXTURES = Path(__file__).resolve().parent.parent / "contract" / "fixtures"
-INDEX = json.loads((FIXTURES / "index.json").read_text(encoding="ascii"))["fixtures"]
-ADMIN = [
-    e for e in INDEX if e["operation_id"].startswith("admin_") and e["request_kind"] == "valid"
-]
+INDEX = json.loads((FIXTURES / "admin-index.json").read_text(encoding="ascii"))["fixtures"]
+ADMIN = [e for e in INDEX if e["request_kind"] == "valid"]
 SUBMITTER = "84417ae018498988190aa90073a1ca79a39da12f6b9833f45c2c51995e570d30"
 IP_HASH = "3b65ad1d5d04f78cddc590a2507c544f45bf4fcef1727e97679b984f1fdf6d1e"
 TARGET = "0b6e5c1a-7d34-4f1e-9a52-3c8d1e6f7a40"
