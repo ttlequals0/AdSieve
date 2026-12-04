@@ -9,9 +9,8 @@ from pathlib import Path
 from httpx import AsyncClient
 
 from app.core.database import SqliteDatabase
-from app.models.common import VARIANT_CAP
 from app.models.patterns import PublicPattern
-from app.services import variants
+from app.utils.variant_rules import VARIANT_CAP, capped, collapse_duplicates
 from tests.test_seed_import import page_all, pattern, seed, write_corpus
 
 WORDS = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel"]
@@ -19,19 +18,16 @@ MANY = [f"variant {w} of the sponsor read" for w in WORDS]
 
 
 def test_capped_collapses_copies_keeps_order_and_cuts_at_the_cap() -> None:
-    assert variants.capped([], "en") == []
-    assert variants.capped(MANY[:3], "en") == MANY[:3]
-    assert variants.capped([MANY[1], MANY[0], MANY[1].upper(), MANY[0] + "!", MANY[2]], "en") == [
-        MANY[1],
-        MANY[0],
-        MANY[2],
-    ]
-    assert variants.capped(MANY, "en") == MANY[:VARIANT_CAP]
-    assert variants.capped(MANY + MANY, "en") == MANY[:VARIANT_CAP]
+    assert capped([], "en") == ([], 0, 0)
+    assert capped(MANY[:3], "en") == (MANY[:3], 0, 0)
+    mixed = [MANY[1], MANY[0], MANY[1].upper(), MANY[0] + "!", MANY[2]]
+    assert capped(mixed, "en") == ([MANY[1], MANY[0], MANY[2]], 2, 0)
+    assert capped(MANY, "en") == (MANY[:VARIANT_CAP], 0, 3)
+    assert capped(MANY + MANY, "en") == (MANY[:VARIANT_CAP], 8, 3)
 
 
 def test_collapse_duplicates_reports_the_copies() -> None:
-    distinct, copies = variants.collapse_duplicates([MANY[0], MANY[1], MANY[0]], "en")
+    distinct, copies = collapse_duplicates([MANY[0], MANY[1], MANY[0]], "en")
     assert [i for i, _, _ in distinct] == [0, 1] and copies == [2]
 
 
@@ -46,7 +42,12 @@ async def test_seed_import_stores_the_capped_list_and_reports_the_loss(
         ],
     )
     rows, report = seed.build_rows(corpus, "en")
-    assert report["variants_dropped"] == {pattern(1)["community_id"]: {"intro": 3, "outro": 2}}
+    assert report["variants_dropped"] == {
+        pattern(1)["community_id"]: {
+            "intro": {"duplicates": 0, "cut_by_cap": 3},
+            "outro": {"duplicates": 2, "cut_by_cap": 0},
+        }
+    }
     migrated_db.execute_script(seed.render_sql(rows))
     stored = await migrated_db.fetch_all(
         "SELECT intro_variants, outro_variants FROM patterns ORDER BY community_id"

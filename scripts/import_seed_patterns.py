@@ -14,9 +14,9 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 
-from app.services.variants import capped
 from app.utils import shared_rules as rules
 from app.utils.clock import iso
+from app.utils.variant_rules import capped
 
 SEED_SUBMITTER = "0" * 64
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -136,14 +136,13 @@ def build_rows(
             report["skipped"].append(cid)
             continue
         seen[key] = cid
-        sides = {
-            k: capped(data.get(k) or [], primary) for k in ("intro_variants", "outro_variants")
-        }
-        lost = {
-            k.split("_")[0]: len(data.get(k) or []) - len(v)
-            for k, v in sides.items()
-            if len(data.get(k) or []) > len(v)
-        }
+        sides: dict[str, list[str]] = {}
+        lost: dict[str, dict[str, int]] = {}
+        for side in ("intro", "outro"):
+            kept, copies, cut = capped(data.get(f"{side}_variants") or [], primary)
+            sides[side] = kept
+            if copies or cut:
+                lost[side] = {"duplicates": copies, "cut_by_cap": cut}
         if lost:
             report["variants_dropped"][cid] = lost
         created = timestamp(data.get("submitted_at"))
@@ -151,8 +150,8 @@ def build_rows(
             {
                 "community_id": cid,
                 "text_template": data["text_template"],
-                "intro_variants": json.dumps(sides["intro_variants"], ensure_ascii=False),
-                "outro_variants": json.dumps(sides["outro_variants"], ensure_ascii=False),
+                "intro_variants": json.dumps(sides["intro"], ensure_ascii=False),
+                "outro_variants": json.dumps(sides["outro"], ensure_ascii=False),
                 "avg_duration": data.get("avg_duration"),
                 "category": data.get("category"),
                 "sponsor": sponsor,

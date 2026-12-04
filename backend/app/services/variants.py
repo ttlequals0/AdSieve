@@ -5,10 +5,8 @@ the text, wherever they sit: MinusPod merges variants from several episodes, so 
 position differ from the template.
 """
 
-from app.models.common import VARIANT_CAP
 from app.models.patterns import VariantDropReason
 from app.services import similarity
-from app.utils import shared_rules as rules
 
 MIN_VARIANT_CHARS = 20
 MIN_OVERLAP_PERCENT = 30
@@ -34,27 +32,3 @@ def problem(
     if len(distinct & set(template)) * 100 < MIN_OVERLAP_PERCENT * len(distinct):
         return VariantDropReason.no_overlap
     return None
-
-
-def collapse_duplicates(
-    items: list[str], language: str
-) -> tuple[list[tuple[int, str, str]], list[int]]:
-    """Distinct (index, variant, canonical text) in order, and the indexes of the exact copies."""
-    distinct: list[tuple[int, str, str]] = []
-    copies: list[int] = []
-    seen: set[str] = set()
-    for index, item in enumerate(items):
-        folded = rules.canonicalize_for_dedupe(item, language)
-        key = folded or item.strip()
-        if key in seen:
-            copies.append(index)
-            continue
-        seen.add(key)
-        distinct.append((index, item, folded))
-    return distinct, copies
-
-
-def capped(items: list[str], language: str) -> list[str]:
-    """The stored form of a raw variant list: duplicates collapse, the first VARIANT_CAP stay."""
-    distinct, _ = collapse_duplicates(items, language)
-    return [item for _, item, _ in distinct[:VARIANT_CAP]]

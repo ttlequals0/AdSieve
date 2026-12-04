@@ -7,13 +7,14 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
+import pytest
 from httpx import AsyncClient
 from jobs import mirror
 
-from app.core.database import SqliteDatabase
-from app.models.common import VARIANT_CAP
+from app.core.database import CountingDatabase, SqliteDatabase
 from app.services import maintenance
 from app.services.moderation import admin_pattern
+from app.utils.variant_rules import VARIANT_CAP
 from tests import seed_helpers as seeds
 from tests.test_maintenance import BASE, cid
 from tests.test_variant_cap import MANY, assert_catalog_within_cap
@@ -127,7 +128,7 @@ async def test_a_row_erased_between_the_read_and_the_write_is_not_backed_up(
     migrated_db: SqliteDatabase,
 ) -> None:
     over = await put_over_cap(migrated_db, 1, MANY, MANY)
-    rows = await migrated_db.fetch_all(maintenance.OVER_CAP, [VARIANT_CAP, 10])
+    rows = await migrated_db.fetch_all(maintenance.OVER_CAP, [VARIANT_CAP, 10, ""])
     await migrated_db.execute(
         "UPDATE patterns SET text_template = '', intro_variants = '[]', outro_variants = '[]', "
         "status = 'removed', removal_reason = 'takedown', removed_at = ? WHERE community_id = ?",
@@ -145,7 +146,7 @@ async def test_a_row_edited_between_the_read_and_the_write_is_left_alone(
     migrated_db: SqliteDatabase,
 ) -> None:
     over = await put_over_cap(migrated_db, 1, MANY, [])
-    rows = await migrated_db.fetch_all(maintenance.OVER_CAP, [VARIANT_CAP, 10])
+    rows = await migrated_db.fetch_all(maintenance.OVER_CAP, [VARIANT_CAP, 10, ""])
     await migrated_db.execute(
         "UPDATE patterns SET intro_variants = ? WHERE community_id = ?",
         [json.dumps(MANY[:6]), over],
@@ -156,22 +157,89 @@ async def test_a_row_edited_between_the_read_and_the_write_is_left_alone(
     assert row and json.loads(row["intro_variants"]) == MANY[:6]
 
 
-async def test_hidden_rows_are_not_repaired(migrated_db: SqliteDatabase) -> None:
-    await put_over_cap(migrated_db, 1, MANY, [], status="hidden")
-    assert await maintenance.repair_variant_cap(migrated_db, NOW) == 0
+async def test_hidden_rows_are_repaired_without_a_feed_entry(
+    migrated_db: SqliteDatabase,
+) -> None:
+    held = await put_over_cap(migrated_db, 1, MANY, [], status="hidden")
+    assert await maintenance.repair_variant_cap(migrated_db, NOW) == 1
+    assert await changes_of(migrated_db) == []
+    row = await migrated_db.fetch_one("SELECT intro_variants FROM patterns")
+    assert row and json.loads(row["intro_variants"]) == MANY[:VARIANT_CAP]
+    saved = await migrated_db.fetch_all("SELECT community_id FROM pattern_variant_overflow")
+    assert [r["community_id"] for r in saved] == [held]
 
 
-async def test_saved_copies_expire_after_the_retention_window(
+async def test_a_guard_miss_logs_no_change(migrated_db: SqliteDatabase) -> None:
+    over = await put_over_cap(migrated_db, 1, MANY, [])
+    rows = await migrated_db.fetch_all(maintenance.OVER_CAP, [VARIANT_CAP, 10, ""])
+    await migrated_db.execute(
+        "UPDATE patterns SET intro_variants = ? WHERE community_id = ?",
+        [json.dumps(MANY[:6]), over],
+    )
+    await migrated_db.batch(maintenance._repair_statements(rows[0], "2026-11-30T17:40:00Z"))
+    assert await changes_of(migrated_db) == []
+
+
+async def test_a_row_repaired_twice_keeps_both_originals(migrated_db: SqliteDatabase) -> None:
+    over = await put_over_cap(migrated_db, 1, MANY, [])
+    await maintenance.repair_variant_cap(migrated_db, NOW)
+    second = MANY[::-1]
+    await migrated_db.execute(
+        "UPDATE patterns SET intro_variants = ? WHERE community_id = ?", [json.dumps(second), over]
+    )
+    await maintenance.repair_variant_cap(migrated_db, NOW + timedelta(hours=6))
+    saved = await migrated_db.fetch_all(
+        "SELECT original FROM pattern_variant_overflow ORDER BY repaired_at"
+    )
+    assert [json.loads(r["original"]) for r in saved] == [MANY, second]
+
+
+async def test_a_malformed_row_does_not_stop_a_good_one_or_expiry(
+    migrated_db: SqliteDatabase, caplog: pytest.LogCaptureFixture
+) -> None:
+    bad = await put_over_cap(migrated_db, 1, MANY, [])
+    junk = await put_over_cap(migrated_db, 2, MANY, [])
+    good = await put_over_cap(migrated_db, 3, MANY, [])
+    await migrated_db.execute(
+        "UPDATE patterns SET intro_variants = ? WHERE community_id = ?",
+        [json.dumps([1] * 7), bad],
+    )
+    await migrated_db.execute(
+        "UPDATE patterns SET intro_variants = 'not json' WHERE community_id = ?", [junk]
+    )
+    old = "2026-01-01T00:00:00Z"
+    await migrated_db.execute(
+        "INSERT INTO pattern_variant_overflow (community_id, side, original, repaired_at) "
+        "VALUES (?, 'intro', '[]', ?)",
+        [cid(9), old],
+    )
+    assert await maintenance.repair_variant_cap(migrated_db, NOW, limit=1) == 1
+    capped_rows = await migrated_db.fetch_all(
+        "SELECT community_id FROM pattern_variant_overflow ORDER BY community_id"
+    )
+    assert [r["community_id"] for r in capped_rows] == [good]
+    assert MANY[0] not in caplog.text and cid(1) in caplog.text
+
+
+async def test_a_full_batch_costs_a_few_queries(migrated_db: SqliteDatabase) -> None:
+    for n in range(1, 31):
+        await put_over_cap(migrated_db, n, MANY, MANY)
+    counted = CountingDatabase(migrated_db)
+    assert await maintenance.repair_variant_cap(counted, NOW) == maintenance.VARIANT_REPAIR_BATCH
+    assert counted.queries == 3
+    assert counted.statements <= 2 + maintenance.VARIANT_REPAIR_BATCH * 5
+    assert await maintenance.repair_variant_cap(counted, NOW) == 10
+
+
+async def test_saved_copies_expire_with_the_hidden_retention_setting(
     migrated_db: SqliteDatabase,
 ) -> None:
     await put_over_cap(migrated_db, 1, MANY, [])
     await maintenance.repair_variant_cap(migrated_db, NOW)
-    later = NOW + timedelta(days=maintenance.OVERFLOW_RETENTION_DAYS - 1)
-    await maintenance.repair_variant_cap(migrated_db, later)
+    await maintenance.repair_variant_cap(migrated_db, NOW + timedelta(days=89))
     assert len(await migrated_db.fetch_all("SELECT * FROM pattern_variant_overflow")) == 1
-    await maintenance.repair_variant_cap(
-        migrated_db, NOW + timedelta(days=maintenance.OVERFLOW_RETENTION_DAYS + 1)
-    )
+    await seeds.set_setting(migrated_db, "hidden_retention_days", "30")
+    await maintenance.repair_variant_cap(migrated_db, NOW + timedelta(days=31))
     assert await migrated_db.fetch_all("SELECT * FROM pattern_variant_overflow") == []
 
 

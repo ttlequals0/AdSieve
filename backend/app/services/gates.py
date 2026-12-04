@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from functools import cache
 
 from app import seed_data
-from app.models.common import VARIANT_CAP, Category, ErrorCode, GateReason, SponsorMatch, Tier
+from app.models.common import Category, ErrorCode, GateReason, SponsorMatch, Tier
 from app.models.patterns import (
     DroppedVariant,
     PatternSubmission,
@@ -19,6 +19,7 @@ from app.models.patterns import (
 from app.services import common_words, similarity, variants
 from app.services.pii import has_pii
 from app.utils import shared_rules as rules
+from app.utils.variant_rules import VARIANT_CAP, collapse_duplicates
 
 UNIVERSAL_TAG = "universal"
 SHOW_ONLY_CATEGORIES = frozenset(
@@ -174,7 +175,7 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
             (VariantSide.intro, sub.intro_variants),
             (VariantSide.outro, sub.outro_variants),
         ):
-            distinct, copies = variants.collapse_duplicates(items, language)
+            distinct, copies = collapse_duplicates(items, language)
             dropped += [
                 DroppedVariant(side=side, index=i, reason=VariantDropReason.duplicate)
                 for i in copies

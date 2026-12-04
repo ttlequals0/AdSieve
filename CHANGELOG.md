@@ -8,8 +8,8 @@ has its own version, in `contract/README.md`.
 
 ### Fixed
 
-- The seed import keeps at most 5 distinct variants per side, the same limit a submission gets, and reports how many it dropped for each pattern. Four seeded patterns held 6 to 8 variants on one side, and MinusPod 2.104.1 skips a pattern with more than 5, so those four did not import there.
-- A repair task caps those patterns in the catalog. It runs every six hours and acts only on rows over the limit. It keeps the first 5 distinct variants of a side, saves the original list in the new table `pattern_variant_overflow` first, and logs the pattern in the changes feed again, so a client that already skipped it receives it. The saved copy is deleted after 90 days, and a takedown or the retention purge deletes it with the pattern. The repair skips hidden and taken-down rows and does nothing once no row is over the limit.
+- The seed import keeps at most 5 distinct variants per side, the same limit a submission gets, and reports, for each pattern and side, how many exact copies it collapsed and how many variants the limit cut. Four seeded patterns held 6 to 8 variants on one side, and MinusPod 2.104.1 skips a pattern with more than 5, so those four did not import there.
+- A repair task caps those patterns in the catalog. It runs every six hours and touches every pattern that still holds text, whatever its state, so patterns removed by strikes or an admin and shadowbanned ones are repaired too. A taken-down pattern is never touched. It keeps the first 5 distinct variants of a side, saves the original list in the new table `pattern_variant_overflow` first, and writes only when the pattern still holds the text it read. A pattern in the changes feed is logged again, so a client that already skipped it receives it. A show-tier pattern is not in that feed, so clients get the repaired version at their next show lookup. The saved list is deleted after the same number of days as hidden patterns (90 by default), and a takedown or the retention purge deletes it with the pattern. The repair does nothing once no row is over the limit.
 
 ### Changed
 

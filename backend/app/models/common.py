@@ -16,7 +16,6 @@ TEXT_MIN_CHARS = 50
 TEXT_MAX_CHARS = 3500
 AVG_DURATION_MAX_S = 300
 BODY_MAX_BYTES = 16 * 1024
-VARIANT_CAP = 5  # MinusPod's VARIANT_CAP in pattern_variants.py, counted on distinct variants
 VARIANT_RAW_MAX = (
     500  # a list longer than this is refused unread; duplicates collapse first below it
 )

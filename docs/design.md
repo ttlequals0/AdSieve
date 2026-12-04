@@ -240,7 +240,7 @@ written to D1:
 | Category rules | `sponsor`: sponsor required and named in the text. `cross_promo`, `self_promo`: a name required and named, not checked against the sponsor list. `intro`, `outro`, `recap`, `interaction`: no sponsor, show tier only |
 | PII | Consumer-domain email or non-toll-free phone number rejects the pattern |
 | Exact duplicate | Hash of the canonical text is not already published for that sponsor and language. Removed and taken-down text is refused on the hash alone, whatever the sponsor or language, under both stopword modes (`previously_removed`, `taken_down`). Withdrawn text is not refused |
-| Variants | A variant that fails is dropped and the pattern is accepted. A variant needs at least 20 characters after trimming, at least 3 distinct canonical words (6 distinct character chunks for scripts written without spaces), and at least 30 percent of its distinct words occurring in the text, wherever they sit. MinusPod merges variants from several episodes into one pattern, so they differ in wording from the template and position says little. Exact copies collapse into the first, and more than 5 distinct variants on a side refuse the submission. A published pattern never holds more than 5 variants on a side. The seed import keeps the first 5 distinct, using the same collapse as the gate (`variants.capped`), and a scheduled repair caps older rows. A forbidden character, personal data or a mixed-script word in a variant also refuses it, as it does in the text. The server cannot tell generic speech from ad speech in a variant that is part of the template. The defences are strikes, the client's own check before it cuts, and the admin lock |
+| Variants | A variant that fails is dropped and the pattern is accepted. A variant needs at least 20 characters after trimming, at least 3 distinct canonical words (6 distinct character chunks for scripts written without spaces), and at least 30 percent of its distinct words occurring in the text, wherever they sit. MinusPod merges variants from several episodes into one pattern, so they differ in wording from the template and position says little. Exact copies collapse into the first, and more than 5 distinct variants on a side refuse the submission. A published pattern never holds more than 5 variants on a side. The seed import keeps the first 5 distinct, using the same collapse as the gate (`variant_rules.capped`), and a scheduled repair caps older rows. A forbidden character, personal data or a mixed-script word in a variant also refuses it, as it does in the text. The server cannot tell generic speech from ad speech in a variant that is part of the template. The defences are strikes, the client's own check before it cuts, and the admin lock |
 | Variant link | A claimed `variant_of` is an active pattern with the same sponsor and language |
 | Tier | All, network, ad platform or show. A network or ad platform ID must be a published, non-retired ad scope |
 
@@ -1031,11 +1031,16 @@ No pattern data stays in the main repository.
   5 distinct variants per side, as a submission does, and reports each loss.
 - Rows stored over that limit are repaired by a scheduled task, not by a
   migration, because SQL cannot reproduce the canonical collapse. It saves the
-  original list in `pattern_variant_overflow`, stores the capped list and logs
-  the pattern as a change so clients receive it again. It is a no-op once no
-  row is over the limit. It skips hidden and erased rows and writes only when the
-  row still holds the text it read. The saved copy is deleted after 90 days (the
-  `hidden_retention_days` window), by a takedown, and by the retention purge.
+  original list in `pattern_variant_overflow`, stores the capped list and, for
+  an all, network or ad platform pattern in the changes feed, logs it as a
+  change so clients receive it again. A show-tier pattern is not in the feed, so
+  clients get the repaired version at their next show lookup. It acts on every
+  pattern that still holds text and never on a taken-down one, and writes only
+  when the row still holds the text it read. It is a no-op once no row is over
+  the limit. The saved copy is deleted after `hidden_retention_days` (90 by
+  default), by a takedown, and by the retention purge. A batch of 20 patterns
+  with 8 variants a side took about 4.7 ms of wall and process time on local
+  SQLite in one database batch; a Worker's figure is not measured.
 - Deploy order: apply the migrations, then run the seed import again so every
   row has its other-mode hash. A row without it is not republished: restore
   answers 409, a ban or unban skips it, and the similarity signal ignores it.
