@@ -1,8 +1,9 @@
 # AdSieve, the community pattern server: design
 
-Status: design agreed. The server's read, write and admin routes and its two cleanup tasks are built.
-The scheduled jobs (backup, mirror export, dedupe, ad scope refresh) are built.
-Their production credentials and schedules are not enabled. Refresh defaults to reports until the maintainer chooses thresholds.
+Status: design agreed and built. The server is deployed. Its read, write and admin routes and its cleanup and repair tasks run.
+The backup, mirror export and dedupe jobs are enabled. Ad scope refresh reports only until the maintainer chooses thresholds.
+MinusPod 2.104.1 ships the client for sync, submission and votes.
+[Implementation status](status.md) has the table; this document holds decisions.
 The app-side work for build steps 1 and 2 is itemized in
 [MinusPod app work, steps 1 and 2](minuspod-app-steps-1-2.md).
 
@@ -1206,19 +1207,20 @@ into work items in the companion document for the MinusPod app.
    network and platform lists in tables, the upstream show guid, sponsor-name
    review in Pattern Cleanup.
 3. **Server.** Starts with deploying the skeleton to measure CPU time on the
-   free tier (not yet done). An API contract with request and response fixtures comes next, and both
-   repositories test against it (built: `contract/`, version 0.15.0). The server is then built as one piece, with
+   free tier (the skeleton is deployed; no CPU measurement is recorded in the repository). An API contract with request and response fixtures comes next, and both
+   repositories test against it (built: `contract/`, version 0.15.1). The server is then built as one piece, with
    moderation from the first day:
    - database and seed import, with tags and language fixed offline (built)
    - sync, ad scopes and show lookup (built)
    - submit with its gates, votes and strikes (built)
    - admin API, shadowban and notifications (built)
-   - the `data` branch mirror and the B2 backup (built, not enabled)
-   - the scheduled dedupe job and the ad scope refresh from Podcast Index (built, not enabled)
+   - the `data` branch mirror and the B2 backup (built, enabled)
+   - the scheduled dedupe job (built, enabled) and the ad scope refresh from Podcast Index (built, report only)
 4. **App sync against the server,** with the consent prompt and the System
-   health row.
+   health row. Shipped in MinusPod 2.104.1.
 5. **App submit.** The review step with cleanup and client-side dedupe.
-6. **App votes,** with the outbox, the hold and the banner.
+   Shipped in 2.104.1, as a persistent queue.
+6. **App votes,** with the outbox, the hold and the banner. Shipped in 2.104.1.
 7. **Cutover.** The community patterns documentation page; pattern data, the
    index generator and its workflow removed from the main repository.
 

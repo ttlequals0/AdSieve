@@ -15,11 +15,14 @@ MinusPod learns text patterns for ads it has seen, so a repeat ad is caught
 without asking an LLM again. AdSieve lets instances share those patterns. One
 person confirms an ad read, and every instance that opts in recognizes it.
 
-**Status: early.** The design is agreed. The read routes, submission, votes
-and the admin API are built and run on a local Worker with a local D1
-database. The cleanup tasks run on cron triggers. Backup, mirror export,
-dedupe and Podcast Index refresh workflows are implemented but need production
-configuration. See [jobs/README.md](jobs/README.md) and [docs/design.md](docs/design.md).
+**Status: early, deployed.** The server is built and deployed on Cloudflare's
+free tier: the read routes, submission, votes, the admin API, shadowbans and
+the cron cleanup tasks. The backup, catalog mirror and dedupe workflows are
+enabled. The Podcast Index scope refresh runs as a report until its thresholds
+are chosen. MinusPod 2.104.1 ships the client: sync, submissions and votes.
+[docs/status.md](docs/status.md) lists what is built and what is not, with the
+version each piece arrived in. See also [jobs/README.md](jobs/README.md) and
+[docs/design.md](docs/design.md).
 
 ## How it works
 
@@ -101,8 +104,8 @@ No submission waits for approval. Bad patterns are removed afterwards.
 ## Development
 
 AdSieve is a Python [FastAPI](https://fastapi.tiangolo.com/) app that runs as
-a Cloudflare Worker with a D1 database, within the free tier. MinusPod will
-take the server address as a setting, so anyone can run their own.
+a Cloudflare Worker with a D1 database, within the free tier. The server
+address is meant to be a setting in MinusPod, so anyone can run their own.
 
 The layout follows
 [python-webapp-template](https://github.com/ttlequals0/python-webapp-template):
@@ -190,6 +193,8 @@ server minor bump. `CHANGELOG.md` lists each release, and
 
 ## Documents
 
+- [Implementation status](docs/status.md): what is built, where, since which
+  version, and what is not.
 - [Design](docs/design.md): every decision and the reason for it, the data
   model, the API, and the build order.
 - [MinusPod app work, steps 1 and 2](docs/minuspod-app-steps-1-2.md): the
