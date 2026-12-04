@@ -158,6 +158,16 @@
    "table": "rate_counters",
    "unique": 0
   },
+  "idx_submitters_shadowbanned": {
+   "columns": [
+    "shadowbanned",
+    "public_id"
+   ],
+   "partial": 0,
+   "sql": "CREATE INDEX idx_submitters_shadowbanned ON submitters (shadowbanned, public_id)",
+   "table": "submitters",
+   "unique": 0
+  },
   "idx_votes_counted_ip": {
    "columns": [
     "community_id",

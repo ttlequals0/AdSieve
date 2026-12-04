@@ -5,6 +5,7 @@ GET /admin/submitters: auth, paging, counts, shadowban state, the seed row and v
 import json
 from typing import Any
 
+import pytest
 from httpx import AsyncClient
 
 from app.core.database import SqliteDatabase
@@ -202,13 +203,23 @@ async def test_response_holds_no_address_or_raw_id(
     }
 
 
-async def test_query_plan_uses_an_index_for_each_count(migrated_db: SqliteDatabase) -> None:
-    plan = " ".join(
-        str(r["detail"])
-        for r in await migrated_db.fetch_all(
-            "EXPLAIN QUERY PLAN " + moderation.SUBMITTERS_SQL, [None, "", 51]
-        )
+@pytest.mark.parametrize(
+    ("filtered", "params", "page_scan"),
+    [
+        (True, ["", 51, 1], "USING INDEX idx_submitters_shadowbanned"),
+        (False, ["", 51], "USING PRIMARY KEY"),
+    ],
+)
+async def test_query_plan_uses_an_index_for_the_page_and_each_count(
+    migrated_db: SqliteDatabase, filtered: bool, params: list[Any], page_scan: str
+) -> None:
+    rows = await migrated_db.fetch_all(
+        "EXPLAIN QUERY PLAN " + moderation.submitters_sql(filtered), params
     )
-    assert "idx_patterns_submitter" in plan
-    assert "idx_votes_submitter" in plan
-    assert "SCAN p" not in plan and "SCAN v" not in plan
+    plan = [str(r["detail"]) for r in rows]
+    assert [d for d in plan if d.startswith("SEARCH submitters")] == [
+        f"SEARCH submitters {page_scan} ({'shadowbanned=? AND ' if filtered else ''}public_id>?)"
+    ]
+    joined = " ".join(plan)
+    assert "idx_patterns_submitter" in joined and "idx_votes_submitter" in joined
+    assert "SCAN p" not in joined and "SCAN v" not in joined
