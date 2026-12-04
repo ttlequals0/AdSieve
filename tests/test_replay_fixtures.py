@@ -74,3 +74,17 @@ def test_only_the_readiness_route_skips_not_ready() -> None:
     assert "unreachable" in replay.skip_reason(ready)
     assert replay.skip_reason(other) == ""
     assert "IP_HASH_SECRET" in replay.skip_reason({"operation_id": "x", "name": "no_secret"})
+
+
+def test_settings_come_from_the_environment_without_a_file() -> None:
+    env = {
+        "ENVIRONMENT": "development",
+        "ADMIN_TOKEN": "a" * 40,
+        "IP_HASH_SECRET": "b" * 40,
+        "EDGE_CACHE": "off",
+        "PATH": "/usr/bin",
+    }
+    settings = replay.read_env_vars(env)
+    assert settings.ENVIRONMENT == "development" and settings.EDGE_CACHE == "off"
+    assert settings.ADMIN_TOKEN is not None
+    assert settings.ADMIN_TOKEN.get_secret_value() == "a" * 40

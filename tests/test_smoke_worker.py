@@ -182,3 +182,43 @@ def test_log_tail_keeps_the_last_lines(tmp_path: Path) -> None:
     path.write_text("\n".join(str(i) for i in range(500)))
     tail = smoke.log_tail(path, env={}).splitlines()
     assert tail[-1] == "499" and len(tail) == smoke.LOG_TAIL_LINES
+
+
+def test_replay_env_carries_the_settings_and_no_cloudflare_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "cf-token")
+    env = smoke.replay_env("tok", "sec")
+    assert env["ADMIN_TOKEN"] == "tok" and env["IP_HASH_SECRET"] == "sec"
+    assert env["ENVIRONMENT"] == "development" and env["EDGE_CACHE"] == "off"
+    assert not any(k.startswith("CLOUDFLARE_") for k in env)
+
+
+def test_smoke_writes_no_file_holding_the_secrets(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen: list[str] = []
+
+    def fake_replay(base_url: str, state: Path, admin_token: str, ip_secret: str) -> list[str]:
+        for path in tmp_path.rglob("*"):
+            if path.is_file():
+                seen.append(path.name)
+                text = path.read_text(errors="replace")
+                assert admin_token not in text and ip_secret not in text
+        assert not list(tmp_path.rglob("*.vars"))
+        return []
+
+    class FakeProc:
+        pid = 0
+
+    monkeypatch.setattr(smoke.tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(
+        smoke, "run_cli", lambda *a, **k: subprocess.CompletedProcess([], 0, "", "")
+    )
+    monkeypatch.setattr(smoke.subprocess, "Popen", lambda *a, **k: FakeProc())
+    monkeypatch.setattr(smoke, "wait_until_ready", lambda *a, **k: None)
+    monkeypatch.setattr(smoke, "check_routes", lambda *a, **k: [])
+    monkeypatch.setattr(smoke, "stop", lambda proc: None)
+    monkeypatch.setattr(smoke, "replay_fixtures", fake_replay)
+    assert smoke.smoke(replay=True) == 0
+    assert seen == ["dev.log"]

@@ -151,9 +151,11 @@ def log_tail(
     return redact("\n".join(lines[-LOG_TAIL_LINES:]), secrets_in_use, env)
 
 
-def run_cli(args: list[str], timeout: float) -> subprocess.CompletedProcess[str]:
+def run_cli(
+    args: list[str], timeout: float, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        args, cwd=ROOT, env=child_env(), capture_output=True, text=True, timeout=timeout
+        args, cwd=ROOT, env=env or child_env(), capture_output=True, text=True, timeout=timeout
     )
 
 
@@ -165,12 +167,6 @@ def smoke(replay: bool) -> int:
     with tempfile.TemporaryDirectory(prefix="adsieve-smoke-") as workdir:
         state = Path(workdir) / "state"
         log_path = Path(workdir) / "dev.log"
-        dev_vars = Path(workdir) / "dev.vars"
-        dev_vars.write_text(
-            f"ENVIRONMENT=development\nADMIN_TOKEN={admin_token}\n"
-            f"IP_HASH_SECRET={ip_secret}\nEDGE_CACHE=off\n",
-            encoding="ascii",
-        )
         migrate = run_cli(
             ["uv", "run", "pywrangler", "d1", "migrations", "apply", D1_NAME]
             + ["--local", "--persist-to", str(state)],
@@ -199,7 +195,7 @@ def smoke(replay: bool) -> int:
                 if not failures:
                     failures = check_routes(fetch(base_url), source_version(), contract_version())
                 if not failures and replay:
-                    failures = replay_fixtures(base_url, dev_vars, state)
+                    failures = replay_fixtures(base_url, state, admin_token, ip_secret)
             finally:
                 if proc is not None:
                     stop(proc)
@@ -214,15 +210,26 @@ def smoke(replay: bool) -> int:
     return 0
 
 
-def replay_fixtures(base_url: str, dev_vars: Path, state: Path) -> list[str]:
+def replay_env(admin_token: str, ip_secret: str) -> dict[str, str]:
+    """The replay child's environment: the Worker settings travel here, never through a file."""
+    return child_env() | {
+        "ENVIRONMENT": "development",
+        "ADMIN_TOKEN": admin_token,
+        "IP_HASH_SECRET": ip_secret,
+        "EDGE_CACHE": "off",
+    }
+
+
+def replay_fixtures(base_url: str, state: Path, admin_token: str, ip_secret: str) -> list[str]:
     args = ["uv", "run", "python", "scripts/replay_fixtures.py", base_url]
-    args += ["--dev-vars", str(dev_vars), "--persist-to", str(state)]
+    args += ["--vars-from-env", "--persist-to", str(state)]
     try:
-        done = run_cli(args, REPLAY_SECONDS)
+        done = run_cli(args, REPLAY_SECONDS, replay_env(admin_token, ip_secret))
     except subprocess.TimeoutExpired:
         return [f"fixture replay did not finish within {REPLAY_SECONDS:.0f} s"]
     if done.returncode:
-        return [f"fixture replay failed:\n{(done.stdout + done.stderr)[-3000:]}"]
+        tail = redact((done.stdout + done.stderr)[-3000:], (admin_token, ip_secret))
+        return [f"fixture replay failed:\n{tail}"]
     return []
 
 

@@ -7,6 +7,7 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 import re
 import statistics
 import subprocess
@@ -14,7 +15,7 @@ import sys
 import tempfile
 import time
 from collections import defaultdict
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -42,6 +43,14 @@ from app.main import app  # noqa: E402
 
 WRITES = re.compile(r"^\s*(INSERT|UPDATE|DELETE|REPLACE)\b", re.IGNORECASE)
 SKIP_TABLES = ("sqlite_sequence", "d1_migrations", "_cf_KV", "schema_migrations")
+
+
+ENV_VARS = ("ENVIRONMENT", "ADMIN_TOKEN", "IP_HASH_SECRET", "EDGE_CACHE")
+
+
+def read_env_vars(env: Mapping[str, str] = os.environ) -> Settings:
+    """Read the Worker settings from the environment instead of a dev-vars file."""
+    return Settings.from_env({k: env[k] for k in ENV_VARS if k in env})
 
 
 def read_dev_vars(path: Path) -> Settings:
@@ -218,11 +227,12 @@ async def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("base_url")
     parser.add_argument("--dev-vars", type=Path, default=ROOT / ".dev.vars")
+    parser.add_argument("--vars-from-env", action="store_true", help="read the settings from env")
     parser.add_argument("--d1-name", default="adsieve")
     parser.add_argument("--persist-to", type=Path, help="local D1 directory the Worker uses")
     parser.add_argument("--only", default="", help="substring of operation-status-name")
     args = parser.parse_args()
-    settings = read_dev_vars(args.dev_vars)
+    settings = read_env_vars() if args.vars_from_env else read_dev_vars(args.dev_vars)
     today = datetime.now(UTC).strftime("%Y-%m-%d")
     base = await baseline_sql()
     passed, failed, skipped = 0, [], []
