@@ -10,6 +10,8 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
+import fastapi
+import fastapi.routing
 import pytest
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.testclient import TestClient
@@ -159,6 +161,33 @@ def test_a_route_of_the_admin_router_goes_to_the_admin_document_whatever_its_pat
     client, admin = module.split_routes(probe.routes)
     assert operation_ids(module.build(probe, admin, admin=True)) == ["odd_admin_route"]
     assert operation_ids(module.build(probe, client, admin=False)) == ["open_route"]
+
+
+def test_the_route_split_fails_loudly_when_fastapi_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = generator()
+    only_open = FastAPI()
+    only_guarded = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+
+    @only_open.get("/open", operation_id="only_open")
+    async def open_route() -> dict[str, str]:
+        return {}
+
+    guarded = APIRouter(dependencies=[Depends(require_admin)])
+
+    @guarded.get("/guarded", operation_id="only_guarded")
+    async def guarded_route() -> dict[str, str]:
+        return {}
+
+    only_guarded.include_router(guarded)
+    with pytest.raises(RuntimeError, match=r"\d+ client and 0 admin"):
+        module.split_routes(only_open.routes)
+    with pytest.raises(RuntimeError, match=r"0 client and 1 admin"):
+        module.split_routes(only_guarded.routes)
+    monkeypatch.delattr(fastapi.routing, "iter_route_contexts")
+    with pytest.raises(RuntimeError, match=rf"FastAPI {fastapi.__version__}.*missing"):
+        module.split_routes(app.routes)
 
 
 def test_shared_schemas_are_identical_in_both_documents() -> None:

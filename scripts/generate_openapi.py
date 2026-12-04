@@ -12,10 +12,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import fastapi  # noqa: E402
+import fastapi.routing  # noqa: E402
 from contract_files import sync  # noqa: E402
 from fastapi import FastAPI  # noqa: E402
 from fastapi.openapi.utils import get_openapi  # noqa: E402
-from fastapi.routing import iter_route_contexts  # noqa: E402
 
 from app.api.admin_auth import require_admin  # noqa: E402
 from app.main import app  # noqa: E402
@@ -26,16 +27,28 @@ ADMIN_TARGET = ROOT / "contract" / "admin-openapi.json"
 ADMIN_DESCRIPTION = "Operator routes for moderating the catalog. No MinusPod client calls them."
 
 
+def fastapi_error(problem: str) -> RuntimeError:
+    return RuntimeError(
+        f"FastAPI {fastapi.__version__}: {problem}; the route split relies on"
+        " fastapi.routing.iter_route_contexts, tested on 0.165.0"
+    )
+
+
 def split_routes(routes: Any) -> tuple[list[Any], list[Any]]:
     """(client, admin): a route is admin when the admin router's token check guards it."""
-    contexts = list(iter_route_contexts(routes))
+    iterate = getattr(fastapi.routing, "iter_route_contexts", None)
+    if iterate is None:
+        raise fastapi_error("iter_route_contexts is missing")
+    contexts = list(iterate(routes))
     guarded = [
-        any(d.dependency is require_admin for d in getattr(c, "dependencies", [])) for c in contexts
+        any(getattr(d, "dependency", None) is require_admin for d in getattr(c, "dependencies", []))
+        for c in contexts
     ]
-    return (
-        [c for c, g in zip(contexts, guarded, strict=True) if not g],
-        [c for c, g in zip(contexts, guarded, strict=True) if g],
-    )
+    client = [c for c, g in zip(contexts, guarded, strict=True) if not g]
+    admin = [c for c, g in zip(contexts, guarded, strict=True) if g]
+    if not client or not admin:
+        raise fastapi_error(f"the split found {len(client)} client and {len(admin)} admin routes")
+    return client, admin
 
 
 def build(source: FastAPI, routes: list[Any], admin: bool) -> dict[str, Any]:

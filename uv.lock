@@ -32,7 +32,7 @@ jobs = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "fastapi" }]
+requires-dist = [{ name = "fastapi", specifier = ">=0.165.0" }]
 
 [package.metadata.requires-dev]
 dev = [
