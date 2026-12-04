@@ -28,3 +28,15 @@ def test_changelog_has_a_section_for_the_current_version() -> None:
 
 async def test_health_returns_the_server_version(client: AsyncClient) -> None:
     assert (await client.get("/health")).json()["version"] == __version__
+
+
+def test_worker_dependencies_are_pinned_to_the_lock() -> None:
+    """The Worker bundle resolves pyproject, not uv.lock, so an unpinned dependency can drift."""
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    lock = tomllib.loads((ROOT / "uv.lock").read_text())
+    locked = {package["name"]: package["version"] for package in lock["package"]}
+    assert project["dependencies"], "the Worker needs at least fastapi"
+    for requirement in project["dependencies"]:
+        name, _, version = requirement.partition("==")
+        assert version, f"{requirement} must be pinned with =="
+        assert locked[name] == version, f"{name} is {locked[name]} in uv.lock"
