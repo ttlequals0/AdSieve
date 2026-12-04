@@ -433,7 +433,7 @@ alignment (#766).
 - Anything that talks to the pattern server: sync by cursor, submit, votes,
   the consent prompt, the outbox, the hold, the System health row.
 - Removing `patterns/community/`, `community_sync.py`'s index path,
-  `generate_manifest.py` and its workflow. That is the cutover.
+  `generate_manifest.py` and its workflow. That is the cutover, done in MinusPod 2.104.1.
 - Fixing the 197 published patterns (language, tags). Done offline before the
   server import.
 - A backfill of tags on the instance's own sponsor table.

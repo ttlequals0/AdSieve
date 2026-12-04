@@ -1033,7 +1033,9 @@ No pattern data stays in the main repository.
   migration, because SQL cannot reproduce the canonical collapse. It saves the
   original list in `pattern_variant_overflow`, stores the capped list and logs
   the pattern as a change so clients receive it again. It is a no-op once no
-  row is over the limit. A takedown and the retention purge delete the saved copy.
+  row is over the limit. It skips hidden and erased rows and writes only when the
+  row still holds the text it read. The saved copy is deleted after 90 days (the
+  `hidden_retention_days` window), by a takedown, and by the retention purge.
 - Deploy order: apply the migrations, then run the seed import again so every
   row has its other-mode hash. A row without it is not republished: restore
   answers 409, a ban or unban skips it, and the similarity signal ignores it.
@@ -1221,7 +1223,7 @@ into work items in the companion document for the MinusPod app.
 5. **App submit.** The review step with cleanup and client-side dedupe.
    Shipped in 2.104.1, as a persistent queue.
 6. **App votes,** with the outbox, the hold and the banner. Shipped in 2.104.1.
-7. **Cutover.** The community patterns documentation page; pattern data, the
+7. **Cutover** (shipped in 2.104.1). The community patterns documentation page; pattern data, the
    index generator and its workflow removed from the main repository.
 
 Reading comes before writing on the app side, so the catalog is useful the day

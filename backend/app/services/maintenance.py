@@ -6,7 +6,7 @@ fits the invocation limits; a backlog drains over later runs.
 import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from app.core.database import Database, Row, Statement
 from app.models.common import VARIANT_CAP
@@ -91,9 +91,13 @@ async def purge_rate_counters(
     return results[0].changes
 
 
+OVERFLOW_RETENTION_DAYS = 90  # same window as hidden_retention_days
+# Not hidden (never published) and not erased by a takedown.
+REPAIRABLE = "status <> 'hidden' AND text_template <> ''"
 OVER_CAP = (
-    "SELECT community_id, source_language, intro_variants, outro_variants FROM patterns "
-    "WHERE json_array_length(intro_variants) > ?1 OR json_array_length(outro_variants) > ?1 "
+    "SELECT community_id, source_language, intro_variants, outro_variants FROM patterns "  # noqa: S608 - interpolates fixed constants only, never input
+    "WHERE (json_array_length(intro_variants) > ?1 OR json_array_length(outro_variants) > ?1) "
+    f"AND {REPAIRABLE} "
     "ORDER BY community_id LIMIT ?2"
 )
 
@@ -111,14 +115,14 @@ def _repair_statements(row: Row, now: str) -> list[Statement]:
         kept = json.dumps(variants.capped(items, row["source_language"]), ensure_ascii=False)
         out.append(
             (
-                "INSERT OR IGNORE INTO pattern_variant_overflow (community_id, side, original, repaired_at) "
-                "VALUES (?1, ?2, ?3, ?4)",
+                "INSERT OR IGNORE INTO pattern_variant_overflow (community_id, side, original, repaired_at) "  # noqa: S608 - the column is one of two fixed names
+                f"SELECT ?1, ?2, ?3, ?4 FROM patterns WHERE community_id = ?1 AND {column} = ?3 AND {REPAIRABLE}",
                 [cid, side, original, now],
             )
         )
         out.append(
             (
-                f"UPDATE patterns SET {column} = ?2 WHERE community_id = ?1 AND {column} = ?3",  # noqa: S608 - the column is one of two fixed names
+                f"UPDATE patterns SET {column} = ?2 WHERE community_id = ?1 AND {column} = ?3 AND {REPAIRABLE}",  # noqa: S608 - the column is one of two fixed names
                 [cid, kept, original],
             )
         )
@@ -131,10 +135,12 @@ def _repair_statements(row: Row, now: str) -> list[Statement]:
 async def repair_variant_cap(
     db: Database, now: datetime, *, limit: int = VARIANT_REPAIR_BATCH
 ) -> int:
-    """Cap stored variant lists over VARIANT_CAP, keeping the original in the overflow table."""
+    """Cap stored variant lists over VARIANT_CAP, saving the originals, then expire old saved copies."""
     rows = await db.fetch_all(OVER_CAP, [VARIANT_CAP, limit])
     for row in rows:
         await db.batch(_repair_statements(row, iso(now)))
+    cutoff = iso(now - timedelta(days=OVERFLOW_RETENTION_DAYS))
+    await db.execute("DELETE FROM pattern_variant_overflow WHERE repaired_at < ?1", [cutoff])
     return len(rows)
 
 

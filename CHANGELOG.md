@@ -8,12 +8,12 @@ has its own version, in `contract/README.md`.
 
 ### Fixed
 
-- The seed import keeps at most 5 distinct variants per side, the same limit a submission gets, and reports how many it dropped for each pattern. Four seeded patterns held 6 to 8 variants on one side, and MinusPod refuses a pattern with more than 5, so those four never imported there.
-- A repair task caps those patterns in the catalog. It runs every six hours and acts only on rows over the limit. It keeps the first 5 distinct variants of a side, saves the original list in the new table `pattern_variant_overflow` first, and logs the pattern in the changes feed again, so a client that already skipped it receives it. A takedown or the retention purge deletes the saved copy with the pattern.
+- The seed import keeps at most 5 distinct variants per side, the same limit a submission gets, and reports how many it dropped for each pattern. Four seeded patterns held 6 to 8 variants on one side, and MinusPod 2.104.1 skips a pattern with more than 5, so those four did not import there.
+- A repair task caps those patterns in the catalog. It runs every six hours and acts only on rows over the limit. It keeps the first 5 distinct variants of a side, saves the original list in the new table `pattern_variant_overflow` first, and logs the pattern in the changes feed again, so a client that already skipped it receives it. The saved copy is deleted after 90 days, and a takedown or the retention purge deletes it with the pattern. The repair skips hidden and taken-down rows and does nothing once no row is over the limit.
 
 ### Changed
 
-- `intro_variants` and `outro_variants` on a published pattern are limited to 5 items in the contract, now 0.15.1. A pattern that already met the limit looks the same.
+- `intro_variants` and `outro_variants` on a published pattern are limited to 5 items in the contract, now 0.15.1. A pattern that already met the limit looks the same, and clients on contract 0.15.0 keep working.
 
 ## [0.2.2] - 2026-12-03
 
