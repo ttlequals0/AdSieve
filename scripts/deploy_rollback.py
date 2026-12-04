@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -19,6 +20,7 @@ MIGRATION_NOTICE = (
 
 Run = Callable[[list[str]], subprocess.CompletedProcess[str]]
 Fetch = Callable[[str], dict[str, object]]
+RETRY_PAUSE_SECONDS = 5.0
 
 
 @dataclass(frozen=True)
@@ -58,10 +60,19 @@ def serving_version(deployment: dict[str, object]) -> str | None:
     return version_id if isinstance(version_id, str) and version_id else None
 
 
-def record_target(base_url: str, run: Run = run_command, fetch: Fetch = fetch_health) -> Target:
+def record_target(
+    base_url: str,
+    run: Run = run_command,
+    fetch: Fetch = fetch_health,
+    sleep: Callable[[float], None] = time.sleep,
+) -> Target:
     """Find the live version id and app version, or raise LookupError with the reason."""
     done = run(STATUS_CMD)
     text = done.stdout + done.stderr
+    if done.returncode and not any(marker in text for marker in NO_WORKER_MARKERS):
+        sleep(RETRY_PAUSE_SECONDS)  # one retry for a transient API error
+        done = run(STATUS_CMD)
+        text = done.stdout + done.stderr
     if done.returncode:
         if any(marker in text for marker in NO_WORKER_MARKERS):
             raise LookupError("first deploy: the Worker has no earlier version")
@@ -111,10 +122,14 @@ def write_outputs(path: str | None, values: dict[str, str]) -> None:
 
 
 def cmd_record(
-    base_url: str, output_path: str | None, run: Run = run_command, fetch: Fetch = fetch_health
+    base_url: str,
+    output_path: str | None,
+    run: Run = run_command,
+    fetch: Fetch = fetch_health,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> int:
     try:
-        target = record_target(base_url, run, fetch)
+        target = record_target(base_url, run, fetch, sleep)
     except LookupError as exc:
         print(f"::warning::No rollback target, a failed deploy will not be rolled back: {exc}")
         write_outputs(output_path, {"version_id": "", "app_version": ""})
@@ -144,7 +159,6 @@ def main(argv: list[str]) -> int:
     back = sub.add_parser("rollback")
     back.add_argument("--version-id", default="")
     back.add_argument("--app-version", default="")
-    back.add_argument("--sha", default=os.environ.get("GITHUB_SHA", "unknown"))
     args = parser.parse_args(argv[1:])
     base_url = os.environ.get("ADSIEVE_URL", "")
     if not base_url.startswith("https://"):
@@ -152,7 +166,9 @@ def main(argv: list[str]) -> int:
         return 2
     if args.command == "record":
         return cmd_record(base_url, os.environ.get("GITHUB_OUTPUT"))
-    return cmd_rollback(base_url, args.version_id, args.app_version, args.sha)
+    return cmd_rollback(
+        base_url, args.version_id, args.app_version, os.environ.get("GITHUB_SHA", "unknown")
+    )
 
 
 if __name__ == "__main__":

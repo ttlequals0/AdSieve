@@ -51,14 +51,34 @@ def test_the_deploy_reuses_the_lock_the_smoke_test_resolved() -> None:
     assert upload["with"]["name"] == download["with"]["name"]
     assert upload["with"]["path"] == "pylock.toml"
     assert "refs/heads/main" in upload["if"]
+    assert upload["with"]["if-no-files-found"] == "error"
+    assert upload["with"]["overwrite"] is True
+    check = next(c for c in run_steps() if "pylock.expected" in c)
+    assert "test -s pylock.toml" in check
+    assert "pywrangler sync --force" in check
+    assert "cmp pylock.toml" in check
+
+
+def test_the_lock_check_and_the_rollback_target_run_before_any_production_step() -> None:
+    commands = run_steps()
+    first_change = min(
+        i for i, c in enumerate(commands) if "jobs.backup" in c or "migrations apply" in c
+    )
+    for marker in ("pylock.expected", "deploy_rollback.py record"):
+        assert next(i for i, c in enumerate(commands) if marker in c) < first_change
+    steps = deploy_job()["steps"]
+    download = next(i for i, s in enumerate(steps) if "download-artifact" in s.get("uses", ""))
+    check = next(i for i, s in enumerate(steps) if "pylock.expected" in s.get("run", ""))
+    assert download < check
 
 
 def test_steps_run_backup_then_migrations_then_deploy_then_health_check() -> None:
     markers = [
+        "pylock.expected",
+        "deploy_rollback.py record",
         "python -m jobs.backup",
         'D1_DATABASE_ID/" wrangler.toml',
         "d1 migrations apply adsieve --remote",
-        "deploy_rollback.py record",
         "pywrangler deploy",
         "scripts/check_deploy_health.py",
         "deploy_rollback.py rollback",
@@ -68,7 +88,7 @@ def test_steps_run_backup_then_migrations_then_deploy_then_health_check() -> Non
         next(i for i, command in enumerate(commands) if marker in command) for marker in markers
     ]
     assert positions == sorted(positions)
-    assert len(set(positions)) == 7
+    assert len(set(positions)) == 8
 
 
 def test_rollback_runs_only_after_a_deployed_worker_failed_its_health_check() -> None:
@@ -113,7 +133,9 @@ def test_wrangler_steps_use_the_deploy_token_and_the_backup_uses_its_own() -> No
     for step in steps:
         run = step.get("run", "")
         token = step.get("env", {}).get("CLOUDFLARE_API_TOKEN")
-        if "pywrangler" in run or "deploy_rollback" in run:
+        if "pylock.expected" in run:
+            assert token is None  # the lock check is local and holds no credentials
+        elif "pywrangler" in run or "deploy_rollback" in run:
             assert token == "${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}"
         if "jobs.backup" in run:
             assert token == "${{ secrets.CLOUDFLARE_API_TOKEN }}"

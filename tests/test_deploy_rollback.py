@@ -1,19 +1,14 @@
 """scripts/deploy_rollback.py with fixture wrangler output and fake commands, so nothing is deployed."""
 
-import importlib.util
 import json
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
-SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
-sys.path.insert(0, str(SCRIPTS))
-spec = importlib.util.spec_from_file_location("deploy_rollback", SCRIPTS / "deploy_rollback.py")
-assert spec is not None and spec.loader is not None
-rb = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(rb)
+from tests.script_loader import load_script
+
+rb = load_script("deploy_rollback")
 
 DEPLOYMENT = {
     "id": "d-1",
@@ -75,10 +70,50 @@ def test_a_first_deploy_has_no_target() -> None:
         rb.record_target("https://example.com", lambda cmd: first, lambda url: HEALTHY)
 
 
+def no_sleep(seconds: float) -> None:
+    pass
+
+
 def test_an_unreadable_deployment_is_an_error_not_a_skip() -> None:
     broken = done(err="Authentication error [code: 10000]", code=1)
     with pytest.raises(RuntimeError):
-        rb.record_target("https://example.com", lambda cmd: broken, lambda url: HEALTHY)
+        rb.record_target("https://example.com", lambda cmd: broken, lambda url: HEALTHY, no_sleep)
+
+
+def test_a_failed_status_read_is_retried_once_after_a_pause() -> None:
+    answers = [done(err="502 Bad Gateway", code=1), done(STATUS_OUTPUT)]
+    pauses: list[float] = []
+    target = rb.record_target(
+        "https://example.com", lambda cmd: answers.pop(0), lambda url: HEALTHY, pauses.append
+    )
+    assert target.version_id == "11111111-aaaa-bbbb-cccc-222222222222"
+    assert pauses == [rb.RETRY_PAUSE_SECONDS] and not answers
+
+
+def test_a_status_read_that_fails_twice_is_an_error_after_one_retry() -> None:
+    calls: list[list[str]] = []
+    broken = done(err="Authentication error [code: 10000]", code=1)
+    with pytest.raises(RuntimeError):
+        rb.record_target(
+            "https://example.com",
+            lambda cmd: calls.append(cmd) or broken,
+            lambda url: HEALTHY,
+            no_sleep,
+        )
+    assert len(calls) == 2
+
+
+def test_a_first_deploy_is_not_retried() -> None:
+    calls: list[list[str]] = []
+    first = done(err="The Worker adsieve has no deployments.", code=1)
+    with pytest.raises(LookupError):
+        rb.record_target(
+            "https://example.com",
+            lambda cmd: calls.append(cmd) or first,
+            lambda url: HEALTHY,
+            no_sleep,
+        )
+    assert len(calls) == 1
 
 
 def test_an_unhealthy_or_silent_live_worker_has_no_target() -> None:
@@ -120,7 +155,9 @@ def test_record_with_no_target_writes_empty_outputs_and_succeeds(
 
 def test_record_fails_when_the_deployment_cannot_be_read() -> None:
     boom = done(err="boom", code=1)
-    assert rb.cmd_record("https://example.com", None, lambda c: boom, lambda u: HEALTHY) == 1
+    assert (
+        rb.cmd_record("https://example.com", None, lambda c: boom, lambda u: HEALTHY, no_sleep) == 1
+    )
 
 
 TARGET = rb.Target("v-1", "0.4.1")
