@@ -31,7 +31,7 @@ export ADSIEVE_ADMIN_TOKEN=...   # from your secret store; never commit or paste
 
 Run these from a shell whose history and logs you control. Never put the token in a URL, in a script in the repository, in an issue or in a CI log.
 
-Every curl below uses `"$ADSIEVE_URL/admin/..."` and the bearer header. The read examples are trimmed responses from the public server with identifiers and text replaced by placeholders. The write examples are the contract fixtures: no write was made against the live server. The commands that page through results use [jq](https://jqlang.org/).
+Every curl below uses `"$ADSIEVE_URL/admin/..."` and the bearer header. The read examples are trimmed responses from the public server with identifiers and text replaced by placeholders. The write examples are the contract fixtures. The commands that page through results use [jq](https://jqlang.org/).
 
 A request with no token:
 
@@ -223,7 +223,7 @@ Errors:
 
 ## POST /admin/ip-hashes/{hash}/shadowban
 
-Bans or unbans every write from one IP hash. The hash is the SHA-256 of the reduced network (an IPv6 /48), the value a vote shows as `ip_hash` in the submitter view. The route does not check that the hash is known.
+Bans or unbans every write from one IP hash. The hash is an HMAC-SHA256 of the client address under the server secret `IP_HASH_SECRET`, with an IPv6 address cut to its /48 first. It is the value a vote shows as `ip_hash` in the submitter view. The route does not check that the hash is known.
 
 | Field | Type | Notes |
 |---|---|---|

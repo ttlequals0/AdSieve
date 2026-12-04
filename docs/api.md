@@ -8,7 +8,7 @@ The `/admin` routes are in [admin-api.md](admin-api.md).
 | Route | What it does |
 |---|---|
 | `GET /health`, `GET /health/ready` | Server `version` and `contract_version`; readiness checks that the database answers |
-| `GET /v1/changes` | Changes after a cursor, 100 per page by default and at most. Public and cacheable, no instance ID |
+| `GET /v1/changes` | Changes after a cursor, at most 100 per page, which is also the default. Public and cacheable, no instance ID |
 | `GET /v1/shows/{prefix}` | Every show in a 4 character hash prefix with its patterns (200 per show, 2,000 per answer) |
 | `GET /v1/ad-scopes` | The published networks and ad platforms. Fetch again when `ad_scopes_version` moves |
 | `POST /v1/patterns` | Submit one pattern: 201 created or variant, 200 duplicate, 422 `rejected` with one reason per failed gate |
