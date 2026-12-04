@@ -144,6 +144,8 @@ MinusPod removes that directory when it cuts over to this server, so keep the
 pin on a commit that still has it. Move the pin only after the seed checks
 read the `data` branch mirror instead.
 
+## Worker cron tasks
+
 The Worker runs the bounded housekeeping deletes on cron triggers in
 `backend/app/services/maintenance.py`:
 

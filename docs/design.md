@@ -838,7 +838,9 @@ most 100 changes, and 100 is the default. Those pages are cached at the edge,
 so a full sync rarely reads from D1. The show tier is not in this log. The client stores
 `next` as its cursor and asks for changes after it on later syncs.
 
-The change log keeps the latest change per pattern and is compacted. When a
+The change log keeps the latest change per pattern. The compaction floor
+(`changes_floor`) rises only when the retention purge deletes a removal row;
+a cursor below it cannot be served. When a
 client's cursor is older than the compaction floor, or ahead of the log, the
 server answers 410 with `cursor_expired` and the floor as `oldest_seq`, and
 the client runs a full resync. Only the stale-cursor answer is cached. It pages from `since=0` and then
@@ -1012,10 +1014,11 @@ Migrations are plain SQL in `migrations/`, applied in name order:
 | `0005_writer_columns_and_indexes.sql` | `ip_hash`, `removal_note`, `canonical_text`, `other_hash` and `void` columns, supporting indexes, the duplicate index that frees withdrawn text, the attempt cap setting |
 | `0006_published_duplicate_index.sql` | Limits duplicate uniqueness to active and archived rows, allowing a takedown to erase withdrawn and resubmitted copies |
 | `0007_seed_scopes_published_at.sql` | Replaces the epoch placeholder in `ad_scopes_published_at` with the seed publish date, 2026-12-02; an admin-set time stays |
+| `0008_pattern_variant_overflow.sql` | Adds `pattern_variant_overflow`, where the variant cap repair saves the original list before it caps a row |
 
 `tests/schema_snapshot.json` pins the schema these files produce, for a fresh
 database and for one at 0003 holding the seed patterns, and a test fails when
-either differs. The deployed database is at 0006 and applies 0007. Only databases using the discarded development
+either differs. The deployed database is at 0007 and applies 0008. Only databases using the discarded development
 migrations need recreation; the current 0005 schema upgrades in place.
 
 ## Decision: pattern data, mirror and backup

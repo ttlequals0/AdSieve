@@ -292,7 +292,8 @@ MinusPod's own docs ([AdSieve (Beta)](https://github.com/ttlequals0/MinusPod/blo
 | Pattern, `community_id` | AdSieve pattern. The old bundled set is called community patterns and is deprecated |
 | Tier | Sharing tier, with the choices Show, Network, Ad platform and All |
 | Instance ID, submitter | The random private ID your instance makes when you choose receive and contribute |
-| Reads with no ID, writes with an ID | The first-use choice: receive only, receive and contribute, or neither |
+| Reads with no ID, writes with an ID | The consent choice: `Receive patterns`, `Receive and contribute` or `Neither` |
+| No queue; each request is handled as it arrives | Send queue, the app's persistent queue of votes and submissions |
 | Gates, `rejected` | Server validation. The app's Check readiness is a separate local check that sends nothing |
 | Changes feed, `since`, cursor | AdSieve sync, which fetches changes since the last sync |
 | `duplicate` result | Counts as a confirm instead of a new pattern |
