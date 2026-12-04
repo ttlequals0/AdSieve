@@ -37,6 +37,89 @@ def test_parse_deployment_rejects_output_without_json() -> None:
         rb.parse_deployment("INFO nothing here\n")
 
 
+def test_parse_deployment_accepts_a_log_prefix_on_the_same_line() -> None:
+    assert rb.parse_deployment("INFO x " + json.dumps(DEPLOYMENT))["id"] == "d-1"
+
+
+def test_parse_deployment_accepts_indented_json_and_trailing_lines() -> None:
+    body = "\n".join("    " + line for line in json.dumps(DEPLOYMENT, indent=2).splitlines())
+    assert rb.parse_deployment(f"start\n{body}\nINFO done {{not json}}\n")["id"] == "d-1"
+
+
+def test_parse_deployment_skips_other_objects_in_log_lines() -> None:
+    noisy = 'INFO {"level": "debug"}\n' + json.dumps(DEPLOYMENT) + "\n"
+    assert rb.parse_deployment(noisy)["id"] == "d-1"
+
+
+@pytest.mark.parametrize("garbage", ["", "{", "{{{}", "[1, 2]", '{"a": 1}', "not json at all"])
+def test_parse_deployment_rejects_garbage(garbage: str) -> None:
+    with pytest.raises(ValueError):
+        rb.parse_deployment(garbage)
+
+
+def test_unexpected_output_is_a_clean_error_not_a_traceback(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    junk = done("Unexpected format 0123456789abcdef0123456789abcdef\n")
+    with pytest.raises(RuntimeError, match="Nothing in production was changed"):
+        rb.record_target("https://example.com", lambda cmd: junk, lambda url: HEALTHY)
+    assert rb.cmd_record("https://example.com", None, lambda c: junk, lambda u: HEALTHY) == 1
+    out = capsys.readouterr().out
+    assert "::error::Could not read the live Worker deployment" in out
+    assert "0123456789abcdef0123456789abcdef" not in out
+
+
+def test_the_read_failure_names_what_was_read_that_nothing_changed_and_where_to_look(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    denied = done(err="Authentication error [code: 10000]", code=1)
+    assert (
+        rb.cmd_record("https://example.com", None, lambda c: denied, lambda u: HEALTHY, no_sleep)
+        == 1
+    )
+    out = capsys.readouterr().out
+    first = out.splitlines()[0]
+    assert first.startswith("::error::") and "deployment" in first
+    assert "no backup, migration or deploy ran" in first
+    assert "Before the first deploy with this workflow" in first
+    assert "Authentication error" in out
+
+
+def test_wrangler_output_on_error_paths_is_redacted(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "acct-secret-id-1")
+    leak = (
+        "account acct-secret-id-1 id 0123456789abcdef0123456789abcdef "
+        "db aaaaaaaa-1111-4222-8333-bbbbbbbbbbbb host adsieve.someone.workers.dev"
+    )
+    rb.cmd_record(
+        "https://example.com", None, lambda c: done(err=leak, code=1), lambda u: HEALTHY, no_sleep
+    )
+    broken = done(out=leak + " v-1", err=leak, code=1)
+    rb.rollback(TARGET, "https://example.com", "abc", lambda c: broken, lambda u, v: None)
+    captured = capsys.readouterr()
+    for text in (captured.out, captured.err):
+        for secret in ("acct-secret-id-1", "0123456789abcdef", "aaaaaaaa-1111", "workers.dev"):
+            assert secret not in text
+    assert captured.out.count("<redacted>") >= 6
+
+
+def test_the_rollback_target_version_id_stays_readable_for_a_manual_rollback(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    version = "11111111-aaaa-bbbb-cccc-222222222222"
+    broken = done(out=f"failed to roll back {version}", code=1)
+    rb.rollback(
+        rb.Target(version, "0.4.1"),
+        "https://example.com",
+        "abc",
+        lambda c: broken,
+        lambda u, v: None,
+    )
+    assert f"roll back {version}" in capsys.readouterr().out
+
+
 def test_serving_version_needs_exactly_one_version_at_100_percent() -> None:
     assert rb.serving_version(DEPLOYMENT) == "11111111-aaaa-bbbb-cccc-222222222222"
     split = {

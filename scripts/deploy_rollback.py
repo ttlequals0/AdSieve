@@ -10,12 +10,18 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from check_deploy_health import fetch_health, wait_for_deploy
+from redaction import scrub
 
 STATUS_CMD = ["uv", "run", "pywrangler", "deployments", "status", "--json"]
 NO_WORKER_MARKERS = ("has no deployments", "does not exist", "[code: 10007]")
 MIGRATION_NOTICE = (
     "Migrations stay applied: they are additive and ran before the code, "
     "so the previous Worker works against the migrated schema."
+)
+
+DOCS_POINTER = (
+    "docs/operations.md, section 'Before the first deploy with this workflow', "
+    "names what the deploy token needs."
 )
 
 Run = Callable[[list[str]], subprocess.CompletedProcess[str]]
@@ -36,18 +42,28 @@ def run_command(cmd: list[str]) -> subprocess.CompletedProcess[str]:
 
 
 def parse_deployment(output: str) -> dict[str, object]:
-    """Return the JSON object `deployments status --json` printed, skipping any log lines."""
+    """Return the deployment object (the one with `versions`) from the output, wherever it starts."""
     decoder = json.JSONDecoder()
-    for index, char in enumerate(output):
-        if char != "{" or (index and output[index - 1] != "\n"):
-            continue
+    index = output.find("{")
+    while index != -1:
         try:
-            value, _ = decoder.raw_decode(output, index)
+            value, end = decoder.raw_decode(output, index)
         except ValueError:
+            index = output.find("{", index + 1)
             continue
-        if isinstance(value, dict):
+        if isinstance(value, dict) and "versions" in value:
             return value
-    raise ValueError("no JSON object in the deployments output")
+        index = output.find("{", end if isinstance(value, dict) else index + 1)
+    raise ValueError("no deployment object in the deployments output")
+
+
+def read_failure(reason: str, text: str) -> RuntimeError:
+    """The error for an unreadable deployment: what was read, that production is untouched, where to look."""
+    return RuntimeError(
+        f"Could not read the live Worker deployment ({reason}). Nothing in production was "
+        f"changed: no backup, migration or deploy ran. {DOCS_POINTER}\n"
+        f"Output of `pywrangler deployments status` (redacted):\n{scrub(text[-1500:])}"
+    )
 
 
 def serving_version(deployment: dict[str, object]) -> str | None:
@@ -76,8 +92,12 @@ def record_target(
     if done.returncode:
         if any(marker in text for marker in NO_WORKER_MARKERS):
             raise LookupError("first deploy: the Worker has no earlier version")
-        raise RuntimeError(f"could not read the current deployment:\n{text[-1500:]}")
-    version_id = serving_version(parse_deployment(done.stdout))
+        raise read_failure(f"the command exited with code {done.returncode}", text)
+    try:
+        deployment = parse_deployment(done.stdout)
+    except ValueError as exc:
+        raise read_failure(str(exc), text) from exc
+    version_id = serving_version(deployment)
     if version_id is None:
         raise LookupError("the live deployment does not send all traffic to one version")
     try:
@@ -103,12 +123,15 @@ def rollback(
     message = f"Automatic rollback: health check failed after deploying {sha[:12]}"
     done = run(["uv", "run", "pywrangler", "rollback", target.version_id, "--yes", "-m", message])
     if done.returncode:
-        print(f"::error::Rollback command failed, the broken Worker is still live:\n{done.stdout}")
-        print(done.stderr, file=sys.stderr)
+        keep = (target.version_id,)
+        print(
+            f"::error::Rollback command failed, the broken Worker is still live:\n{scrub(done.stdout, keep)}"
+        )
+        print(scrub(done.stderr, keep), file=sys.stderr)
         return 1
     reason = wait(base_url, target.app_version)
     if reason is not None:
-        print(f"::error::Rolled back but the Worker is still unhealthy: {reason}")
+        print(f"::error::Rolled back but the Worker is still unhealthy: {scrub(reason)}")
         return 1
     print(f"Rolled back: healthy at version {target.app_version}. The deploy of {sha[:12]} failed.")
     return 0
@@ -131,11 +154,14 @@ def cmd_record(
     try:
         target = record_target(base_url, run, fetch, sleep)
     except LookupError as exc:
-        print(f"::warning::No rollback target, a failed deploy will not be rolled back: {exc}")
+        reason = scrub(str(exc))
+        print(f"::warning::No rollback target, a failed deploy will not be rolled back: {reason}")
         write_outputs(output_path, {"version_id": "", "app_version": ""})
         return 0
     except RuntimeError as exc:
-        print(f"::error::{exc}")
+        headline, _, detail = str(exc).partition("\n")
+        print(f"::error::{headline}")
+        print(detail)
         return 1
     print(f"Rollback target: Worker version {target.version_id}, app {target.app_version}")
     write_outputs(output_path, {"version_id": target.version_id, "app_version": target.app_version})
