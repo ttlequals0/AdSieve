@@ -14,7 +14,6 @@ from app.models.common import (
     MAX_TAGS,
     TEXT_MAX_CHARS,
     TEXT_MIN_CHARS,
-    VARIANT_CAP,
     VARIANT_RAW_MAX,
     Category,
     CommunityId,
@@ -27,6 +26,7 @@ from app.models.common import (
     Tier,
 )
 from app.utils.shared_rules import MAX_ALIASES, MAX_SPONSOR_NAME_CHARS, NAME_PUNCTUATION
+from app.utils.variant_rules import VARIANT_CAP
 
 _UUID_RE = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 ShowGuid = Annotated[
@@ -154,8 +154,8 @@ class PublicPattern(ContractModel):
 
     community_id: CommunityId
     text_template: str
-    intro_variants: list[str]
-    outro_variants: list[str]
+    intro_variants: list[str] = Field(max_length=VARIANT_CAP)
+    outro_variants: list[str] = Field(max_length=VARIANT_CAP)
     avg_duration: float | None
     category: Category | None
     sponsor: str | None

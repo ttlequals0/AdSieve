@@ -6,6 +6,7 @@ outro_variants and canonical_text (the sponsor name and aliases are labels, not 
 The scan below does not rely on that list: it reads every text column of every table.
 """
 
+import json
 from datetime import timedelta
 from typing import Any
 
@@ -81,4 +82,21 @@ async def test_the_purge_and_the_retention_delete_leave_no_text(
     await ban(migrated_client, INSTANCE_A, purge=True)
     assert await holders(migrated_db)  # hidden, kept for the retention period
     await maintenance.purge_hidden(migrated_db, NOW + timedelta(days=91))
+    assert await holders(migrated_db) == []
+
+
+async def test_a_takedown_erases_the_variants_the_cap_repair_set_aside(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    cid = (await post(migrated_client, marked(), INSTANCE_B, IP_B)).json()["community_id"]
+    many = [f"{MARKER} variant {w} of the sponsor read" for w in "abcdefg"]
+    await migrated_db.execute(
+        "UPDATE patterns SET intro_variants = ? WHERE community_id = ?", [json.dumps(many), cid]
+    )
+    await maintenance.repair_variant_cap(migrated_db, NOW)
+    assert "pattern_variant_overflow.original" in await holders(migrated_db)
+    done = await admin(
+        migrated_client, "POST", f"/admin/patterns/{cid}/remove", {"reason": "takedown"}
+    )
+    assert done.status_code == 200
     assert await holders(migrated_db) == []

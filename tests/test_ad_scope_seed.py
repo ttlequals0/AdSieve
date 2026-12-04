@@ -108,7 +108,10 @@ async def test_0007_stamps_the_epoch_only_and_changes_no_other_row(tmp_path: Pat
     others = await db.fetch_all("SELECT * FROM settings WHERE key <> 'ad_scopes_published_at'")
     scopes = await db.fetch_all("SELECT * FROM ad_scope_networks ORDER BY id")
     platforms = await db.fetch_all("SELECT * FROM ad_scope_platforms ORDER BY id")
-    assert await apply_migrations(db) == ["0007_seed_scopes_published_at.sql"]
+    assert await apply_migrations(db) == [
+        "0007_seed_scopes_published_at.sql",
+        "0008_pattern_variant_overflow.sql",
+    ]
     row = await db.fetch_one(PUBLISHED_AT)
     assert row == {"value": SEED_PUBLISHED, "updated_at": SEED_PUBLISHED}
     assert (

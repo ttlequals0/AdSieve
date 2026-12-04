@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from functools import cache
 
 from app import seed_data
-from app.models.common import VARIANT_CAP, Category, ErrorCode, GateReason, SponsorMatch, Tier
+from app.models.common import Category, ErrorCode, GateReason, SponsorMatch, Tier
 from app.models.patterns import (
     DroppedVariant,
     PatternSubmission,
@@ -19,6 +19,7 @@ from app.models.patterns import (
 from app.services import common_words, similarity, variants
 from app.services.pii import has_pii
 from app.utils import shared_rules as rules
+from app.utils.variant_rules import VARIANT_CAP, collapse_duplicates
 
 UNIVERSAL_TAG = "universal"
 SHOW_ONLY_CATEGORIES = frozenset(
@@ -174,17 +175,11 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
             (VariantSide.intro, sub.intro_variants),
             (VariantSide.outro, sub.outro_variants),
         ):
-            distinct, seen = [], set()
-            for index, item in enumerate(items):
-                folded = rules.canonicalize_for_dedupe(item, language)
-                key = folded or item.strip()
-                if key in seen:
-                    dropped.append(
-                        DroppedVariant(side=side, index=index, reason=VariantDropReason.duplicate)
-                    )
-                    continue
-                seen.add(key)
-                distinct.append((index, item, folded))
+            distinct, copies = collapse_duplicates(items, language)
+            dropped += [
+                DroppedVariant(side=side, index=i, reason=VariantDropReason.duplicate)
+                for i in copies
+            ]
             if len(distinct) > VARIANT_CAP:
                 message = f"more than {VARIANT_CAP} distinct variants"
                 reasons.append(reason(ErrorCode.variants, f"{side}_variants", message))

@@ -8,7 +8,7 @@ routes = [{ pattern = "adsieve.minuspod.app", custom_domain = true }]
 
 # Cleanup tasks; the expressions must match app/services/maintenance.py.
 [triggers]
-crons = ["7 * * * *", "37 * * * *"]
+crons = ["7 * * * *", "37 * * * *", "47 */6 * * *"]
 
 # Keep the app's own log lines but not per-request invocation logs, which store headers and client IPs.
 [observability]

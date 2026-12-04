@@ -22,6 +22,7 @@ TABLES = {
     "ad_scope_platforms",
     "changes",
     "ip_bans",
+    "pattern_variant_overflow",
     "patterns",
     "rate_counters",
     "schema_migrations",

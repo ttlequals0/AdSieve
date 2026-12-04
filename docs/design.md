@@ -1,8 +1,9 @@
 # AdSieve, the community pattern server: design
 
-Status: design agreed. The server's read, write and admin routes and its two cleanup tasks are built.
-The scheduled jobs (backup, mirror export, dedupe, ad scope refresh) are built.
-Their production credentials and schedules are not enabled. Refresh defaults to reports until the maintainer chooses thresholds.
+Status: design agreed and built. The server is deployed. Its read, write and admin routes and its cleanup and repair tasks run.
+The backup, mirror export and dedupe jobs are enabled. Ad scope refresh reports only until the maintainer chooses thresholds.
+MinusPod 2.104.1 ships the client for sync, submission and votes.
+[Implementation status](status.md) has the table; this document holds decisions.
 The app-side work for build steps 1 and 2 is itemized in
 [MinusPod app work, steps 1 and 2](minuspod-app-steps-1-2.md).
 
@@ -239,7 +240,7 @@ written to D1:
 | Category rules | `sponsor`: sponsor required and named in the text. `cross_promo`, `self_promo`: a name required and named, not checked against the sponsor list. `intro`, `outro`, `recap`, `interaction`: no sponsor, show tier only |
 | PII | Consumer-domain email or non-toll-free phone number rejects the pattern |
 | Exact duplicate | Hash of the canonical text is not already published for that sponsor and language. Removed and taken-down text is refused on the hash alone, whatever the sponsor or language, under both stopword modes (`previously_removed`, `taken_down`). Withdrawn text is not refused |
-| Variants | A variant that fails is dropped and the pattern is accepted. A variant needs at least 20 characters after trimming, at least 3 distinct canonical words (6 distinct character chunks for scripts written without spaces), and at least 30 percent of its distinct words occurring in the text, wherever they sit. MinusPod merges variants from several episodes into one pattern, so they differ in wording from the template and position says little. Exact copies collapse into the first, and more than 5 distinct variants on a side refuse the submission. A forbidden character, personal data or a mixed-script word in a variant also refuses it, as it does in the text. The server cannot tell generic speech from ad speech in a variant that is part of the template. The defences are strikes, the client's own check before it cuts, and the admin lock |
+| Variants | A variant that fails is dropped and the pattern is accepted. A variant needs at least 20 characters after trimming, at least 3 distinct canonical words (6 distinct character chunks for scripts written without spaces), and at least 30 percent of its distinct words occurring in the text, wherever they sit. MinusPod merges variants from several episodes into one pattern, so they differ in wording from the template and position says little. Exact copies collapse into the first, and more than 5 distinct variants on a side refuse the submission. A published pattern never holds more than 5 variants on a side. The seed import keeps the first 5 distinct, using the same collapse as the gate (`variant_rules.capped`), and a scheduled repair caps older rows. A forbidden character, personal data or a mixed-script word in a variant also refuses it, as it does in the text. The server cannot tell generic speech from ad speech in a variant that is part of the template. The defences are strikes, the client's own check before it cuts, and the admin lock |
 | Variant link | A claimed `variant_of` is an active pattern with the same sponsor and language |
 | Tier | All, network, ad platform or show. A network or ad platform ID must be a published, non-retired ad scope |
 
@@ -1026,7 +1027,19 @@ No pattern data stays in the main repository.
   can remove the ones that have gone stale. `scripts/import_seed_patterns.py`
   writes the SQL and contacts nothing; the SQL runs with `pywrangler d1 execute`.
   It is safe to repeat: on a row that exists it fills `canonical_text` and
-  `other_hash` where they are empty and changes nothing else.
+  `other_hash` where they are empty and changes nothing else. It keeps at most
+  5 distinct variants per side, as a submission does, and reports each loss.
+- Rows stored over that limit are repaired by a scheduled task, not by a
+  migration, because SQL cannot reproduce the canonical collapse. It saves the original list in `pattern_variant_overflow` and stores the capped list. An all, network or ad platform pattern in the changes feed is logged as a change so clients receive it again. A show-tier pattern is not in the feed, so
+  clients get the repaired version at their next show lookup. It acts on every
+  pattern that still holds text and never on a taken-down one, and writes only
+  when the row still holds the text it read. It is a no-op once no row is over
+  the limit. The saved copy is deleted after `hidden_retention_days` (90 by
+  default), by a takedown, and by the retention purge. A run takes at most 5 patterns
+  in one database batch and one page, and a backlog drains over later runs.
+  Five patterns with 8 variants a side took about 1.4 ms of wall and process
+  time (1.34 to 1.50 ms over 4 runs). That is a local SQLite and CPython
+  measurement; a Worker's figure is not measured.
 - Deploy order: apply the migrations, then run the seed import again so every
   row has its other-mode hash. A row without it is not republished: restore
   answers 409, a ban or unban skips it, and the similarity signal ignores it.
@@ -1200,20 +1213,21 @@ into work items in the companion document for the MinusPod app.
    network and platform lists in tables, the upstream show guid, sponsor-name
    review in Pattern Cleanup.
 3. **Server.** Starts with deploying the skeleton to measure CPU time on the
-   free tier (not yet done). An API contract with request and response fixtures comes next, and both
-   repositories test against it (built: `contract/`, version 0.15.0). The server is then built as one piece, with
+   free tier (the skeleton is deployed; the CPU measurement has not been made). An API contract with request and response fixtures comes next, and both
+   repositories test against it (built: `contract/`, version 0.15.1). The server is then built as one piece, with
    moderation from the first day:
    - database and seed import, with tags and language fixed offline (built)
    - sync, ad scopes and show lookup (built)
    - submit with its gates, votes and strikes (built)
    - admin API, shadowban and notifications (built)
-   - the `data` branch mirror and the B2 backup (built, not enabled)
-   - the scheduled dedupe job and the ad scope refresh from Podcast Index (built, not enabled)
+   - the `data` branch mirror and the B2 backup (built, enabled)
+   - the scheduled dedupe job (built, enabled) and the ad scope refresh from Podcast Index (built, report only)
 4. **App sync against the server,** with the consent prompt and the System
-   health row.
+   health row. Shipped in MinusPod 2.104.1.
 5. **App submit.** The review step with cleanup and client-side dedupe.
-6. **App votes,** with the outbox, the hold and the banner.
-7. **Cutover.** The community patterns documentation page; pattern data, the
+   Shipped in 2.104.1, as a persistent queue.
+6. **App votes,** with the outbox, the hold and the banner. Shipped in 2.104.1.
+7. **Cutover** (shipped in 2.104.1). The community patterns documentation page; pattern data, the
    index generator and its workflow removed from the main repository.
 
 Reading comes before writing on the app side, so the catalog is useful the day
