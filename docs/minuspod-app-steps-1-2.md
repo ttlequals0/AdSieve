@@ -1,8 +1,7 @@
 # MinusPod app work for AdSieve, steps 1 and 2
 
 Status: shipped. Step 1 arrived in MinusPod 2.103.x, through 2.103.5, and step 2
-in 2.104.0. The item checkboxes below are the original plan and were not
-ticked as items landed; [status.md](status.md) has the current summary.
+in 2.104.0. The item checkboxes below are the original plan and were not ticked as items shipped; [status.md](status.md) has the current summary.
 
 Companion to the
 [AdSieve design](design.md). That document holds the decisions and the reasons. The first two build steps

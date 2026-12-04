@@ -26,7 +26,7 @@ The server is deployed at `adsieve.minuspod.app` on the Cloudflare free tier (Wo
 | Repository rules | The default branch is protected by a ruleset: no deletion, no force push, a pull request is required and the check `Lint, types and tests` must pass | GitHub repository ruleset `default` | | |
 | Migrations | 0001 to 0008, additive, applied before the new Worker code | `migrations/` | 0.1.0 | |
 
-Not built on the server: the CPU measurement on the free tier that the design lists first in the build order (nothing in the repository records it), the takedown contact address, and the platform candidates for the scope refresh beyond `jobs/platform-candidates.json`.
+Not built on the server: the CPU measurement on the free tier that the design lists first in the build order, the takedown contact address, and the platform candidates for the scope refresh beyond `jobs/platform-candidates.json`.
 
 ## MinusPod app
 

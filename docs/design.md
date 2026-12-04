@@ -1030,10 +1030,7 @@ No pattern data stays in the main repository.
   `other_hash` where they are empty and changes nothing else. It keeps at most
   5 distinct variants per side, as a submission does, and reports each loss.
 - Rows stored over that limit are repaired by a scheduled task, not by a
-  migration, because SQL cannot reproduce the canonical collapse. It saves the
-  original list in `pattern_variant_overflow`, stores the capped list and, for
-  an all, network or ad platform pattern in the changes feed, logs it as a
-  change so clients receive it again. A show-tier pattern is not in the feed, so
+  migration, because SQL cannot reproduce the canonical collapse. It saves the original list in `pattern_variant_overflow` and stores the capped list. An all, network or ad platform pattern in the changes feed is logged as a change so clients receive it again. A show-tier pattern is not in the feed, so
   clients get the repaired version at their next show lookup. It acts on every
   pattern that still holds text and never on a taken-down one, and writes only
   when the row still holds the text it read. It is a no-op once no row is over
@@ -1216,7 +1213,7 @@ into work items in the companion document for the MinusPod app.
    network and platform lists in tables, the upstream show guid, sponsor-name
    review in Pattern Cleanup.
 3. **Server.** Starts with deploying the skeleton to measure CPU time on the
-   free tier (the skeleton is deployed; no CPU measurement is recorded in the repository). An API contract with request and response fixtures comes next, and both
+   free tier (the skeleton is deployed; the CPU measurement has not been made). An API contract with request and response fixtures comes next, and both
    repositories test against it (built: `contract/`, version 0.15.1). The server is then built as one piece, with
    moderation from the first day:
    - database and seed import, with tags and language fixed offline (built)
