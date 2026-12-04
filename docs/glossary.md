@@ -241,7 +241,7 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 
 **Tag** - `sponsor_tags`, up to 10 values from the vocabulary (the seed list's tags plus `universal`). The all tier needs at least one, or `universal`. Unknown tags fail gate `tags`. See [Vocabulary version](#v). [Design > Submission](design.md#decision-submission)
 
-**Takedown** - An admin removal with reason `takedown`. It empties the text and variants of every row with the same hash under either stopword mode, whatever the sponsor, language or status, and keeps only the hash in `takedown_hashes`. A hidden row stays hidden. The text is then refused under gate code `taken_down`, and a restore is refused. Cached pages can serve it until they expire, and the mirror needs a manual run. [Design > Retention and transparency](design.md#decision-retention-and-transparency)
+**Takedown** - An admin removal with reason `takedown`. It empties the text and variants of every row with the same hash under either stopword mode, whatever the sponsor, language or status, and keeps only the hash in `takedown_hashes`. A hidden row stays hidden. The text is then refused under gate code `taken_down`, and a restore is refused. Cached pages can serve it until they expire, and the mirror needs a manual run. [Design > Retention and transparency](design.md#decision-retention-and-transparency) Requests: [takedown request form](https://github.com/ttlequals0/AdSieve/issues/new?template=takedown-request.yml)
 
 **Takedown hash** - See [Takedown](#t).
 

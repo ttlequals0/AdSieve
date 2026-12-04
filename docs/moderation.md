@@ -28,6 +28,7 @@ No submission waits for approval. Bad patterns are removed afterwards.
 | Shadowban | `POST /admin/submitters/{public_id}/shadowban`, `POST /admin/ip-hashes/{hash}/shadowban` | Writes keep succeeding but are stored hidden and never count. `purge` hides what was published, and an unban with `restore` publishes it again. Strike removals that rested only on the banned actor's votes are undone |
 | Archive a show | `POST /admin/shows/{show_hash}/archive` | Moves a show's active patterns to `archived`. With `archived: false` it publishes them again where a fresh submission would be accepted |
 
+To ask for a takedown, open an issue with the [takedown request form](https://github.com/ttlequals0/AdSieve/issues/new?template=takedown-request.yml).
 After a takedown, run the public mirror by hand so the text leaves the `data` branch ([Jobs > Public mirror](../jobs/README.md#public-mirror)).
 
 [Back to the README](../README.md)
