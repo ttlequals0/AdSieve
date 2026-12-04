@@ -296,3 +296,50 @@ def test_rollback_without_a_target_says_so_and_does_not_run_wrangler(
 def test_main_requires_an_https_url(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("ADSIEVE_URL", raising=False)
     assert rb.main(["x", "record"]) == 2
+
+
+def live_commands(text: str) -> list[str]:
+    """Lines starting with `::` that GitHub would act on, outside stop-commands regions."""
+    live, token = [], None
+    for line in text.splitlines():
+        if token is None and line.startswith("::stop-commands::"):
+            token = line.removeprefix("::stop-commands::")
+        elif token is not None and line == f"::{token}::":
+            token = None
+        elif token is None and line.startswith("::"):
+            live.append(line)
+    assert token is None
+    return live
+
+
+def test_wrangler_lines_that_look_like_workflow_commands_are_fenced_off(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    hostile = "::add-mask::x\n::error::fake"
+    broken = done(out=hostile, err=hostile, code=1)
+    rb.rollback(TARGET, "https://example.com", "abc", lambda c: broken, lambda u, v: None)
+    rb.cmd_record("https://example.com", None, lambda c: broken, lambda u: HEALTHY, no_sleep)
+    captured = capsys.readouterr()
+    assert "::add-mask::x" in captured.out and "::add-mask::x" in captured.err
+    assert live_commands(captured.out) == [
+        "::error::Rollback command failed, the broken Worker is still live",
+        live_commands(captured.out)[1],
+    ]
+    assert live_commands(captured.out)[1].startswith("::error::Could not read")
+    assert live_commands(captured.err) == []
+
+
+def test_the_error_headline_is_redacted(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "acct-secret-id-1")
+    denied = done(err="x", code=1)
+
+    def read(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        return denied
+
+    monkeypatch.setattr(
+        rb, "read_failure", lambda r, t: RuntimeError("headline acct-secret-id-1\ndetail")
+    )
+    rb.cmd_record("https://example.com", None, read, lambda u: HEALTHY, no_sleep)
+    assert "acct-secret-id-1" not in capsys.readouterr().out

@@ -17,6 +17,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from check_deploy_health import source_version
+from redaction import scrub
 
 ROOT = Path(__file__).resolve().parent.parent
 COMMON_FILE = ROOT / "backend" / "app" / "models" / "common.py"
@@ -138,9 +139,7 @@ def stop(proc: subprocess.Popen[bytes]) -> None:
 def redact(text: str, secrets_in_use: tuple[str, ...] = ()) -> str:
     """Hide the values after `--var` and any literal secret before a log is printed."""
     text = VAR_ARGS.sub(lambda m: VAR_SETTING.sub(r"\1:<redacted>", m.group(0)), text)
-    for secret in secrets_in_use:
-        text = text.replace(secret, "<redacted>")
-    return text
+    return scrub(text, literals=secrets_in_use)
 
 
 def log_tail(path: Path, secrets_in_use: tuple[str, ...] = ()) -> str:

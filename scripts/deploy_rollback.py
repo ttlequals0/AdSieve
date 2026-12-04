@@ -3,11 +3,13 @@
 import argparse
 import json
 import os
+import secrets
 import subprocess
 import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TextIO
 
 from check_deploy_health import fetch_health, wait_for_deploy
 from redaction import scrub
@@ -27,6 +29,15 @@ DOCS_POINTER = (
 Run = Callable[[list[str]], subprocess.CompletedProcess[str]]
 Fetch = Callable[[str], dict[str, object]]
 RETRY_PAUSE_SECONDS = 5.0
+
+
+def print_untrusted(text: str, file: TextIO | None = None) -> None:
+    """Print tool output between stop-commands markers so no line acts as a workflow command."""
+    token = secrets.token_hex(16)
+    out = file or sys.stdout
+    print(f"::stop-commands::{token}", file=out)
+    print(text, file=out)
+    print(f"::{token}::", file=out)
 
 
 @dataclass(frozen=True)
@@ -124,10 +135,9 @@ def rollback(
     done = run(["uv", "run", "pywrangler", "rollback", target.version_id, "--yes", "-m", message])
     if done.returncode:
         keep = (target.version_id,)
-        print(
-            f"::error::Rollback command failed, the broken Worker is still live:\n{scrub(done.stdout, keep)}"
-        )
-        print(scrub(done.stderr, keep), file=sys.stderr)
+        print("::error::Rollback command failed, the broken Worker is still live")
+        print_untrusted(scrub(done.stdout, keep))
+        print_untrusted(scrub(done.stderr, keep), sys.stderr)
         return 1
     reason = wait(base_url, target.app_version)
     if reason is not None:
@@ -160,8 +170,8 @@ def cmd_record(
         return 0
     except RuntimeError as exc:
         headline, _, detail = str(exc).partition("\n")
-        print(f"::error::{headline}")
-        print(detail)
+        print(f"::error::{scrub(headline)}")
+        print_untrusted(detail)
         return 1
     print(f"Rollback target: Worker version {target.version_id}, app {target.app_version}")
     write_outputs(output_path, {"version_id": target.version_id, "app_version": target.app_version})
