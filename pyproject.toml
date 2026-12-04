@@ -1,6 +1,6 @@
 [project]
 name = "adsieve"
-version = "0.3.0"
+version = "0.4.0"
 description = "Community pattern server for MinusPod"
 readme = "README.md"
 license = "MIT"

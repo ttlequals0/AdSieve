@@ -4,7 +4,7 @@ All notable changes to the server are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The API contract
 has its own version, in `contract/README.md`.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-04
 
 ### Added
 
