@@ -239,7 +239,7 @@ written to D1:
 | Category rules | `sponsor`: sponsor required and named in the text. `cross_promo`, `self_promo`: a name required and named, not checked against the sponsor list. `intro`, `outro`, `recap`, `interaction`: no sponsor, show tier only |
 | PII | Consumer-domain email or non-toll-free phone number rejects the pattern |
 | Exact duplicate | Hash of the canonical text is not already published for that sponsor and language. Removed and taken-down text is refused on the hash alone, whatever the sponsor or language, under both stopword modes (`previously_removed`, `taken_down`). Withdrawn text is not refused |
-| Variants | A variant that fails is dropped and the pattern is accepted. A variant needs at least 20 characters after trimming, at least 3 distinct canonical words (6 distinct character chunks for scripts written without spaces), and at least 30 percent of its distinct words occurring in the text, wherever they sit. MinusPod merges variants from several episodes into one pattern, so they differ in wording from the template and position says little. Exact copies collapse into the first, and more than 5 distinct variants on a side refuse the submission. A forbidden character, personal data or a mixed-script word in a variant also refuses it, as it does in the text. The server cannot tell generic speech from ad speech in a variant that is part of the template. The defences are strikes, the client's own check before it cuts, and the admin lock |
+| Variants | A variant that fails is dropped and the pattern is accepted. A variant needs at least 20 characters after trimming, at least 3 distinct canonical words (6 distinct character chunks for scripts written without spaces), and at least 30 percent of its distinct words occurring in the text, wherever they sit. MinusPod merges variants from several episodes into one pattern, so they differ in wording from the template and position says little. Exact copies collapse into the first, and more than 5 distinct variants on a side refuse the submission. A published pattern never holds more than 5 variants on a side. The seed import keeps the first 5 distinct, using the same collapse as the gate (`variants.capped`). A forbidden character, personal data or a mixed-script word in a variant also refuses it, as it does in the text. The server cannot tell generic speech from ad speech in a variant that is part of the template. The defences are strikes, the client's own check before it cuts, and the admin lock |
 | Variant link | A claimed `variant_of` is an active pattern with the same sponsor and language |
 | Tier | All, network, ad platform or show. A network or ad platform ID must be a published, non-retired ad scope |
 
@@ -1026,7 +1026,8 @@ No pattern data stays in the main repository.
   can remove the ones that have gone stale. `scripts/import_seed_patterns.py`
   writes the SQL and contacts nothing; the SQL runs with `pywrangler d1 execute`.
   It is safe to repeat: on a row that exists it fills `canonical_text` and
-  `other_hash` where they are empty and changes nothing else.
+  `other_hash` where they are empty and changes nothing else. It keeps at most
+  5 distinct variants per side, as a submission does, and reports each loss.
 - Deploy order: apply the migrations, then run the seed import again so every
   row has its other-mode hash. A row without it is not republished: restore
   answers 409, a ban or unban skips it, and the similarity signal ignores it.

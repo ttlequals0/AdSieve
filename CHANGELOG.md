@@ -4,6 +4,16 @@ All notable changes to the server are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The API contract
 has its own version, in `contract/README.md`.
 
+## [0.3.0] - 2026-12-03
+
+### Fixed
+
+- The seed import keeps at most 5 distinct variants per side, the same limit a submission gets, and reports how many it dropped for each pattern. Four seeded patterns held 6 to 8 variants on one side, and MinusPod refuses a pattern with more than 5, so those four never imported there.
+
+### Changed
+
+- `intro_variants` and `outro_variants` on a published pattern are limited to 5 items in the contract, now 0.15.1. A pattern that already met the limit looks the same.
+
 ## [0.2.2] - 2026-12-03
 
 ### Changed

@@ -154,8 +154,8 @@ class PublicPattern(ContractModel):
 
     community_id: CommunityId
     text_template: str
-    intro_variants: list[str]
-    outro_variants: list[str]
+    intro_variants: list[str] = Field(max_length=VARIANT_CAP)
+    outro_variants: list[str] = Field(max_length=VARIANT_CAP)
     avg_duration: float | None
     category: Category | None
     sponsor: str | None

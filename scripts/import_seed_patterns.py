@@ -14,6 +14,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 
+from app.services.variants import capped
 from app.utils import shared_rules as rules
 from app.utils.clock import iso
 
@@ -98,6 +99,7 @@ def build_rows(
         "unknown_tags": {},
         "rule_failures": {},
         "duplicates": [],
+        "variants_dropped": {},
         "skipped": [],
     }
     rows: list[dict[str, Any]] = []
@@ -134,13 +136,23 @@ def build_rows(
             report["skipped"].append(cid)
             continue
         seen[key] = cid
+        sides = {
+            k: capped(data.get(k) or [], primary) for k in ("intro_variants", "outro_variants")
+        }
+        lost = {
+            k.split("_")[0]: len(data.get(k) or []) - len(v)
+            for k, v in sides.items()
+            if len(data.get(k) or []) > len(v)
+        }
+        if lost:
+            report["variants_dropped"][cid] = lost
         created = timestamp(data.get("submitted_at"))
         rows.append(
             {
                 "community_id": cid,
                 "text_template": data["text_template"],
-                "intro_variants": json.dumps(data.get("intro_variants") or [], ensure_ascii=False),
-                "outro_variants": json.dumps(data.get("outro_variants") or [], ensure_ascii=False),
+                "intro_variants": json.dumps(sides["intro_variants"], ensure_ascii=False),
+                "outro_variants": json.dumps(sides["outro_variants"], ensure_ascii=False),
                 "avg_duration": data.get("avg_duration"),
                 "category": data.get("category"),
                 "sponsor": sponsor,
