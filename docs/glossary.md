@@ -285,23 +285,23 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 
 ## Terms the app uses for the same things
 
-MinusPod's own docs ([AdSieve (Beta)](https://github.com/ttlequals0/MinusPod/blob/main/docs/adsieve.md) and its glossary) use different words for some server terms. Wording here comes from the current MinusPod checkout.
+MinusPod's own docs ([AdSieve (Beta)](https://github.com/ttlequals0/MinusPod/blob/main/docs/adsieve.md) and its glossary) use different words for some server terms.
 
 | Server term | Words in the MinusPod app |
 |---|---|
-| Pattern, `community_id` | AdSieve pattern. The old bundled set is called community patterns and is deprecated |
+| Pattern, `community_id` | AdSieve pattern. The bundled community set was removed in MinusPod 2.104.1 |
 | Tier | Sharing tier, with the choices Show, Network, Ad platform and All |
-| Instance ID, submitter | The random private ID your instance makes when you choose receive and contribute |
+| Instance ID, submitter | The random private ID your instance makes when you choose Receive and contribute |
 | Reads with no ID, writes with an ID | The consent choice: `Receive patterns`, `Receive and contribute` or `Neither` |
 | No queue; each request is handled as it arrives | Send queue, the app's persistent queue of votes and submissions |
 | Gates, `rejected` | Server validation. The app's Check readiness is a separate local check that sends nothing |
 | Changes feed, `since`, cursor | AdSieve sync, which fetches changes since the last sync |
-| `duplicate` result | Counts as a confirm instead of a new pattern |
-| Vote, downvote | Upvote or downvote an AdSieve pattern. A downvote also turns the pattern off on your instance |
+| `duplicate` result | Counted as an upvote on the existing pattern |
+| Vote, downvote | Upvote or downvote an AdSieve pattern |
 | `remove` change | A pattern the server removes is deleted locally unless you protected it |
 | Admin lock (`locked`) | No app word. Not the app's Protect from sync, which is a local per-pattern setting that keeps a pattern's text and variants through a sync |
 | Archive (show archive) | No app word. Not the app's Archive mode, a per-feed retention setting |
-| Ad scopes lists | The app's built-in scope lists, refreshed from the server by the planned client |
+| Ad scopes lists | The app's built-in scope lists, refreshed from the server at each sync |
 | Mirror | Public mirror |
 
 [Project README](../README.md)

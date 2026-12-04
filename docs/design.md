@@ -1018,7 +1018,7 @@ Migrations are plain SQL in `migrations/`, applied in name order:
 
 `tests/schema_snapshot.json` pins the schema these files produce, for a fresh
 database and for one at 0003 holding the seed patterns, and a test fails when
-either differs. The deployed database is at 0007 and applies 0008. Only databases using the discarded development
+either differs. The deployed database is at 0008. Only databases using the discarded development
 migrations need recreation; the current 0005 schema upgrades in place.
 
 ## Decision: pattern data, mirror and backup
