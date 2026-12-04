@@ -15,7 +15,7 @@ body:
     id: community_ids
     attributes:
       label: Pattern ID or IDs
-      description: One `community_id` per line. In the MinusPod app, click the AdSieve badge on a community pattern to show it; the public mirror's `catalog.json` on the `data` branch lists it for every published pattern.
+      description: One `community_id` per line. In the MinusPod app, the Patterns page shows the AdSieve ID of an AdSieve pattern. The public mirror's `catalog.json` on the `data` branch lists it for every published pattern.
     validations:
       required: true
   - type: input

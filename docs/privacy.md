@@ -40,6 +40,5 @@ Takedown requests are handled through a GitHub issue, using the [takedown reques
 The issue is public, so leave out private information and the full text of the pattern.
 On a valid request the maintainer [removes the pattern](admin-api.md#post-adminpatternscommunity_idremove) with the reason `takedown`, which deletes the text and keeps only a hash.
 The maintainer then runs the [public mirror](../jobs/README.md#public-mirror) by hand so the text leaves the `data` branch.
-Cache and sync timing are as described above.
 
 [Back to the README](../README.md)
