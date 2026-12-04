@@ -2,6 +2,7 @@
 
 What is built, where it lives and what is still open, as of server version 0.3.0 and contract 0.15.1.
 [design.md](design.md) holds the decisions and their reasons. This page holds status only.
+The [glossary](glossary.md) defines the terms used here.
 
 The server is deployed at `adsieve.minuspod.app` on the Cloudflare free tier (Worker, D1 database, custom domain; `workers.dev` and preview URLs are off). Releases are tagged from main: 0.1.0 (first deployed version), 0.2.0, 0.2.2 and 0.3.0. See [CHANGELOG.md](../CHANGELOG.md).
 

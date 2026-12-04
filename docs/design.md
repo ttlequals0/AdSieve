@@ -1,5 +1,7 @@
 # AdSieve, the community pattern server: design
 
+Terms used here are defined in the [glossary](glossary.md).
+
 Status: design agreed and built. The server is deployed. Its read, write and admin routes and its cleanup and repair tasks run.
 The backup, mirror export and dedupe jobs are enabled. Ad scope refresh reports only until the maintainer chooses thresholds.
 MinusPod 2.104.1 ships the client for sync, submission and votes.

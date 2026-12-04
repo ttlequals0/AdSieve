@@ -197,6 +197,8 @@ server minor bump. `CHANGELOG.md` lists each release, and
   version, and what is not.
 - [Design](docs/design.md): every decision and the reason for it, the data
   model, the API, and the build order.
+- [Glossary](docs/glossary.md): the terms used in the server docs, the API and
+  the admin tooling, in plain words.
 - [MinusPod app work, steps 1 and 2](docs/minuspod-app-steps-1-2.md): the
   app-side fixes and groundwork that come before the server.
 
