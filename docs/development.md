@@ -28,6 +28,20 @@ sends every contract fixture to it and compares the answers, and
 afterwards. Both write to the local D1 only. Set `EDGE_CACHE=off` in `.dev.vars` for
 the replay, or cached reads hide the state each fixture sets up.
 
+## Worker smoke test
+
+`uv run python scripts/smoke_worker.py` runs the Worker bundle under
+`pywrangler dev` on a free local port, with a temporary local D1 database and
+generated throwaway secrets (prefixed `smoke-` and masked in the log tail). It checks the health, read and admin routes, then replays
+the contract fixtures. It took 3 minutes 37 seconds on a developer machine, most of it the replay;
+`--no-replay` skips the replay and took 15 seconds with the packages already resolved. It does not touch your
+`.dev.vars` or `.wrangler/state`, needs no Cloudflare credentials, and exits
+non-zero with the dev server log tail when a check fails. `pywrangler` resolves
+the Worker's packages from `pyproject.toml` for the Pyodide runtime, not from
+`uv.lock`, so run it after any dependency change. CI runs `uv run pywrangler sync --force`
+first and checks the resulting `pylock.toml` again in the `lock` job. To compare two locks by hand, run
+`uv run python scripts/compare_lock.py <tested-lock> <synced-lock>`.
+
 The app serves `/health`, `/health/ready`, the `/v1` routes and the `/admin`
 routes. Secrets for local runs go in `.dev.vars`: `IP_HASH_SECRET` and
 `ADMIN_TOKEN` (32 characters or more), and optionally `WEBHOOK_URL` and
