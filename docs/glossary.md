@@ -31,7 +31,7 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 
 **Ad scope** - A published network or ad platform entry with `id`, `name`, `signatures`, `added_in` and `retired`. The `id` is permanent: lowercase letters, digits and underscores, never renamed or reused. Served by `GET /v1/ad-scopes`. [Design > Ad scopes](design.md#decision-ad-scopes)
 
-**Ad scope action** - An admin request to `POST /admin/ad-scopes` with `action` (`add`, `approve`, `retire` or `refresh`), `kind` (`network` or `ad_platform`) and `id`. The answer carries the new `ad_scopes_version` and the entry's `state` (`candidate`, `published` or `retired`). Adding an ad platform publishes it at once; adding a network makes a candidate that waits for `approve`. [Design > Moderation](design.md#decision-moderation)
+**Ad scope action** - An admin request to `POST /admin/ad-scopes` with `action` (`add`, `approve`, `retire` or `refresh`), `kind` (`network` or `ad_platform`) and `id`. The answer carries the new `ad_scopes_version` and the entry's `state` (`candidate`, `published` or `retired`). Adding an ad platform publishes it at once; adding a network makes a candidate that waits for `approve`. [Design > Moderation](design.md#decision-moderation), [Admin API](admin-api.md)
 
 **Ad scopes version** - `ad_scopes_version`, an integer that rises by one when a published list changes. `GET /v1/changes` returns it, so a client fetches `GET /v1/ad-scopes` only when it moves. `published_at` in that answer is the time of the last change. [Design > Ad scopes](design.md#decision-ad-scopes)
 
@@ -39,7 +39,7 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 
 **Admin lock** - The `locked` flag on a pattern. `POST /admin/patterns/{community_id}/lock` sets it, `DELETE` on the same path clears it, and a restore sets it. Strikes cannot remove a locked pattern: downvotes on it are stored but void. The dedupe job never links a locked pattern. See also [Locked pattern](#l). [Design > Moderation](design.md#decision-moderation)
 
-**Admin token** - The bearer token for `/admin` routes, held as the Worker secret `ADMIN_TOKEN` (at least 32 characters) and sent as `Authorization: Bearer <token>`. It is compared in constant time. A missing or wrong token is 401 `unauthorized`. Scheduled jobs read it as `ADSIEVE_ADMIN_TOKEN`. [Jobs](../jobs/README.md)
+**Admin token** - The bearer token for `/admin` routes, held as the Worker secret `ADMIN_TOKEN` (at least 32 characters) and sent as `Authorization: Bearer <token>`. It is compared in constant time. A missing or wrong token is 401 `unauthorized`. Scheduled jobs read it as `ADSIEVE_ADMIN_TOKEN`. [Jobs](../jobs/README.md), [Admin API > Authentication](admin-api.md#authentication)
 
 **Archive (show archive)** - `POST /admin/shows/{show_hash}/archive` with `archived: true` sets a show's active patterns to status `archived`, so they leave the show lookup. `archived: false` resumes only patterns that still pass the stored hash and ban checks. The answer carries `show_hash`, `archived` and `changed`. The scope refresh archives shows with no episode in 12 months. Not the MinusPod app's per-feed Archive mode. [Design > Ad scopes](design.md#decision-ad-scopes)
 
@@ -171,7 +171,7 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 
 **Public submitter ID** - See [Submitter](#s).
 
-**Published** - A pattern is published when its status is `active`: it is in the changes feed (all, network and ad platform tiers) or the show lookup, and in the mirror. Passing the gates publishes at once; there is no approval queue. Hidden, removed and archived patterns are not published. An ad scope is published when its status is `published` rather than `candidate`. [README > Moderation](../README.md#moderation)
+**Published** - A pattern is published when its status is `active`: it is in the changes feed (all, network and ad platform tiers) or the show lookup, and in the mirror. Passing the gates publishes at once; there is no approval queue. Hidden, removed and archived patterns are not published. An ad scope is published when its status is `published` rather than `candidate`. [Moderation](moderation.md)
 
 ## R
 
@@ -281,7 +281,7 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 
 **Withdrawal** - The owner's downvote removes their own pattern at once with reason `withdrawn`, and the text can be submitted again. The exception: when counted strikes from other networks number at least 1 and at least the strike threshold minus one, the vote is an ordinary vote that never counts and the answer says `withdrawn: false`. [Design > Votes and strikes](design.md#decision-votes-and-strikes)
 
-**Worker** - The Cloudflare Worker that runs the FastAPI app, from `backend/entry.py`, the only file that imports the Workers runtime. It serves the API and runs the cron tasks. Backups, the mirror, dedupe and the scope refresh run outside it. [README > Development](../README.md#development)
+**Worker** - The Cloudflare Worker that runs the FastAPI app, from `backend/entry.py`, the only file that imports the Workers runtime. It serves the API and runs the cron tasks. Backups, the mirror, dedupe and the scope refresh run outside it. [Development](development.md)
 
 ## Terms the app uses for the same things
 

@@ -16,7 +16,7 @@ Set these repository variables and secrets before enabling the workflows:
 | Setting | Purpose |
 |---|---|
 | `ADSIEVE_URL` variable | HTTPS address of the deployed Worker |
-| `ADSIEVE_ADMIN_TOKEN` secret | Worker admin token for mirror, dedupe and refresh |
+| `ADSIEVE_ADMIN_TOKEN` secret | Worker admin token for mirror, dedupe and refresh; see [Admin API](../docs/admin-api.md#authentication) |
 | `CLOUDFLARE_ACCOUNT_ID`, `D1_DATABASE_ID` variables | Database to back up |
 | `CLOUDFLARE_API_TOKEN` secret | A token limited to D1 for that account; see "Backup token" |
 | `B2_BUCKET_ID` variable | Private bucket with an expiry rule covering `adsieve/` |
