@@ -65,13 +65,39 @@ def test_page_lists_every_route_and_schema(source: str, target: str) -> None:
         assert f"### {name}\n" in text
 
 
+def github_anchors(markdown: str) -> list[str]:
+    """Heading anchors by GitHub's rule, written from its documented behaviour."""
+    seen: dict[str, int] = {}
+    anchors: list[str] = []
+    fenced = False
+    for line in markdown.splitlines():
+        if line.startswith("```"):
+            fenced = not fenced
+            continue
+        heading = re.match(r"#{1,6} (.+)$", line)
+        if fenced or not heading:
+            continue
+        base = "".join(
+            "-" if c == " " else c
+            for c in heading.group(1).strip().lower()
+            if c.isalnum() or c in " -_"
+        )
+        count = seen.get(base, 0)
+        seen[base] = count + 1
+        anchors.append(base if count == 0 else f"{base}-{count}")
+    return anchors
+
+
+def test_anchor_rule_handles_punctuation_and_repeats() -> None:
+    text = "# GET /admin/submitters/{public_id}\n## Notes\n## Notes\n```\n# skipped\n```\n"
+    assert github_anchors(text) == ["get-adminsubmitterspublic_id", "notes", "notes-1"]
+
+
 @pytest.mark.parametrize(("source", "target"), PAGES)
 def test_in_page_links_resolve(source: str, target: str) -> None:
     text = page(target)
-    anchors = {
-        re.sub(r"[^a-z0-9_ -]", "", h.lower()).replace(" ", "-")
-        for h in re.findall(r"^#+ (.+)$", text, re.M)
-    }
+    anchors = github_anchors(text)
+    assert len(anchors) == len(set(anchors))
     links = set(re.findall(r"\]\(#([^)]+)\)", text))
     assert links
-    assert links <= anchors, links - anchors
+    assert links <= set(anchors), links - set(anchors)
