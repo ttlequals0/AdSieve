@@ -26,11 +26,31 @@ def run_steps() -> list[str]:
 
 def test_deploy_waits_for_checks_and_runs_only_on_enabled_pushes_to_main() -> None:
     job = deploy_job()
-    assert job["needs"] == "checks"
+    assert job["needs"] == ["checks", "smoke"]
     condition = job["if"]
     assert "github.event_name == 'push'" in condition
     assert "github.ref == 'refs/heads/main'" in condition
     assert "vars.ADSIEVE_DEPLOY_ENABLED == 'true'" in condition
+
+
+def test_the_smoke_job_runs_the_worker_on_every_event_without_secrets() -> None:
+    jobs = load()["jobs"]
+    smoke = jobs["smoke"]
+    assert "if" not in smoke
+    assert "scripts/smoke_worker.py" in [s["run"] for s in smoke["steps"] if "run" in s][-1]
+    assert "secrets." not in yaml.safe_dump(smoke)
+    assert "vars." not in yaml.safe_dump(smoke)
+    assert jobs["checks"]["name"] == "Lint, types and tests"
+    assert {"pull_request", "push"} <= set(load()[True])
+
+
+def test_the_deploy_reuses_the_lock_the_smoke_test_resolved() -> None:
+    jobs = load()["jobs"]
+    upload = next(s for s in jobs["smoke"]["steps"] if "upload-artifact" in s.get("uses", ""))
+    download = next(s for s in deploy_job()["steps"] if "download-artifact" in s.get("uses", ""))
+    assert upload["with"]["name"] == download["with"]["name"]
+    assert upload["with"]["path"] == "pylock.toml"
+    assert "refs/heads/main" in upload["if"]
 
 
 def test_steps_run_backup_then_migrations_then_deploy_then_health_check() -> None:
@@ -38,15 +58,31 @@ def test_steps_run_backup_then_migrations_then_deploy_then_health_check() -> Non
         "python -m jobs.backup",
         'D1_DATABASE_ID/" wrangler.toml',
         "d1 migrations apply adsieve --remote",
+        "deploy_rollback.py record",
         "pywrangler deploy",
         "scripts/check_deploy_health.py",
+        "deploy_rollback.py rollback",
     ]
     commands = run_steps()
     positions = [
         next(i for i, command in enumerate(commands) if marker in command) for marker in markers
     ]
     assert positions == sorted(positions)
-    assert len(set(positions)) == 5
+    assert len(set(positions)) == 7
+
+
+def test_rollback_runs_only_after_a_deployed_worker_failed_its_health_check() -> None:
+    steps = deploy_job()["steps"]
+    step = next(s for s in steps if "deploy_rollback.py rollback" in s.get("run", ""))
+    condition = step["if"]
+    assert "failure()" in condition
+    assert "steps.deploy.outcome == 'success'" in condition
+    assert "steps.health.outcome == 'failure'" in condition
+    ids = {s["id"]: s for s in steps if "id" in s}
+    assert "pywrangler deploy" in ids["deploy"]["run"]
+    assert "check_deploy_health" in ids["health"]["run"]
+    assert "steps.previous.outputs.version_id" in step["env"]["PREVIOUS_VERSION_ID"]
+    assert step["env"]["CLOUDFLARE_API_TOKEN"] == "${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}"
 
 
 def test_the_placeholder_database_id_in_wrangler_toml_is_what_the_job_replaces() -> None:
@@ -77,7 +113,7 @@ def test_wrangler_steps_use_the_deploy_token_and_the_backup_uses_its_own() -> No
     for step in steps:
         run = step.get("run", "")
         token = step.get("env", {}).get("CLOUDFLARE_API_TOKEN")
-        if "pywrangler" in run:
+        if "pywrangler" in run or "deploy_rollback" in run:
             assert token == "${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}"
         if "jobs.backup" in run:
             assert token == "${{ secrets.CLOUDFLARE_API_TOKEN }}"

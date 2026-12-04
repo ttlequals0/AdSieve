@@ -1,0 +1,126 @@
+"""scripts/smoke_worker.py checks, with a fake client and no server."""
+
+import importlib.util
+import os
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+spec = importlib.util.spec_from_file_location("smoke_worker", SCRIPTS / "smoke_worker.py")
+assert spec is not None and spec.loader is not None
+smoke = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(smoke)
+
+GOOD = {
+    "/health": (200, {"status": "healthy", "version": "1.2.3", "contract_version": "0.9.0"}),
+    "/health/ready": (200, {"status": "ready", "database": "connected"}),
+    "/v1/changes?since=0&limit=1": (200, {"changes": []}),
+    "/admin/submitters": (401, {"code": "unauthorized"}),
+}
+
+
+def client(**changes: object):  # type: ignore[no-untyped-def]
+    answers = {**GOOD, **changes}
+
+    def get(path: str, headers: dict[str, str]) -> tuple[int, object]:
+        answer = answers[path]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer  # type: ignore[return-value]
+
+    return get
+
+
+def test_a_healthy_worker_passes() -> None:
+    assert smoke.check_routes(client(), "1.2.3", "0.9.0") == []
+
+
+def test_the_incident_500_fails_every_route_and_names_the_status() -> None:
+    broken = dict.fromkeys(GOOD, (500, None))
+    failures = smoke.check_routes(client(**broken), "1.2.3", "0.9.0")
+    assert "GET /health: status 500, expected 200" in failures
+    assert len(failures) == 4
+
+
+def test_a_wrong_version_or_contract_version_fails() -> None:
+    assert smoke.check_routes(client(), "1.2.4", "0.9.0")
+    assert smoke.check_routes(client(), "1.2.3", "0.9.1")
+
+
+def test_an_unready_database_fails() -> None:
+    bad = {"/health/ready": (200, {"status": "ready", "database": "disconnected"})}
+    assert smoke.check_routes(client(**bad), "1.2.3", "0.9.0")
+
+
+def test_an_admin_route_answering_200_without_a_token_fails() -> None:
+    open_admin = {"/admin/submitters": (200, {"submitters": []})}
+    failures = smoke.check_routes(client(**open_admin), "1.2.3", "0.9.0")
+    assert failures == ["GET /admin/submitters: status 200, expected 401"]
+
+
+def test_a_connection_error_is_a_failure_not_a_crash() -> None:
+    down = {"/health": ConnectionResetError("reset")}
+    failures = smoke.check_routes(client(**down), "1.2.3", "0.9.0")
+    assert failures == ["GET /health: ConnectionResetError: reset"]
+
+
+def test_contract_version_is_read_from_the_source() -> None:
+    assert smoke.contract_version().count(".") == 2
+
+
+def test_contract_version_without_a_constant_raises(tmp_path: Path) -> None:
+    path = tmp_path / "common.py"
+    path.write_text("OTHER = 1\n")
+    with pytest.raises(ValueError):
+        smoke.contract_version(path)
+
+
+def test_child_env_drops_cloudflare_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "x")
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "y")
+    monkeypatch.setenv("KEEP_ME", "z")
+    env = smoke.child_env()
+    assert not [k for k in env if k.startswith("CLOUDFLARE_")]
+    assert env["KEEP_ME"] == "z"
+
+
+def test_free_port_is_usable() -> None:
+    assert 1024 < smoke.free_port() < 65536
+
+
+def test_wait_until_ready_reports_an_exited_server() -> None:
+    proc = subprocess.Popen([sys.executable, "-c", "raise SystemExit(3)"])
+    proc.wait()
+    reason = smoke.wait_until_ready(proc, "http://127.0.0.1:1", timeout=5)
+    assert reason == "the dev server exited with code 3"
+
+
+def test_wait_until_ready_times_out_when_nothing_listens() -> None:
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        reason = smoke.wait_until_ready(proc, f"http://127.0.0.1:{smoke.free_port()}", 0.5, 0.1)
+    finally:
+        proc.kill()
+        proc.wait()
+    assert reason is not None and "no answer" in reason
+
+
+def test_stop_kills_the_whole_process_group() -> None:
+    code = "import subprocess,sys,time; subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']); time.sleep(60)"
+    proc = subprocess.Popen([sys.executable, "-c", code], start_new_session=True)
+    smoke.stop(proc)
+    assert proc.poll() is not None
+    with pytest.raises(ProcessLookupError):
+        os.killpg(proc.pid, signal.SIG_DFL)
+
+
+def test_log_tail_keeps_the_last_lines(tmp_path: Path) -> None:
+    path = tmp_path / "log"
+    path.write_text("\n".join(str(i) for i in range(500)))
+    tail = smoke.log_tail(path).splitlines()
+    assert tail[-1] == "499" and len(tail) == smoke.LOG_TAIL_LINES

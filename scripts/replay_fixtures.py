@@ -124,21 +124,24 @@ async def build_state(
     return [s.replace(f"'{WINDOW}'", f"'{today}'") for s in trace.statements], expected
 
 
-def d1_run(name: str, *args: str) -> subprocess.CompletedProcess[str]:
+def d1_run(
+    name: str, *args: str, persist_to: Path | None = None
+) -> subprocess.CompletedProcess[str]:
     """`pywrangler d1 execute <name> --local` with the extra arguments."""
+    where = ["--persist-to", str(persist_to)] if persist_to else []
     return subprocess.run(
-        ["uv", "run", "pywrangler", "d1", "execute", name, "--local", *args],
+        ["uv", "run", "pywrangler", "d1", "execute", name, "--local", *where, *args],
         capture_output=True,
         text=True,
         cwd=ROOT,
     )
 
 
-def d1_execute(name: str, sql: str) -> None:
+def d1_execute(name: str, sql: str, persist_to: Path | None = None) -> None:
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "replay.sql"
         path.write_text(sql)
-        done = d1_run(name, "--file", str(path))
+        done = d1_run(name, "--file", str(path), persist_to=persist_to)
     if done.returncode:
         sys.exit(f"d1 execute failed:\n{(done.stdout + done.stderr)[-1500:]}")
 
@@ -200,6 +203,7 @@ async def main() -> int:
     parser.add_argument("base_url")
     parser.add_argument("--dev-vars", type=Path, default=ROOT / ".dev.vars")
     parser.add_argument("--d1-name", default="adsieve")
+    parser.add_argument("--persist-to", type=Path, help="local D1 directory the Worker uses")
     parser.add_argument("--only", default="", help="substring of operation-status-name")
     args = parser.parse_args()
     settings = read_dev_vars(args.dev_vars)
@@ -214,12 +218,16 @@ async def main() -> int:
             label = f"{entry['operation_id']}-{entry['status']}-{entry['name']}"
             if args.only not in label:
                 continue
+            if entry["operation_id"].startswith("get_health"):
+                skipped.append(label)
+                print(f"SKIPPED {label}: example values, scripts/smoke_worker.py checks health")
+                continue
             if entry["name"] == "no_secret":
                 skipped.append(label)
                 print(f"SKIPPED {label}: needs a Worker started without IP_HASH_SECRET")
                 continue
             statements, expected = await build_state(entry, settings, today)
-            d1_execute(args.d1_name, base + "\n".join(statements) + "\n")
+            d1_execute(args.d1_name, base + "\n".join(statements) + "\n", args.persist_to)
             request = load(entry["request"])
             path = entry["route"].format(**request["path_params"])
             headers = dict(request.get("headers") or {})
