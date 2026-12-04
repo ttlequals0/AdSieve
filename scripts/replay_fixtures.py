@@ -152,7 +152,7 @@ def normalise(entry: dict[str, Any], actual: Any, expected: Any, today: str) -> 
     if not isinstance(actual, dict):
         return expected
     if entry["operation_id"].startswith("get_health"):
-        for key in ("environment", "version", "contract_version"):
+        for key in ("environment", "version"):
             if key in actual:
                 expected[key] = actual[key]  # the fixture holds example values
     if entry["status"] == 201 and "community_id" in actual:
@@ -172,7 +172,6 @@ def check(
     entry: dict[str, Any], response: httpx.Response, expected: dict[str, Any], today: str
 ) -> list[str]:
     problems: list[str] = []
-    health = entry["operation_id"].startswith("get_health")
     if response.status_code != entry["status"]:
         problems.append(
             f"status {response.status_code} != {entry['status']}: {response.text[:200]}"
@@ -183,8 +182,6 @@ def check(
     except ValueError:
         return [f"body is not JSON: {response.text[:200]}"]
     problems += diff(body, normalise(entry, body, expected["body"], today))
-    if health:
-        return problems  # the probes send neither nosniff nor a cache policy
     if response.headers.get("x-content-type-options") != "nosniff":
         problems.append("missing x-content-type-options: nosniff")
     for name, value in expected.get("headers", {}).items():
@@ -194,10 +191,22 @@ def check(
                 problems.append(f"Retry-After {response.headers.get(name)!r}")
         elif response.headers.get(name) != value:
             problems.append(f"header {name}: {response.headers.get(name)!r} != {value!r}")
-    if entry["operation_id"].startswith("get_") and entry["status"] == 200:
+    if entry["operation_id"].startswith("get_health"):
+        if response.headers.get("cache-control") != "no-store":
+            problems.append("cache-control is not no-store")
+    elif entry["operation_id"].startswith("get_") and entry["status"] == 200:
         if not response.headers.get("cache-control", "").startswith("public, max-age="):
             problems.append("cache-control is not public, max-age=")
     return problems
+
+
+def skip_reason(entry: dict[str, Any]) -> str:
+    """Why a fixture cannot be replayed against a normal local Worker, or an empty string."""
+    if entry["operation_id"] == "get_health_ready" and entry["name"] == "not_ready":
+        return "needs a Worker whose database is unreachable"
+    if entry["name"] == "no_secret":
+        return "needs a Worker started without IP_HASH_SECRET"
+    return ""
 
 
 async def chunks() -> AsyncIterator[bytes]:
@@ -225,13 +234,10 @@ async def main() -> int:
             label = f"{entry['operation_id']}-{entry['status']}-{entry['name']}"
             if args.only not in label:
                 continue
-            if entry["name"] == "not_ready":
+            reason = skip_reason(entry)
+            if reason:
                 skipped.append(label)
-                print(f"SKIPPED {label}: needs a Worker whose database is unreachable")
-                continue
-            if entry["name"] == "no_secret":
-                skipped.append(label)
-                print(f"SKIPPED {label}: needs a Worker started without IP_HASH_SECRET")
+                print(f"SKIPPED {label}: {reason}")
                 continue
             statements, expected = await build_state(entry, settings, today)
             d1_execute(args.d1_name, base + "\n".join(statements) + "\n", args.persist_to)

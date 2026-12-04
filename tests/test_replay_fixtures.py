@@ -21,8 +21,13 @@ LIVE = {
 }
 
 
-def response(body: dict[str, str], status: int = 200) -> httpx.Response:
-    return httpx.Response(status, json=body)
+SAFE = {"cache-control": "no-store", "x-content-type-options": "nosniff"}
+
+
+def response(
+    body: dict[str, str], status: int = 200, headers: dict[str, str] | None = None
+) -> httpx.Response:
+    return httpx.Response(status, json=body, headers=SAFE if headers is None else headers)
 
 
 def test_health_fixture_takes_the_running_version_and_environment() -> None:
@@ -42,3 +47,30 @@ def test_a_health_body_that_differs_in_status_still_fails() -> None:
 def test_a_health_response_with_the_wrong_status_code_fails() -> None:
     problems = replay.check(ENTRY, response(LIVE, 500), {"body": LIVE}, "2026-12-04")
     assert problems and problems[0].startswith("status 500")
+
+
+def test_a_different_contract_version_fails() -> None:
+    old = {**LIVE, "contract_version": "0.0.1"}
+    expected = replay.normalise(ENTRY, old, FIXTURE, "2026-12-04")
+    assert expected["contract_version"] == FIXTURE["contract_version"]
+    problems = replay.check(ENTRY, response(old), {"body": expected}, "2026-12-04")
+    assert problems and "contract_version" in problems[0]
+
+
+def test_health_answers_must_carry_the_no_store_and_nosniff_headers() -> None:
+    bare = response(LIVE, headers={})
+    problems = replay.check(ENTRY, bare, {"body": LIVE}, "2026-12-04")
+    assert "missing x-content-type-options: nosniff" in problems
+    assert "cache-control is not no-store" in problems
+    cached = response(LIVE, headers={**SAFE, "cache-control": "public, max-age=60"})
+    assert replay.check(ENTRY, cached, {"body": LIVE}, "2026-12-04") == [
+        "cache-control is not no-store"
+    ]
+
+
+def test_only_the_readiness_route_skips_not_ready() -> None:
+    ready = {"operation_id": "get_health_ready", "name": "not_ready"}
+    other = {"operation_id": "get_changes", "name": "not_ready"}
+    assert "unreachable" in replay.skip_reason(ready)
+    assert replay.skip_reason(other) == ""
+    assert "IP_HASH_SECRET" in replay.skip_reason({"operation_id": "x", "name": "no_secret"})
