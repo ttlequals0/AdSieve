@@ -5,6 +5,8 @@ from pathlib import Path
 
 import yaml
 
+from tests.script_loader import load_script as load_module
+
 WORKFLOW = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "main.yml"
 
 
@@ -24,9 +26,9 @@ def run_steps() -> list[str]:
     return [step["run"] for step in steps if "run" in step]
 
 
-def test_deploy_waits_for_checks_and_runs_only_on_enabled_pushes_to_main() -> None:
+def test_deploy_waits_for_checks_smoke_and_the_lock_check_on_enabled_pushes_to_main() -> None:
     job = deploy_job()
-    assert job["needs"] == ["checks", "smoke"]
+    assert job["needs"] == ["checks", "smoke", "lock"]
     condition = job["if"]
     assert "github.event_name == 'push'" in condition
     assert "github.ref == 'refs/heads/main'" in condition
@@ -44,19 +46,41 @@ def test_the_smoke_job_runs_the_worker_on_every_event_without_secrets() -> None:
     assert {"pull_request", "push"} <= set(load()[True])
 
 
-def test_the_deploy_reuses_the_lock_the_smoke_test_resolved() -> None:
+def test_the_smoke_job_syncs_the_lock_before_it_runs_the_worker_and_always_uploads_it() -> None:
+    steps = load()["jobs"]["smoke"]["steps"]
+    sync = next(i for i, s in enumerate(steps) if "pywrangler sync --force" in s.get("run", ""))
+    smoke = next(i for i, s in enumerate(steps) if "smoke_worker.py" in s.get("run", ""))
+    upload = next(i for i, s in enumerate(steps) if "upload-artifact" in s.get("uses", ""))
+    assert sync < smoke < upload
+    assert "if" not in steps[upload]
+    assert steps[upload]["with"]["path"] == "pylock.toml"
+    assert steps[upload]["with"]["if-no-files-found"] == "error"
+
+
+def test_the_lock_job_runs_on_pull_requests_and_main_without_secrets_after_smoke() -> None:
+    lock = load()["jobs"]["lock"]
+    assert lock["name"] == "Worker lock check"
+    assert lock["needs"] == "smoke"
+    assert "if" not in lock
+    assert "secrets." not in yaml.safe_dump(lock)
+    assert "vars." not in yaml.safe_dump(lock)
+    steps = lock["steps"]
+    download = next(i for i, s in enumerate(steps) if "download-artifact" in s.get("uses", ""))
+    check = next(i for i, s in enumerate(steps) if "compare_lock.py" in s.get("run", ""))
+    command = steps[check]["run"]
+    assert download < check
+    assert command.index("pywrangler sync --force") < command.index("compare_lock.py")
+    assert steps[download]["with"]["name"] == "worker-lock"
+
+
+def test_the_deploy_restores_the_lock_the_smoke_test_ran() -> None:
     jobs = load()["jobs"]
     upload = next(s for s in jobs["smoke"]["steps"] if "upload-artifact" in s.get("uses", ""))
     download = next(s for s in deploy_job()["steps"] if "download-artifact" in s.get("uses", ""))
     assert upload["with"]["name"] == download["with"]["name"]
-    assert upload["with"]["path"] == "pylock.toml"
-    assert "refs/heads/main" in upload["if"]
-    assert upload["with"]["if-no-files-found"] == "error"
-    assert upload["with"]["overwrite"] is True
-    check = next(c for c in run_steps() if "pylock.expected" in c)
-    assert "test -s pylock.toml" in check
-    assert "pywrangler sync --force" in check
-    assert "cmp pylock.toml" in check
+    assert "path" not in download["with"]
+    assert any("test -s pylock.toml" in c for c in run_steps())
+    assert not any("pywrangler sync" in c for c in run_steps())
 
 
 def test_the_lock_check_and_the_rollback_target_run_before_any_production_step() -> None:
@@ -64,17 +88,18 @@ def test_the_lock_check_and_the_rollback_target_run_before_any_production_step()
     first_change = min(
         i for i, c in enumerate(commands) if "jobs.backup" in c or "migrations apply" in c
     )
-    for marker in ("pylock.expected", "deploy_rollback.py record"):
-        assert next(i for i, c in enumerate(commands) if marker in c) < first_change
+    assert (
+        next(i for i, c in enumerate(commands) if "deploy_rollback.py record" in c) < first_change
+    )
     steps = deploy_job()["steps"]
     download = next(i for i, s in enumerate(steps) if "download-artifact" in s.get("uses", ""))
-    check = next(i for i, s in enumerate(steps) if "pylock.expected" in s.get("run", ""))
-    assert download < check
+    restored = next(i for i, s in enumerate(steps) if "test -s pylock.toml" in s.get("run", ""))
+    assert download < restored
 
 
 def test_steps_run_backup_then_migrations_then_deploy_then_health_check() -> None:
     markers = [
-        "pylock.expected",
+        "test -s pylock.toml",
         "deploy_rollback.py record",
         "python -m jobs.backup",
         'D1_DATABASE_ID/" wrangler.toml',
@@ -133,8 +158,8 @@ def test_wrangler_steps_use_the_deploy_token_and_the_backup_uses_its_own() -> No
     for step in steps:
         run = step.get("run", "")
         token = step.get("env", {}).get("CLOUDFLARE_API_TOKEN")
-        if "pylock.expected" in run:
-            assert token is None  # the lock check is local and holds no credentials
+        if "test -s pylock.toml" in run:
+            assert token is None  # the lock restore is local and holds no credentials
         elif "pywrangler" in run or "deploy_rollback" in run:
             assert token == "${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}"
         if "jobs.backup" in run:
@@ -150,3 +175,10 @@ def test_wrangler_toml_stores_no_request_metadata() -> None:
     assert obs["logs"]["invocation_logs"] is False
     assert not obs.get("traces", {}).get("enabled", False)
     assert config["d1_databases"][0]["database_id"] == "00000000-0000-0000-0000-000000000000"
+
+
+def test_the_smoke_job_timeout_exceeds_the_scripts_own_budget_with_headroom() -> None:
+    smoke = load_module("smoke_worker")
+    budget = smoke.MIGRATE_SECONDS + smoke.READY_SECONDS + smoke.REPLAY_SECONDS
+    timeout = load()["jobs"]["smoke"]["timeout-minutes"] * 60
+    assert timeout >= budget + 600  # setup, sync and artifact upload

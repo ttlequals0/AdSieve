@@ -21,6 +21,7 @@ from check_deploy_health import source_version
 ROOT = Path(__file__).resolve().parent.parent
 COMMON_FILE = ROOT / "backend" / "app" / "models" / "common.py"
 D1_NAME = "adsieve"
+MIGRATE_SECONDS = 300.0
 READY_SECONDS = 240.0
 REPLAY_SECONDS = 900.0
 LOG_TAIL_LINES = 60
@@ -170,7 +171,7 @@ def smoke(replay: bool) -> int:
         migrate = run_cli(
             ["uv", "run", "pywrangler", "d1", "migrations", "apply", D1_NAME]
             + ["--local", "--persist-to", str(state)],
-            timeout=300,
+            timeout=MIGRATE_SECONDS,
         )
         if migrate.returncode:
             print(f"local migrations failed:\n{(migrate.stdout + migrate.stderr)[-2000:]}")

@@ -39,7 +39,7 @@ jobs:
   smoke:
     name: Worker smoke test
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -47,19 +47,41 @@ jobs:
           version: ">=0.13.4"
           python-version: "3.14"
       - run: uv sync --locked
+      - name: Resolve the Worker packages into pylock.toml
+        run: uv run pywrangler sync --force
       - run: uv run python scripts/smoke_worker.py
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           name: worker-lock
           path: pylock.toml
           retention-days: 7
           if-no-files-found: error
-          overwrite: true
+
+  lock:
+    name: Worker lock check
+    needs: smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: ">=0.13.4"
+          python-version: "3.14"
+      - run: uv sync --locked
+      - uses: actions/download-artifact@v4
+        with:
+          name: worker-lock
+          path: ${{ runner.temp }}/tested
+      - name: Sync on a fresh runner and compare with the tested lock
+        run: |
+          cp "$RUNNER_TEMP/tested/pylock.toml" pylock.toml
+          uv run pywrangler sync --force
+          uv run python scripts/compare_lock.py "$RUNNER_TEMP/tested/pylock.toml" pylock.toml
 
   deploy:
     name: Back up, migrate, deploy
-    needs: [checks, smoke]
+    needs: [checks, smoke, lock]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ADSIEVE_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -78,12 +100,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: worker-lock
-      - name: Check the tested lock is the one the Worker will bundle
-        run: |
-          test -s pylock.toml
-          cp pylock.toml "$RUNNER_TEMP/pylock.expected"
-          uv run pywrangler sync --force
-          cmp pylock.toml "$RUNNER_TEMP/pylock.expected"
+      - name: Check the tested lock was restored
+        run: test -s pylock.toml
       - name: Record the live Worker version
         id: previous
         run: uv run python scripts/deploy_rollback.py record
