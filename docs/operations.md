@@ -1,7 +1,7 @@
 # Operations
 
 How the server is deployed and kept running: the deploy workflow, the migrations that go with it, the cron triggers, and the jobs that run outside the Worker.
-Secrets are named here and never shown. The detail lives in [jobs/README.md](../jobs/README.md) and [migrations/README.md](../migrations/README.md).
+The detail lives in [jobs/README.md](../jobs/README.md) and [migrations/README.md](../migrations/README.md).
 
 ## Contents
 

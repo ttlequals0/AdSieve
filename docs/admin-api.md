@@ -846,7 +846,7 @@ Errors:
 
 ## Common tasks
 
-Each task is the calls in order. Replace the placeholders in angle brackets with values from the earlier answer.
+Replace the placeholders in angle brackets with values from the earlier answer.
 
 **Review patterns with unknown sponsors.** List them, then remove or lock each one after reading it.
 
