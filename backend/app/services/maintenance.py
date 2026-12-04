@@ -3,17 +3,21 @@ Scheduled cleanup on the Worker's cron triggers. Each task is one bounded batch 
 fits the invocation limits; a backlog drains over later runs.
 """
 
+import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 
-from app.core.database import Database
-from app.services import strikes
+from app.core.database import Database, Row, Statement
+from app.models.common import VARIANT_CAP
+from app.services import strikes, variants
 from app.services.limits import settings_value
 from app.utils.clock import day_window, iso
 
 RETENTION_CRON = "7 * * * *"
 RATE_COUNTERS_CRON = "37 * * * *"
+VARIANT_CAP_CRON = "47 */6 * * *"
+VARIANT_REPAIR_BATCH = 50
 PATTERN_BATCH = 100
 VOTE_BATCH = 500
 RATE_COUNTER_BATCH = 1000
@@ -42,6 +46,7 @@ _PURGE_STEPS = {
         f"FROM votes WHERE hidden = 1 AND hidden_at IS NOT NULL AND hidden_at < {CUTOFF} "
         "ORDER BY hidden_at LIMIT ?3)"
     ),
+    "overflow": f"DELETE FROM pattern_variant_overflow WHERE community_id IN {CANDIDATES}",  # noqa: S608 - interpolates fixed constants only, never input
     "patterns": f"DELETE FROM patterns WHERE community_id IN {CANDIDATES}",  # noqa: S608 - interpolates fixed constants only, never input
     "shows": (
         "DELETE FROM shows WHERE changes() > 0 AND show_hash NOT IN "
@@ -86,9 +91,57 @@ async def purge_rate_counters(
     return results[0].changes
 
 
+OVER_CAP = (
+    "SELECT community_id, source_language, intro_variants, outro_variants FROM patterns "
+    "WHERE json_array_length(intro_variants) > ?1 OR json_array_length(outro_variants) > ?1 "
+    "ORDER BY community_id LIMIT ?2"
+)
+
+
+def _repair_statements(row: Row, now: str) -> list[Statement]:
+    """Back up each over-cap side, store the capped list, then log one upsert for the pattern."""
+    cid = row["community_id"]
+    out: list[Statement] = []
+    for side in ("intro", "outro"):
+        column = f"{side}_variants"
+        original = row[column]
+        items = json.loads(original)
+        if len(items) <= VARIANT_CAP:
+            continue
+        kept = json.dumps(variants.capped(items, row["source_language"]), ensure_ascii=False)
+        out.append(
+            (
+                "INSERT OR IGNORE INTO pattern_variant_overflow (community_id, side, original, repaired_at) "
+                "VALUES (?1, ?2, ?3, ?4)",
+                [cid, side, original, now],
+            )
+        )
+        out.append(
+            (
+                f"UPDATE patterns SET {column} = ?2 WHERE community_id = ?1 AND {column} = ?3",  # noqa: S608 - the column is one of two fixed names
+                [cid, kept, original],
+            )
+        )
+    out.append(
+        strikes.numbered(strikes.log_upsert("community_id = ?1 AND status = 'active'"), [cid, now])
+    )
+    return out
+
+
+async def repair_variant_cap(
+    db: Database, now: datetime, *, limit: int = VARIANT_REPAIR_BATCH
+) -> int:
+    """Cap stored variant lists over VARIANT_CAP, keeping the original in the overflow table."""
+    rows = await db.fetch_all(OVER_CAP, [VARIANT_CAP, limit])
+    for row in rows:
+        await db.batch(_repair_statements(row, iso(now)))
+    return len(rows)
+
+
 TASKS: dict[str, Callable[[Database, datetime], Awaitable[object]]] = {
     RETENTION_CRON: purge_hidden,
     RATE_COUNTERS_CRON: purge_rate_counters,
+    VARIANT_CAP_CRON: repair_variant_cap,
 }
 
 

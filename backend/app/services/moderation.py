@@ -36,6 +36,10 @@ TAKEDOWN_ROWS_SQL = (
     "removal_reason = 'takedown', removed_at = ?2, removal_note = ?3, text_template = '', "
     "intro_variants = '[]', outro_variants = '[]', canonical_text = NULL WHERE " + SAME_HASH
 )
+TAKEDOWN_OVERFLOW_SQL = (
+    "DELETE FROM pattern_variant_overflow WHERE community_id IN "  # noqa: S608 - interpolates fixed constants only, never input
+    "(SELECT community_id FROM patterns WHERE " + SAME_HASH + ")"
+)
 TAKEDOWN_LOG_SQL = strikes.log_change("remove", "status = 'removed' AND " + SAME_HASH)
 # A restore (?1 ID, ?2 now) acts on a removed pattern a fresh submission of its text would be
 # accepted for. Every statement before RESTORE_SQL tests that state, since RESTORE_SQL changes it.
@@ -185,6 +189,7 @@ async def remove_pattern(
         statements = [
             strikes.numbered(TAKEDOWN_HASH_SQL, note),
             strikes.numbered(TAKEDOWN_ROWS_SQL, note),
+            strikes.numbered(TAKEDOWN_OVERFLOW_SQL, note),
             strikes.numbered(TAKEDOWN_LOG_SQL, note),
         ]
     elif row["status"] == "hidden":

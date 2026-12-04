@@ -151,6 +151,7 @@ The Worker runs the bounded housekeeping deletes on cron triggers in
 |---|---|
 | `7 * * * *` | Deletes up to 100 hidden patterns older than `hidden_retention_days` (90) with their votes, change rows and links, and up to 500 hidden votes past the same age. Deleting a logged removal raises `changes_floor` to its sequence number |
 | `37 * * * *` | Deletes up to 1000 `rate_counters` rows from days before today |
+| `47 */6 * * *` | Caps up to 50 patterns whose stored variants are over 5 on a side. It saves the original list in `pattern_variant_overflow` and logs a change so clients receive the pattern again. It does nothing once no row is over the limit |
 
 A backlog drains over later runs. The expressions in `wrangler.toml` must match
 the ones in the module; a test checks it.

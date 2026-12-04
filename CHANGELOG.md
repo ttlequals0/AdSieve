@@ -9,6 +9,7 @@ has its own version, in `contract/README.md`.
 ### Fixed
 
 - The seed import keeps at most 5 distinct variants per side, the same limit a submission gets, and reports how many it dropped for each pattern. Four seeded patterns held 6 to 8 variants on one side, and MinusPod refuses a pattern with more than 5, so those four never imported there.
+- A repair task caps those patterns in the catalog. It runs every six hours and acts only on rows over the limit. It keeps the first 5 distinct variants of a side, saves the original list in the new table `pattern_variant_overflow` first, and logs the pattern in the changes feed again, so a client that already skipped it receives it. A takedown or the retention purge deletes the saved copy with the pattern.
 
 ### Changed
 

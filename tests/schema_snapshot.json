@@ -384,6 +384,36 @@
     0
    ]
   ],
+  "pattern_variant_overflow": [
+   [
+    "community_id",
+    "TEXT",
+    1,
+    null,
+    1
+   ],
+   [
+    "side",
+    "TEXT",
+    1,
+    null,
+    2
+   ],
+   [
+    "original",
+    "TEXT",
+    1,
+    null,
+    0
+   ],
+   [
+    "repaired_at",
+    "TEXT",
+    1,
+    null,
+    0
+   ]
+  ],
   "patterns": [
    [
     "community_id",

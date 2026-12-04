@@ -146,7 +146,7 @@ sets; add it by hand when you call a local server with curl.
 On a Worker, variables and secrets arrive on the `env` object, not in
 `os.environ`, so the app reads its settings from there. When `ENVIRONMENT` is
 `production`, or a Worker has none set, `/docs`, `/redoc` and `/openapi.json`
-answer 404. `wrangler.toml` registers two cron triggers for the cleanup tasks
+answer 404. `wrangler.toml` registers three cron triggers for the cleanup and repair tasks
 in `backend/app/services/maintenance.py`.
 
 The three public read routes use the Workers Cache API through a runtime seam.

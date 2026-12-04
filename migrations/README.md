@@ -3,9 +3,10 @@
 Plain SQL files for D1, applied in name order: `0001_identity_and_scopes.sql`,
 `0002_patterns_and_changes.sql`, `0003_votes_and_rate_limits.sql`,
 `0004_seed_ad_scopes.sql`, `0005_writer_columns_and_indexes.sql`,
-`0006_published_duplicate_index.sql` and `0007_seed_scopes_published_at.sql`.
+`0006_published_duplicate_index.sql`, `0007_seed_scopes_published_at.sql` and
+`0008_pattern_variant_overflow.sql`.
 
-The deployed database is at 0006 and applies 0007. Databases
+The deployed database is at 0007 and applies 0008. Databases
 using the discarded 0004 to 0010 development sequence must be recreated.
 A database using the current 0004 and 0005 files applies 0006 in place.
 Migration 0006 restricts duplicate uniqueness to active and archived rows, so
@@ -13,6 +14,8 @@ a takedown can erase text that was withdrawn and resubmitted.
 Migration 0007 replaces the epoch placeholder in `ad_scopes_published_at`
 with the seed publish date, 2026-12-02. It touches no other row, and leaves a time an admin
 scope action has already set.
+Migration 0008 adds `pattern_variant_overflow`, where the variant-cap repair
+saves the original list before it caps a row. It touches no existing table.
 `tests/schema_snapshot.json` pins the schema they produce, for a fresh database and for one at 0003
 holding the seed patterns.
 
