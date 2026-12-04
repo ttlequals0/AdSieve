@@ -1,15 +1,12 @@
 """scripts/check_deploy_health.py with a fake fetch, so no network is used."""
 
-import importlib.util
 from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "check_deploy_health.py"
-spec = importlib.util.spec_from_file_location("check_deploy_health", SCRIPT)
-assert spec is not None and spec.loader is not None
-health = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(health)
+from tests.script_loader import load_script
+
+health = load_script("check_deploy_health")
 
 
 class Answers:

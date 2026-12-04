@@ -4,6 +4,20 @@ All notable changes to the server are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The API contract
 has its own version, in `contract/README.md`.
 
+## [0.4.2] - 2026-12-04
+
+### Added
+
+- A `smoke` CI job runs the Worker locally under `pywrangler dev` on every pull request and push to main, with a local D1 database. It checks `/health`, `/health/ready`, a database read, a 401 on an admin route and the contract fixtures, and the deploy job waits for it. The 0.4.0 failure, a package pair that works on CPython and fails in the Worker, would have stopped here.
+- A `Worker lock check` CI job also runs on every pull request and push to main. It syncs the Worker packages again on a fresh runner and compares the result with the `pylock.toml` the smoke test ran. A difference fails the job and names the packages. The deploy job waits for it and bundles the Worker from that lock.
+- The deploy job records the live Worker version before it backs up or migrates. If it cannot read the deployment, it fails with a message that says nothing in production changed and where the deploy token requirements are listed. Wrangler output in that message is redacted.
+- A failed post-deploy health check rolls the Worker back to the version that was live before the deploy and checks that it reports the earlier version. The job still ends as failed. Migrations are not rolled back.
+
+### Fixed
+
+- `/health` and `/health/ready` now send `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`, like every other route, on both the 200 and the 503 answer. The response bodies are unchanged.
+- `scripts/replay_fixtures.py` stopped on the health fixtures because it tried to seed ad scope data for them. It now replays them against the running version and environment, skips the one that needs an unreachable database, and takes `--persist-to` to use a chosen local D1 directory.
+
 ## [0.4.1] - 2026-12-04
 
 ### Fixed

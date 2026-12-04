@@ -7,6 +7,7 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 import re
 import statistics
 import subprocess
@@ -14,7 +15,7 @@ import sys
 import tempfile
 import time
 from collections import defaultdict
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -42,6 +43,14 @@ from app.main import app  # noqa: E402
 
 WRITES = re.compile(r"^\s*(INSERT|UPDATE|DELETE|REPLACE)\b", re.IGNORECASE)
 SKIP_TABLES = ("sqlite_sequence", "d1_migrations", "_cf_KV", "schema_migrations")
+
+
+ENV_VARS = ("ENVIRONMENT", "ADMIN_TOKEN", "IP_HASH_SECRET", "EDGE_CACHE")
+
+
+def read_env_vars(env: Mapping[str, str] = os.environ) -> Settings:
+    """Read the Worker settings from the environment instead of a dev-vars file."""
+    return Settings.from_env({k: env[k] for k in ENV_VARS if k in env})
 
 
 def read_dev_vars(path: Path) -> Settings:
@@ -116,7 +125,7 @@ async def build_state(
                     await seed_admin(db, entry)
             elif entry["status"] == 410:
                 await seed.set_setting(db, "changes_floor", str(expected["body"]["oldest_seq"]))
-            elif entry["status"] == 200:
+            elif entry["status"] == 200 and not op.startswith("get_health"):
                 await seed_for(db, entry, request, expected["body"])
     finally:
         app.dependency_overrides.clear()
@@ -124,21 +133,24 @@ async def build_state(
     return [s.replace(f"'{WINDOW}'", f"'{today}'") for s in trace.statements], expected
 
 
-def d1_run(name: str, *args: str) -> subprocess.CompletedProcess[str]:
+def d1_run(
+    name: str, *args: str, persist_to: Path | None = None
+) -> subprocess.CompletedProcess[str]:
     """`pywrangler d1 execute <name> --local` with the extra arguments."""
+    where = ["--persist-to", str(persist_to)] if persist_to else []
     return subprocess.run(
-        ["uv", "run", "pywrangler", "d1", "execute", name, "--local", *args],
+        ["uv", "run", "pywrangler", "d1", "execute", name, "--local", *where, *args],
         capture_output=True,
         text=True,
         cwd=ROOT,
     )
 
 
-def d1_execute(name: str, sql: str) -> None:
+def d1_execute(name: str, sql: str, persist_to: Path | None = None) -> None:
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "replay.sql"
         path.write_text(sql)
-        done = d1_run(name, "--file", str(path))
+        done = d1_run(name, "--file", str(path), persist_to=persist_to)
     if done.returncode:
         sys.exit(f"d1 execute failed:\n{(done.stdout + done.stderr)[-1500:]}")
 
@@ -148,6 +160,10 @@ def normalise(entry: dict[str, Any], actual: Any, expected: Any, today: str) -> 
     expected = json.loads(json.dumps(expected))
     if not isinstance(actual, dict):
         return expected
+    if entry["operation_id"].startswith("get_health"):
+        for key in ("environment", "version"):
+            if key in actual:
+                expected[key] = actual[key]  # the fixture holds example values
     if entry["status"] == 201 and "community_id" in actual:
         expected["community_id"] = actual["community_id"]
     if expected.get("code") == "rate_limited" and "retry_at" in actual:
@@ -184,10 +200,22 @@ def check(
                 problems.append(f"Retry-After {response.headers.get(name)!r}")
         elif response.headers.get(name) != value:
             problems.append(f"header {name}: {response.headers.get(name)!r} != {value!r}")
-    if entry["operation_id"].startswith("get_") and entry["status"] == 200:
+    if entry["operation_id"].startswith("get_health"):
+        if response.headers.get("cache-control") != "no-store":
+            problems.append("cache-control is not no-store")
+    elif entry["operation_id"].startswith("get_") and entry["status"] == 200:
         if not response.headers.get("cache-control", "").startswith("public, max-age="):
             problems.append("cache-control is not public, max-age=")
     return problems
+
+
+def skip_reason(entry: dict[str, Any]) -> str:
+    """Why a fixture cannot be replayed against a normal local Worker, or an empty string."""
+    if entry["operation_id"] == "get_health_ready" and entry["name"] == "not_ready":
+        return "needs a Worker whose database is unreachable"
+    if entry["name"] == "no_secret":
+        return "needs a Worker started without IP_HASH_SECRET"
+    return ""
 
 
 async def chunks() -> AsyncIterator[bytes]:
@@ -199,10 +227,12 @@ async def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("base_url")
     parser.add_argument("--dev-vars", type=Path, default=ROOT / ".dev.vars")
+    parser.add_argument("--vars-from-env", action="store_true", help="read the settings from env")
     parser.add_argument("--d1-name", default="adsieve")
+    parser.add_argument("--persist-to", type=Path, help="local D1 directory the Worker uses")
     parser.add_argument("--only", default="", help="substring of operation-status-name")
     args = parser.parse_args()
-    settings = read_dev_vars(args.dev_vars)
+    settings = read_env_vars() if args.vars_from_env else read_dev_vars(args.dev_vars)
     today = datetime.now(UTC).strftime("%Y-%m-%d")
     base = await baseline_sql()
     passed, failed, skipped = 0, [], []
@@ -214,12 +244,13 @@ async def main() -> int:
             label = f"{entry['operation_id']}-{entry['status']}-{entry['name']}"
             if args.only not in label:
                 continue
-            if entry["name"] == "no_secret":
+            reason = skip_reason(entry)
+            if reason:
                 skipped.append(label)
-                print(f"SKIPPED {label}: needs a Worker started without IP_HASH_SECRET")
+                print(f"SKIPPED {label}: {reason}")
                 continue
             statements, expected = await build_state(entry, settings, today)
-            d1_execute(args.d1_name, base + "\n".join(statements) + "\n")
+            d1_execute(args.d1_name, base + "\n".join(statements) + "\n", args.persist_to)
             request = load(entry["request"])
             path = entry["route"].format(**request["path_params"])
             headers = dict(request.get("headers") or {})

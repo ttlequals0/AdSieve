@@ -9,6 +9,8 @@ import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
+from redaction import scrub
+
 VERSION_FILE = Path(__file__).resolve().parent.parent / "backend" / "app" / "version.py"
 ATTEMPTS = 12
 DELAY_SECONDS = 10.0
@@ -68,7 +70,7 @@ def main(argv: list[str]) -> int:
     expected = source_version()
     reason = wait_for_deploy(argv[1], expected)
     if reason is not None:
-        print(f"deploy health check failed: {reason}", file=sys.stderr)
+        print(f"deploy health check failed: {scrub(reason)}", file=sys.stderr)
         return 1
     print(f"healthy at version {expected}")
     return 0

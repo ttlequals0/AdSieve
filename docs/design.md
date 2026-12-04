@@ -1349,6 +1349,53 @@ server minor bump.
 `CHANGELOG.md` lists each release, and
 `scripts/publish_release.sh <version>` tags it from main.
 
+## Decision: deploy safety
+
+A pull request and a push to main run the Worker locally before anything is
+deployed, and a deploy whose health check fails is rolled back by the workflow.
+
+- **Worker smoke test.** `scripts/smoke_worker.py` runs the bundle under
+  `pywrangler dev` and checks health, a database read, an admin 401 and the
+  contract fixtures. The `smoke` job runs `pywrangler sync --force` first, so
+  the test runs the bundle built from the `pylock.toml` that sync wrote, and it
+  saves that file. The `lock` job ("Worker lock check") runs the same sync on a
+  fresh runner with the saved lock in place and requires the result to be
+  byte-identical. It runs on pull requests as well as main, so the
+  reproduction is tested before a merge. The `deploy` job needs `checks`,
+  `smoke` and `lock`, restores the same lock and fails before any production
+  step if it is missing, empty or changed by a second sync. A sync keeps the
+  versions in an existing `pylock.toml`, and two syncs in fresh copies gave
+  identical bytes.
+- **Not covered.** The smoke test migrates an empty local database and uses
+  throwaway secrets and a local D1, so it does not see production data or
+  migration history, real secrets and bindings, Cloudflare upload limits such
+  as bundle size and startup time, routes and custom domains, or scheduled
+  handlers. It runs with the edge cache off (`EDGE_CACHE=off`). The route
+  check sends no admin token, so it sees only the 401.
+- **Automatic rollback.** The deploy job records the live Worker version
+  before it backs up or migrates, and fails there, with production untouched,
+  if it cannot read the deployment status or its output. The error says what was
+  read, that nothing changed and where the token requirements are listed, and
+  wrangler output in it is redacted. When the health check fails it rolls back to that version
+  with `pywrangler rollback`, checks `/health` again for the earlier app version
+  and still ends as failed. Migrations are not rolled back: they are additive
+  and run first, so the earlier Worker works against the migrated schema.
+- **Why.** The Worker bundle resolves from `pyproject.toml`, not `uv.lock`. A
+  newer FastAPI and OpenTelemetry API passed every test on CPython and answered
+  every request with a 500 on the Workers runtime. That Worker stayed
+  live until a fix was merged.
+
+Rejected:
+- **Pin every transitive package in `pyproject.toml`.** The smoke test runs
+  the bundle the saved lock describes, so it catches any package that breaks. Pins for packages the app does not import need
+  upkeep and hold back security updates.
+- **Commit `pylock.toml`.** `pywrangler` generates it for the Pyodide runtime,
+  and a committed copy would be one more file to update by hand.
+- **A staged rollout with `wrangler versions deploy`.** One Worker with a few
+  requests an hour gains nothing from a gradual split.
+- **Rolling migrations back.** A down migration can lose data. A destructive
+  change already takes two releases.
+
 ## Decision: two contract documents
 
 The contract is two generated documents. `contract/openapi.json`

@@ -3,7 +3,7 @@ Tests for health check endpoints.
 """
 
 import pytest
-from httpx import AsyncClient
+from httpx import AsyncClient, Response
 
 from app.models.common import CONTRACT_VERSION
 
@@ -27,6 +27,19 @@ async def test_readiness_check(client: AsyncClient) -> None:
     data = response.json()
     assert data["status"] == "ready"
     assert data["database"] == "connected"
+
+
+def assert_uncached(response: Response) -> None:
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
+
+
+async def test_health_is_not_cacheable(client: AsyncClient) -> None:
+    assert_uncached(await client.get("/health"))
+
+
+async def test_readiness_is_not_cacheable_when_ready(client: AsyncClient) -> None:
+    assert_uncached(await client.get("/health/ready"))
 
 
 async def test_unknown_route_is_404(client: AsyncClient) -> None:
@@ -54,6 +67,7 @@ async def test_readiness_failure_does_not_leak_the_error_text(
     app.dependency_overrides[get_db] = override
     response = await client.get("/health/ready")
     assert response.status_code == 503
+    assert_uncached(response)
     data = response.json()
     assert data == {
         "status": "not_ready",
