@@ -69,9 +69,9 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 
 **Confirm** - An upvote. A duplicate submission counts as one on the existing pattern. An upvote refreshes `last_confirmed_at` at most once every 24 hours per pattern, and upvotes count once per network. See [Vote](#v). [Design > Votes and strikes](design.md#decision-votes-and-strikes)
 
-**Contract** - The generated `contract/openapi.json` plus request and response fixtures for every route, tested in this repository and in MinusPod. It is regenerated, never edited by hand. The server refuses unknown request fields; clients ignore unknown response fields. [Contract](../contract/README.md)
+**Contract** - Two generated documents plus request and response fixtures for every route: the client contract `contract/openapi.json` (the routes a MinusPod instance calls) and the admin contract `contract/admin-openapi.json` (the routes the admin router guards). MinusPod tests against the client contract; the admin contract is tested here. Both are regenerated, never edited by hand. The server refuses unknown request fields; clients ignore unknown response fields. [Contract](../contract/README.md)
 
-**Contract version** - `CONTRACT_VERSION` in `backend/app/models/common.py`, also `info.version` in `openapi.json`, returned as `contract_version` by `GET /health` and `GET /health/ready`. A client that sees a different major or minor number than it pinned keeps reading but pauses submissions and votes. [Contract > Checking the contract version](../contract/README.md#checking-the-contract-version)
+**Contract version** - `CONTRACT_VERSION` in `backend/app/models/common.py`, also `info.version` in `openapi.json`, returned as `contract_version` by `GET /health` and `GET /health/ready`. A client that sees a different major or minor number than it pinned keeps reading but pauses submissions and votes. The admin contract has its own number, `ADMIN_CONTRACT_VERSION`, which no health route reports and no client checks. [Contract > Checking the contract version](../contract/README.md#checking-the-contract-version)
 
 **Counted strike** - A downvote that counts toward removal: `counted_strikes` on an admin pattern, `counted` on a vote. It counts when its submitter is not shadowbanned, its IP hash is not banned, it is not the owner's own vote, it is not void, and it has the lowest submitter ID among the eligible downvotes from one network. One network therefore gives one strike. Counts are recomputed on every vote, ban, unban and restore, and strikes never expire. [Design > Votes and strikes](design.md#decision-votes-and-strikes)
 
@@ -143,7 +143,7 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 
 ## M
 
-**Migration** - A plain SQL file in `migrations/`, applied in name order (0001 to 0008). Migrations are additive and run before the new Worker code on deploy; a destructive change takes two releases, and nothing is rolled back. [Migrations > Deploy order](../migrations/README.md#deploy-order)
+**Migration** - A plain SQL file in `migrations/`, applied in name order (0001 to 0009). Migrations are additive and run before the new Worker code on deploy; a destructive change takes two releases, and nothing is rolled back. [Migrations > Deploy order](../migrations/README.md#deploy-order)
 
 **Mirror** - A public copy of the catalog on the `data` branch of the server repository, as `catalog.json` (`format_version`, `generated_at`, `patterns`). It runs daily at 06:23 UTC and replaces the branch with one root commit. It holds active patterns only, with no writer IDs, IP hashes or moderation details. After a takedown, run it by hand. [Jobs > Public mirror](../jobs/README.md#public-mirror)
 

@@ -1,6 +1,6 @@
 # Implementation status
 
-What is built, where it lives and what is still open, as of server version 0.3.0 and contract 0.15.1.
+What is built, where it lives and what is still open, as of server version 0.3.0, client contract 0.15.2 and admin contract 0.2.0.
 [design.md](design.md) holds the decisions and their reasons. This page holds status only.
 The [glossary](glossary.md) defines the terms used here.
 
@@ -16,18 +16,20 @@ The server is deployed at `adsieve.minuspod.app` on the Cloudflare free tier (Wo
 | Variant cap | A published pattern holds at most 5 distinct variants per side. The submission gate uses `collapse_duplicates`, and the seed import and the scheduled repair use `capped`. The repair touches every pattern that still holds text (strike-removed, admin-removed and shadowbanned ones too, never a taken-down one), saves each original list in `pattern_variant_overflow` for `hidden_retention_days` (90 by default), and does nothing once the catalog is clean | `backend/app/utils/variant_rules.py`, `backend/app/services/maintenance.py`; `maxItems: 5` in the contract | 0.3.0 | |
 | Votes and strikes | Up and down votes, counted strikes (one per network, three remove a pattern), withdrawal by the submitter, locked restored patterns | `POST /v1/patterns/{community_id}/vote`; `backend/app/services/voting.py`, `strikes.py` | 0.1.0, withdrawal oracle closed 0.2.1 | |
 | Abuse limits | Daily caps per submitter and per network (`settings` table, changeable without a deploy), 1000 attempts per network per day, 429 with `Retry-After`, shadowban answers that look normal | `backend/app/services/rate_limits.py`, `shadowban.py`, `limits.py` | 0.1.0 | |
-| Moderation | Admin list, remove, restore, lock, unlock, link, takedown (text erased, hash kept), submitter detail, shadowban of an instance or an IP hash, show archive, ad scope actions. Maintainer webhook notifications | `/admin/*`; `backend/app/api/admin/`, `backend/app/services/moderation.py`, `notifications.py` | 0.1.0 | The takedown contact address is not published |
+| Moderation | Admin list, remove, restore, lock, unlock, link, takedown (text erased, hash kept), submitter list and detail, shadowban of an instance or an IP hash, show archive, ad scope actions. Maintainer webhook notifications | `/admin/*`; `backend/app/api/admin/`, `backend/app/services/moderation.py`, `notifications.py` | 0.1.0 | The takedown contact address is not published |
 | Ad scopes | 16 networks and 10 ad platforms seeded from MinusPod's lists, admin actions to publish and change them | `migrations/0004_seed_ad_scopes.sql`, `GET /v1/ad-scopes`, `/admin/ad-scopes` | 0.1.0, publish time fixed 0.2.0 | |
 | Seed import | The 197 bundled patterns import as SQL with the language stated; safe to repeat; variants capped at 5 per side with each loss reported | `scripts/import_seed_patterns.py` | 0.1.0, cap 0.3.0 | |
 | Cron cleanup | Hourly purge of hidden patterns and hidden votes past 90 days (a deleted removal raises the changes floor), hourly purge of old rate counters, variant cap repair every six hours | `backend/app/services/maintenance.py`, `wrangler.toml` | 0.1.0, repair 0.3.0 | |
 | Jobs outside the Worker | Daily database backup to a private B2 bucket, daily catalog mirror to the `data` branch, daily dedupe, weekly Podcast Index scope refresh. The workflows are enabled and the backup, mirror and dedupe have run | `jobs/`, `.github/workflows/` | 0.1.0 | The scope refresh has not run: it needs `SCOPE_MINIMUM`, a grouping choice and `REFRESH_APPLY` before it changes anything |
 | Deploy | A push to main, after CI, backs up the database, applies pending migrations, deploys the Worker and checks `/health` reports the new version. Enabled | `.github/workflows/main.yml`, `scripts/check_deploy_health.py` | 0.2.0 | |
 | Observability | App log lines kept, per-request invocation logs off (no stored headers or client addresses), traces off | `wrangler.toml` | 0.2.2 | |
-| Contract | Generated `contract/openapi.json` with request and response fixtures for every route, tested in both repositories. Contract 0.15.1 | `contract/`, `tests/test_contract.py` | 0.1.0 | |
+| Contract | Two generated documents with request and response fixtures for every route: `contract/openapi.json` for the routes a client calls (tested in both repositories, version 0.15.2) and `contract/admin-openapi.json` for the `/admin` routes (version 0.2.0, tested here). Readable pages are generated from both | `contract/`, `docs/api-reference.md`, `docs/admin-api-reference.md`, `tests/test_contract.py` | 0.1.0 | |
 | Repository rules | The default branch is protected by a ruleset: no deletion, no force push, a pull request is required and the check `Lint, types and tests` must pass | GitHub repository ruleset `default` | | |
-| Migrations | 0001 to 0008, additive, applied before the new Worker code | `migrations/` | 0.1.0 | |
+| Migrations | 0001 to 0009, additive, applied before the new Worker code | `migrations/` | 0.1.0 | |
 
 Not built on the server: the CPU measurement on the free tier that the design lists first in the build order, the takedown contact address, and the platform candidates for the scope refresh beyond `jobs/platform-candidates.json`.
+
+Measured CPU, on CPython 3.14 with SQLite on a developer machine, not on the Worker: `GET /admin/submitters` takes about 1.2 ms unfiltered and about 1.5 ms with `shadowbanned=true`. That is for a page of 200 over 2,000 submitters, 20,000 patterns and 50,000 votes: the median of 200 runs of the query and JSON encoding in `scripts/bench_submitters.py`. The 10 ms free-tier fit is expected but not yet measured on the deployed runtime.
 
 ## MinusPod app
 

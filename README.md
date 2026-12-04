@@ -25,7 +25,9 @@ is built and what is not, with the version each piece arrived in.
 |---|---|
 | [How it works](docs/how-it-works.md) | The submit, publish, sync and vote flow, and the four tiers |
 | [API](docs/api.md) | The public routes, the edge cache and the write limits |
+| [API reference](docs/api-reference.md) | Every public route, parameter, response and schema, generated from the contract |
 | [Admin API](docs/admin-api.md) | The `/admin` routes with curl requests and responses |
+| [Admin API reference](docs/admin-api-reference.md) | Every `/admin` route, parameter, response and schema, generated from the admin contract |
 | [Moderation](docs/moderation.md) | What votes do on their own and what an operator can do |
 | [Privacy and retention](docs/privacy.md) | What the server stores, for how long, and takedown requests |
 | [Development](docs/development.md) | Layout, local settings, and the versioning rules |
@@ -33,7 +35,7 @@ is built and what is not, with the version each piece arrived in.
 | [Implementation status](docs/status.md) | What is built, where, since which version, and what is not |
 | [Design](docs/design.md) | Every decision and the reason for it, the data model, the API, and the build order |
 | [Glossary](docs/glossary.md) | The terms used in the server docs, the API and the admin tooling, in plain words |
-| [Contract](contract/README.md) | The OpenAPI document and fixtures shared with MinusPod, and the contract version check |
+| [Contract](contract/README.md) | The client and admin OpenAPI documents, the fixtures shared with MinusPod, and the contract version check |
 | [Scheduled jobs](jobs/README.md) | Backup and restore, the public mirror, dedupe, the scope refresh and the Worker cron tasks |
 | [Migrations](migrations/README.md) | The D1 schema files, seed data and deploy order |
 | [MinusPod app work, steps 1 and 2](docs/minuspod-app-steps-1-2.md) | The app-side fixes and groundwork that come before the server |

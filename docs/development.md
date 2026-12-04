@@ -15,7 +15,7 @@ backend/
   entry.py        Worker entry point
   app/            FastAPI app: api/, core/, models/, services/, utils/
 migrations/       SQL files for D1
-contract/         OpenAPI document and fixtures
+contract/         Client and admin OpenAPI documents and fixtures
 tests/            pytest suite and shared-rules vectors
 jobs/             scheduled jobs that run outside the Worker
 docs/
@@ -39,14 +39,31 @@ On a Worker, variables and secrets arrive on the `env` object, not in
 `production`, or a Worker has none set, `/docs`, `/redoc` and `/openapi.json`
 answer 404.
 
+## Contract and reference pages
+
+The contract documents and the readable reference pages are generated, never
+edited by hand. After you change a route or a model, regenerate, then edit the
+fixtures and bump the version of the document the route is in:
+
+```bash
+uv run python scripts/generate_openapi.py          # contract/openapi.json and contract/admin-openapi.json
+uv run python scripts/generate_api_reference.py    # docs/api-reference.md and docs/admin-api-reference.md
+```
+
+Add `--check` to either script to fail when its output is out of date.
+`scripts/run_ci_checks.sh` and the tests run both checks.
+
 ## Versioning
 
 The server version is semver for the deployed Worker and jobs. A patch is a
 fix, a minor is new behavior or a contract change, and a major is a breaking
 contract change after 1.0. It lives in `backend/app/version.py`, inside the
 Worker bundle, and `pyproject.toml` must match; a test checks it. `/health`
-reports it. `CONTRACT_VERSION` is semver for the API contract alone and moves
-on any change to `openapi.json` or the fixtures. Below 1.0 a client-breaking
+reports it. `CONTRACT_VERSION` is semver for the client contract alone and moves
+on any change to `openapi.json` or the client fixtures. `ADMIN_CONTRACT_VERSION`
+is semver for the admin contract and moves on any change to `admin-openapi.json`
+or the admin fixtures; only the client version is reported and checked, so an
+admin change never pauses a client. Below 1.0 a client-breaking
 change bumps the contract minor, and every contract bump implies at least a
 server minor bump. `CHANGELOG.md` lists each release, and
 `scripts/publish_release.sh <version>` tags it from main.

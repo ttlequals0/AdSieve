@@ -1,7 +1,7 @@
 # Admin API
 
 The `/admin` routes an operator uses to moderate the catalog and manage the ad scope lists, with a request and a response for each.
-The routes are generated into [contract/openapi.json](../contract/openapi.json) and every write has request and response fixtures in `contract/fixtures/admin_*`. [Moderation](moderation.md) explains when to use each action.
+The routes are generated into [contract/admin-openapi.json](../contract/admin-openapi.json), with their own version, and every route has request and response fixtures in `contract/fixtures/admin_*`. [admin-api-reference.md](admin-api-reference.md) renders that document as a readable page. [Moderation](moderation.md) explains when to use each action.
 
 ## Contents
 
@@ -16,6 +16,7 @@ The routes are generated into [contract/openapi.json](../contract/openapi.json) 
 - [POST /admin/patterns/{community_id}/remove](#post-adminpatternscommunity_idremove)
 - [POST /admin/patterns/{community_id}/restore](#post-adminpatternscommunity_idrestore)
 - [POST /admin/shows/{show_hash}/archive](#post-adminshowsshow_hasharchive)
+- [GET /admin/submitters](#get-adminsubmitters)
 - [GET /admin/submitters/{public_id}](#get-adminsubmitterspublic_id)
 - [POST /admin/submitters/{public_id}/shadowban](#post-adminsubmitterspublic_idshadowban)
 - [Common tasks](#common-tasks)
@@ -752,6 +753,65 @@ Errors:
 | 404 | `not_found` | No such show (`No such show.`) |
 | 422 | `invalid_request` | `show_hash` is not 64 lowercase hex characters; `archived` missing |
 
+## GET /admin/submitters
+
+Lists every submitter in `public_id` order, 50 by default, with how many patterns they have in each status and how many votes they hold. A submitter has a row from their first write, so one who has only voted is listed too. The reserved `seed` submitter that owns the imported patterns is listed like any other, with `role` set to `seed`. The list holds no network hash and no instance ID.
+
+| Query | Type | Notes |
+|---|---|---|
+| `shadowbanned` | boolean | `true` for banned submitters only, `false` for the others |
+| `after` | string | A public submitter ID: return submitters after it. Use the previous `next_after` |
+| `limit` | integer | 1 to 200, default 50 |
+
+Each submitter has `public_id`, `role`, `shadowbanned`, `shadowbanned_at` (null while not banned), `first_seen`, `submissions` and `votes_cast`. `submissions` counts their patterns that are `active`, `hidden`, `removed` and `archived`. `votes_cast` counts the votes they hold now; an undone vote is deleted. `next_after` is null on the last page. Pass a `public_id` to [GET /admin/submitters/{public_id}](#get-adminsubmitterspublic_id) for their patterns and votes.
+
+CPU cost: a page of 200 over 2,000 submitters, 20,000 patterns and 50,000 votes took about 1.2 ms unfiltered and about 1.5 ms with `shadowbanned=true`. That was measured on CPython with SQLite locally, not on the Worker, so the 10 ms free-tier fit is expected but not yet measured on the deployed runtime.
+
+```bash
+curl -sS -G "$ADSIEVE_URL/admin/submitters" -H "Authorization: Bearer $ADSIEVE_ADMIN_TOKEN" \
+  --data-urlencode "limit=2"
+```
+
+Response, `200`:
+
+```json
+{
+  "submitters": [
+    {
+      "public_id": "0000000000000000000000000000000000000000000000000000000000000000",
+      "role": "seed",
+      "shadowbanned": false,
+      "shadowbanned_at": null,
+      "first_seen": "1970-01-01T00:00:00Z",
+      "submissions": {
+        "active": 0,
+        "hidden": 0,
+        "removed": 0,
+        "archived": 0
+      },
+      "votes_cast": 0
+    },
+    {
+      "public_id": "84417ae018498988190aa90073a1ca79a39da12f6b9833f45c2c51995e570d30",
+      "role": null,
+      "shadowbanned": false,
+      "shadowbanned_at": null,
+      "first_seen": "2026-10-01T12:00:00Z",
+      "submissions": {
+        "active": 1,
+        "hidden": 0,
+        "removed": 0,
+        "archived": 0
+      },
+      "votes_cast": 1
+    }
+  ],
+  "next_after": "84417ae018498988190aa90073a1ca79a39da12f6b9833f45c2c51995e570d30"
+}
+```
+
+Errors: 401 without the token, 422 for a `limit` outside 1 to 200, a malformed `after` or a `shadowbanned` that is not a boolean.
+
 ## GET /admin/submitters/{public_id}
 
 Shows one submitter: whether they are shadowbanned, their newest 200 submissions and their newest 200 votes. `public_id` is the SHA-256 of the private instance ID, the `submitter` value on a pattern.
@@ -871,6 +931,15 @@ A pattern you decide to keep can be locked so strikes cannot remove it: `POST /a
 ```bash
 curl -sS -X POST "$ADSIEVE_URL/admin/patterns/<community_id>/remove" -H "Authorization: Bearer $ADSIEVE_ADMIN_TOKEN" -H "Content-Type: application/json" \
   -d '{"reason": "takedown", "note": "Rights holder request."}'
+```
+
+**List every submitter.** Page with `after` until `next_after` is null. Add `shadowbanned=true` to see only the banned ones.
+
+```bash
+curl -sS -G "$ADSIEVE_URL/admin/submitters" -H "Authorization: Bearer $ADSIEVE_ADMIN_TOKEN" \
+  --data-urlencode "limit=200"
+curl -sS -G "$ADSIEVE_URL/admin/submitters" -H "Authorization: Bearer $ADSIEVE_ADMIN_TOKEN" \
+  --data-urlencode "limit=200" --data-urlencode "after=<next_after>"
 ```
 
 **Ban a submitter and hide what they published.** Read the submitter first, then ban with `purge`.

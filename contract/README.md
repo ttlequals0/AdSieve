@@ -1,35 +1,54 @@
 # API contract
 
-The contract is the generated OpenAPI document plus request and response
-fixtures for every route. AdSieve and MinusPod both test against it.
+The contract is two generated OpenAPI documents plus request and response
+fixtures for every route. AdSieve and MinusPod both test against it. The
+client document holds the routes a MinusPod instance calls. The admin
+document holds the routes the admin router guards, which only the operator calls. Each has
+its own version, so an admin change never moves the version a client pins.
 
 ## What is here
 
 | Path | Holds |
 |---|---|
-| `openapi.json` | The OpenAPI document, generated from the app. Do not edit by hand |
-| `fixtures/index.json` | One entry per route, method and status, with the request and response file names |
-| `fixtures/<operation_id>/` | The request and response files |
+| `openapi.json` | The client document: every route the admin router does not guard, generated from the app. Do not edit by hand |
+| `admin-openapi.json` | The admin document: every route the admin router guards, generated from the app. Do not edit by hand |
+| `fixtures/index.json` | One entry per client route, method and status, with the request and response file names |
+| `fixtures/admin-index.json` | The same for the admin routes |
+| `fixtures/<operation_id>/` | The request and response files, for both documents |
 
 `info.version` in `openapi.json` is `CONTRACT_VERSION` in
-`backend/app/models/common.py`. `index.json` carries the same value.
+`backend/app/models/common.py`, and `index.json` carries the same value as
+`contract_version`. `info.version` in `admin-openapi.json` is
+`ADMIN_CONTRACT_VERSION` in the same file, and `admin-index.json` carries it
+as `admin_contract_version`. A route is in the admin document when the admin
+router guards it, whatever its path. The development-only `/openapi.json` serves both
+in one document and states both versions in `info.version`. Every route is in exactly one document, and a
+test fails when one is in neither or both. A schema both documents use is in
+both, with the same definition.
+
+[docs/api-reference.md](../docs/api-reference.md) and
+[docs/admin-api-reference.md](../docs/admin-api-reference.md) render the two
+documents as readable pages.
 
 ## Regenerate
 
 ```bash
-uv run python scripts/generate_openapi.py          # rewrite contract/openapi.json
-uv run python scripts/generate_openapi.py --check  # exit 1 when it is out of date
+uv run python scripts/generate_openapi.py          # rewrite both OpenAPI documents
+uv run python scripts/generate_openapi.py --check  # exit 1 when either is out of date
+uv run python scripts/generate_api_reference.py          # rewrite both reference pages
+uv run python scripts/generate_api_reference.py --check  # exit 1 when either is out of date
 ```
 
-Change a model or route, regenerate, edit the fixtures, bump the version.
-`tests/test_contract.py` fails when the checked-in file differs from what the
-app generates, when a route status has no fixture, or when a fixture does not
-match its model.
+Change a model or route, regenerate, edit the fixtures, bump the version of
+the document the route is in. `tests/test_contract.py` fails when a checked-in
+file differs from what the app generates, when a route status has no fixture,
+or when a fixture does not match its model.
 
 ## How MinusPod uses it
 
-MinusPod keeps a copy of `openapi.json` and `fixtures/` in its own tree and
-records the contract version it copied. Its tests parse each response fixture
+MinusPod keeps a copy of `openapi.json` and the client fixtures (`fixtures/index.json` and the
+directories it lists) in its own tree and records the contract version it copied. It ignores
+`admin-openapi.json` and the admin fixtures. Its tests parse each response fixture
 with its client code and build each request from the request fixtures. When
 the server changes the contract, MinusPod copies the new files and bumps the
 pinned version in the same change.
@@ -40,7 +59,8 @@ fields it does not know.
 ## Checking the contract version
 
 `GET /health` and `GET /health/ready` return `version` (the server version) and
-`contract_version`. A client reads `/health` once at the start of a sync and
+`contract_version`, the version of the client document. They report no admin version, and
+no client checks one. A client reads `/health` once at the start of a sync and
 compares `contract_version` with the one it pinned. When the major and minor
 numbers differ, it keeps reading but pauses submissions and votes and says
 why. A failed read, or an answer without `contract_version` (a server older
@@ -72,10 +92,20 @@ shape and `status: not_ready` when the database does not answer.
 
 ## Versioning
 
+Each document has its own version, and it moves only with that document and
+its fixtures. Every change to `openapi.json` or the client fixtures bumps
+`CONTRACT_VERSION`. Every change to `admin-openapi.json` or the admin fixtures
+bumps `ADMIN_CONTRACT_VERSION`. Only `CONTRACT_VERSION` is reported by the
+health routes and checked by MinusPod, so an admin change cannot pause a
+client.
+
+For either document:
+
 - Patch: wording, descriptions, new fixtures for existing behavior.
 - Minor: a new route, a new optional field, a new enum value in a response.
 - Major: a removed or renamed route or field, a new required request field, a
   changed meaning.
 
-While the version is below 1.0.0 the minor number may carry breaking changes.
-Every change to `openapi.json` or the fixtures bumps the version.
+Moving a route from one document to the other, with no change a client can see,
+is a patch of the client document. While a version is below 1.0.0 the minor
+number may carry breaking changes.

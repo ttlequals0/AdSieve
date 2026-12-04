@@ -1,7 +1,8 @@
 # API
 
 The public routes a MinusPod instance calls, and the limits that apply to them. The routes, their fields and every error answer are in the generated contract, [contract/openapi.json](../contract/openapi.json), with request and response fixtures for each route; [contract/README.md](../contract/README.md) explains how it is kept and how clients check its version.
-The `/admin` routes are in [admin-api.md](admin-api.md).
+[api-reference.md](api-reference.md) renders it as a readable page, one section per route and one per schema. It is generated, so it matches the contract.
+The `/admin` routes are in [admin-api.md](admin-api.md). They are in a separate document, [contract/admin-openapi.json](../contract/admin-openapi.json), with their own version, so no client reads them.
 
 ## Routes
 
