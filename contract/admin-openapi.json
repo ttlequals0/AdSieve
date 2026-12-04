@@ -1274,6 +1274,7 @@
         "operationId": "admin_list_patterns",
         "parameters": [
           {
+            "description": "Only this status.",
             "in": "query",
             "name": "status",
             "required": false,
@@ -1286,10 +1287,12 @@
                   "type": "null"
                 }
               ],
+              "description": "Only this status.",
               "title": "Status"
             }
           },
           {
+            "description": "Only this submitter's patterns.",
             "in": "query",
             "name": "submitter",
             "required": false,
@@ -1304,10 +1307,12 @@
                   "type": "null"
                 }
               ],
+              "description": "Only this submitter's patterns.",
               "title": "Submitter"
             }
           },
           {
+            "description": "Only this sponsor match.",
             "in": "query",
             "name": "sponsor_match",
             "required": false,
@@ -1320,10 +1325,12 @@
                   "type": "null"
                 }
               ],
+              "description": "Only this sponsor match.",
               "title": "Sponsor Match"
             }
           },
           {
+            "description": "Only patterns with a visible downvote in this many days.",
             "in": "query",
             "name": "downvoted_within_days",
             "required": false,
@@ -1338,10 +1345,12 @@
                   "type": "null"
                 }
               ],
+              "description": "Only patterns with a visible downvote in this many days.",
               "title": "Downvoted Within Days"
             }
           },
           {
+            "description": "A `community_id`: return patterns after it. Use the previous `next_after`.",
             "in": "query",
             "name": "after",
             "required": false,
@@ -1356,15 +1365,18 @@
                   "type": "null"
                 }
               ],
+              "description": "A `community_id`: return patterns after it. Use the previous `next_after`.",
               "title": "After"
             }
           },
           {
+            "description": "Page size.",
             "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
               "default": 50,
+              "description": "Page size.",
               "maximum": 200,
               "minimum": 1,
               "title": "Limit",
@@ -1820,6 +1832,7 @@
     },
     "/admin/shows/{show_hash}/archive": {
       "post": {
+        "description": "Archive a known show, or resume its eligible patterns when it returns.",
         "operationId": "admin_archive_show",
         "parameters": [
           {

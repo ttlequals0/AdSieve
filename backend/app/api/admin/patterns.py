@@ -38,14 +38,26 @@ Now = Annotated[datetime, Depends(get_now)]
 async def list_patterns(
     db: Db,
     now: Now,
-    status: Annotated[PatternStatus | None, Query()] = None,
-    submitter: Annotated[PublicSubmitterId | None, Query()] = None,
-    sponsor_match: Annotated[SponsorMatch | None, Query()] = None,
+    status: Annotated[PatternStatus | None, Query(description="Only this status.")] = None,
+    submitter: Annotated[
+        PublicSubmitterId | None, Query(description="Only this submitter's patterns.")
+    ] = None,
+    sponsor_match: Annotated[
+        SponsorMatch | None, Query(description="Only this sponsor match.")
+    ] = None,
     downvoted_within_days: Annotated[
-        int | None, Query(ge=1, le=90)
+        int | None,
+        Query(ge=1, le=90, description="Only patterns with a visible downvote in this many days."),
     ] = None,  # open: the design says recent downvotes, not the window
-    after: Annotated[CommunityId | None, Query()] = None,  # open: the design sets no paging cursor
-    limit: Annotated[int, Query(ge=1, le=200)] = 50,  # open: the design sets no page size
+    after: Annotated[
+        CommunityId | None,
+        Query(
+            description="A `community_id`: return patterns after it. Use the previous `next_after`."
+        ),
+    ] = None,  # open: the design sets no paging cursor
+    limit: Annotated[
+        int, Query(ge=1, le=200, description="Page size.")
+    ] = 50,  # open: the design sets no page size
 ) -> JSONResponse:
     """List by status, submitter, sponsor match, or recent downvotes."""
     since = iso(now - timedelta(days=downvoted_within_days)) if downvoted_within_days else None
@@ -122,4 +134,5 @@ async def link_pattern(
 async def archive_show(
     show_hash: Annotated[Sha256Hex, Path()], body: ShowArchiveRequest, db: Db, now: Now
 ) -> JSONResponse:
+    """Archive a known show, or resume its eligible patterns when it returns."""
     return no_store(await moderation.archive_show(db, show_hash, body.archived, iso(now)))
