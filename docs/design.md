@@ -1,5 +1,7 @@
 # AdSieve, the community pattern server: design
 
+Terms used here are defined in the [glossary](glossary.md).
+
 Status: design agreed and built. The server is deployed. Its read, write and admin routes and its cleanup and repair tasks run.
 The backup, mirror export and dedupe jobs are enabled. Ad scope refresh reports only until the maintainer chooses thresholds.
 MinusPod 2.104.1 ships the client for sync, submission and votes.
@@ -135,8 +137,8 @@ backend/
                      notifications, moderation, shadowban, catalog, maintenance
     utils/           shared_rules (vendored into MinusPod), clock
 migrations/          SQL files for D1
-contract/            OpenAPI document and fixtures
-scripts/             contract generator, seed import, vendoring, replay and CI scripts
+contract/            client and admin OpenAPI documents and fixtures
+scripts/             contract and reference generators, seed import, vendoring, replay and CI scripts
 tests/               pytest suite, kept out of the Worker bundle
 jobs/                backup, mirror export, dedupe, ad scope refresh
 docs/
@@ -836,7 +838,9 @@ most 100 changes, and 100 is the default. Those pages are cached at the edge,
 so a full sync rarely reads from D1. The show tier is not in this log. The client stores
 `next` as its cursor and asks for changes after it on later syncs.
 
-The change log keeps the latest change per pattern and is compacted. When a
+The change log keeps the latest change per pattern. The compaction floor
+(`changes_floor`) rises only when the retention purge deletes a removal row;
+a cursor below it cannot be served. When a
 client's cursor is older than the compaction floor, or ahead of the log, the
 server answers 410 with `cursor_expired` and the floor as `oldest_seq`, and
 the client runs a full resync. Only the stale-cursor answer is cached. It pages from `since=0` and then
@@ -878,6 +882,7 @@ the maintainer uses curl or a small script in the server repository.
 | `GET/POST /admin/ad-scopes` | Read candidates; add, approve, retire or refresh a scope. Refresh updates counts and can reactivate a published scope |
 | `POST /admin/patterns/{id}/link` | Link to an active pattern with the same sponsor and language. Optional `remove_duplicate` removes an unlocked duplicate atomically |
 | `POST /admin/shows/{show_hash}/archive` | Archive a known show or resume eligible patterns when it returns |
+| `GET /admin/submitters` | List every submitter in `public_id` order, with counts of their patterns by status and of their votes, optionally only banned ones. Paged like the pattern list. The reserved `seed` submitter is listed with its role |
 | `GET /admin/submitters/{public_id}` | Submissions and votes for one submitter |
 | `POST /admin/submitters/{public_id}/shadowban` | Ban or unban a submitter |
 | `POST /admin/ip-hashes/{hash}/shadowban` | Ban or unban every write from an IP hash. Covers an abuser who keeps generating new IDs |
@@ -1010,10 +1015,12 @@ Migrations are plain SQL in `migrations/`, applied in name order:
 | `0005_writer_columns_and_indexes.sql` | `ip_hash`, `removal_note`, `canonical_text`, `other_hash` and `void` columns, supporting indexes, the duplicate index that frees withdrawn text, the attempt cap setting |
 | `0006_published_duplicate_index.sql` | Limits duplicate uniqueness to active and archived rows, allowing a takedown to erase withdrawn and resubmitted copies |
 | `0007_seed_scopes_published_at.sql` | Replaces the epoch placeholder in `ad_scopes_published_at` with the seed publish date, 2026-12-02; an admin-set time stays |
+| `0008_pattern_variant_overflow.sql` | Adds `pattern_variant_overflow`, where the variant cap repair saves the original list before it caps a row |
+| `0009_submitters_shadowbanned_index.sql` | Adds an index on `submitters (shadowbanned, public_id)` so `GET /admin/submitters?shadowbanned=` reads only the matching rows |
 
 `tests/schema_snapshot.json` pins the schema these files produce, for a fresh
 database and for one at 0003 holding the seed patterns, and a test fails when
-either differs. The deployed database is at 0006 and applies 0007. Only databases using the discarded development
+either differs. The deployed database is at 0008, and 0009 applies on the next deploy. Only databases using the discarded development
 migrations need recreation; the current 0005 schema upgrades in place.
 
 ## Decision: pattern data, mirror and backup
@@ -1214,7 +1221,7 @@ into work items in the companion document for the MinusPod app.
    review in Pattern Cleanup.
 3. **Server.** Starts with deploying the skeleton to measure CPU time on the
    free tier (the skeleton is deployed; the CPU measurement has not been made). An API contract with request and response fixtures comes next, and both
-   repositories test against it (built: `contract/`, version 0.15.1). The server is then built as one piece, with
+   repositories test against it (built: `contract/`, client version 0.15.2, admin version 0.2.0). The server is then built as one piece, with
    moderation from the first day:
    - database and seed import, with tags and language fixed offline (built)
    - sync, ad scopes and show lookup (built)
@@ -1332,11 +1339,41 @@ The server version is semver for the deployed Worker and jobs. A patch is a
 fix, a minor is new behavior or a contract change, and a major is a breaking
 contract change after 1.0. It lives in `backend/app/version.py`, inside the
 Worker bundle, and `pyproject.toml` must match; a test checks it. `/health`
-reports it. `CONTRACT_VERSION` is semver for the API contract alone and moves
-on any change to `openapi.json` or the fixtures. Below 1.0 a client-breaking
+reports it. `CONTRACT_VERSION` is semver for the client contract alone and moves
+on any change to `openapi.json` or the client fixtures. `ADMIN_CONTRACT_VERSION`
+is semver for the admin contract and moves on any change to `admin-openapi.json`
+or the admin fixtures. Below 1.0 a client-breaking
 change bumps the contract minor, and every contract bump implies at least a
-server minor bump. `CHANGELOG.md` lists each release, and
+server minor bump.
+
+`CHANGELOG.md` lists each release, and
 `scripts/publish_release.sh <version>` tags it from main.
+
+## Decision: two contract documents
+
+The contract is two generated documents. `contract/openapi.json`
+holds the routes a MinusPod instance calls; `contract/admin-openapi.json` holds
+the routes the admin router guards. The fixture index is split the same way. Each has its own version.
+
+MinusPod pauses voting and submitting when the major or minor number of
+`contract_version` differs from the one it pinned, and it compares only that
+string. With one document, a new admin route was a minor bump and paused every
+client for a route none of them calls. Ten of the 17 routes were admin routes. Only the client version is reported by the health routes and checked by
+MinusPod. The admin version is for the operator's own tooling and moves freely.
+
+- Rejected: one document with a version for each section. The version in the
+  health body is one string, so a client could not tell which part changed.
+- Rejected: a client check that ignores admin routes by reading the document.
+  MinusPod reads only the version, and teaching it to read documents adds a
+  second way for the check to fail.
+- Moving a route between documents with no change a client can see is a patch
+  of the client document, so it never pauses anyone.
+- Both documents are built from the one FastAPI app. A route is in the admin document when the admin router guards it,
+  whatever its path, and in the client document otherwise. So a route is in
+  exactly one, and a schema both use is in both. A test fails otherwise.
+- Readable pages, `docs/api-reference.md` and `docs/admin-api-reference.md`,
+  are generated from the two documents. They need no hosting and no server
+  change, and a check fails when either is out of date.
 
 ## Maintainer to-do
 

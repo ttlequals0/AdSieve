@@ -13,6 +13,7 @@ from app.config import Settings
 from app.core.database import Database, SqliteDatabase, get_db
 from app.core.migrations import apply_migrations
 from app.main import app
+from app.models.common import ADMIN_CONTRACT_VERSION, CONTRACT_VERSION
 from app.services.notifications import WebhookNotifier
 from tests.test_submit_route import body, post
 from tests.write_helpers import ADMIN_TOKEN, INSTANCE_A, IP_A
@@ -88,6 +89,10 @@ async def test_development_serves_docs_and_schema(worker_db: SqliteDatabase) -> 
     async with worker_client(WorkerEnv(ENVIRONMENT="development"), worker_db) as client:
         schema = await client.get("/openapi.json")
         assert schema.status_code == 200 and "/v1/changes" in schema.json()["paths"]
+        assert (
+            schema.json()["info"]["version"]
+            == f"{CONTRACT_VERSION} client, {ADMIN_CONTRACT_VERSION} admin"
+        )
         docs = await client.get("/docs")
         assert docs.status_code == 200 and "swagger" in docs.text.lower()
 

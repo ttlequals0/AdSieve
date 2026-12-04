@@ -8,7 +8,7 @@ resolution-markers = [
 
 [[package]]
 name = "adsieve"
-version = "0.3.0"
+version = "0.4.0"
 source = { virtual = "." }
 dependencies = [
     { name = "fastapi" },
@@ -32,7 +32,7 @@ jobs = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "fastapi" }]
+requires-dist = [{ name = "fastapi", specifier = ">=0.165.0" }]
 
 [package.metadata.requires-dev]
 dev = [

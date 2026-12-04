@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 from app.api.deps import get_settings
 from app.config import Settings
+from app.models.common import ADMIN_CONTRACT_VERSION, CONTRACT_VERSION
 
 router = APIRouter(include_in_schema=False)
 
@@ -22,7 +23,12 @@ def _development_only(settings: Annotated[Settings, Depends(get_settings)]) -> N
 
 @router.get("/openapi.json", dependencies=[Depends(_development_only)])
 async def openapi_schema(request: Request) -> JSONResponse:
-    return JSONResponse(request.app.openapi())
+    schema = request.app.openapi()
+    info = {
+        **schema["info"],
+        "version": f"{CONTRACT_VERSION} client, {ADMIN_CONTRACT_VERSION} admin",
+    }
+    return JSONResponse({**schema, "info": info})
 
 
 @router.get("/docs", dependencies=[Depends(_development_only)])

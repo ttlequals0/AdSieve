@@ -4,6 +4,18 @@ All notable changes to the server are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The API contract
 has its own version, in `contract/README.md`.
 
+## [0.4.0] - 2026-12-04
+
+### Added
+
+- `GET /admin/submitters` lists every submitter in `public_id` order, 50 per page and at most 200. Each row has the count of their patterns in each status, their vote count, and whether and since when they are shadowbanned. Add `shadowbanned=true` to see only banned submitters. The reserved seed submitter is listed with its role. The list holds no network hash and no instance ID. Migration 0009 adds an index on `submitters (shadowbanned, public_id)` so the `shadowbanned` filter reads only the matching rows.
+- Two readable reference pages, [docs/api-reference.md](docs/api-reference.md) and [docs/admin-api-reference.md](docs/admin-api-reference.md), generated from the contract documents. A check fails when either is out of date.
+
+### Changed
+
+- The contract is split in two. `contract/openapi.json` holds the routes a MinusPod instance calls, and the new `contract/admin-openapi.json` holds the `/admin` routes. The client contract is now 0.15.2, a patch: no route, field or meaning a client sees changed. The admin contract starts at 0.1.0 and is 0.2.0 with the new route. An admin change no longer moves the version a client pins, so it cannot pause a client.
+- The fixture index is split the same way: `contract/fixtures/index.json` lists the client fixtures and `contract/fixtures/admin-index.json` the admin ones. The fixture files stay where they were.
+
 ## [0.3.0] - 2026-12-03
 
 ### Fixed

@@ -155,11 +155,14 @@ async def list_patterns(
         f"SELECT p.* FROM patterns p WHERE {where} ORDER BY p.community_id LIMIT ?",  # noqa: S608 - interpolates fixed constants only, never input
         [*(values[k] for k in present), limit + 1],
     )
+    page, next_after = paged(rows, limit, "community_id")
+    return {"patterns": [admin_pattern(r) for r in page], "next_after": next_after}
+
+
+def paged(rows: list[Row], limit: int, key: str) -> tuple[list[Row], str | None]:
+    """Cut a limit + 1 fetch to the page and the cursor for the next one, if any."""
     page = rows[:limit]
-    return {
-        "patterns": [admin_pattern(r) for r in page],
-        "next_after": page[-1]["community_id"] if len(rows) > limit and page else None,
-    }
+    return page, page[-1][key] if len(rows) > limit and page else None
 
 
 def both_hashes(row: Row) -> tuple[str, str]:
@@ -340,4 +343,49 @@ async def submitter_detail(db: Database, public_id: str, limit: int = 200) -> di
         "first_seen": submitter["first_seen"],
         "submissions": submissions,
         "votes": [{**v, "counted": bool(v["counted"]), "hidden": bool(v["hidden"])} for v in votes],
+    }
+
+
+# ?1 cursor ('' for the first page), ?2 limit, ?3 shadowbanned filter when given. The page is cut
+# first, so the counts run for that page only, each from an index on its submitter.
+def submitters_sql(filtered: bool) -> str:
+    flag = " AND shadowbanned = ?3" if filtered else ""
+    return (
+        "SELECT s.public_id, s.role, s.shadowbanned, s.shadowbanned_at, s.first_seen, "  # noqa: S608 - interpolates a fixed constant only, never input
+        "(SELECT count(*) FROM patterns p WHERE p.submitter_id = s.public_id AND p.status = 'active') "
+        "AS active, "
+        "(SELECT count(*) FROM patterns p WHERE p.submitter_id = s.public_id AND p.status = 'hidden') "
+        "AS hidden, "
+        "(SELECT count(*) FROM patterns p WHERE p.submitter_id = s.public_id AND p.status = 'removed') "
+        "AS removed, "
+        "(SELECT count(*) FROM patterns p WHERE p.submitter_id = s.public_id AND p.status = 'archived') "
+        "AS archived, "
+        "(SELECT count(*) FROM votes v WHERE v.submitter_id = s.public_id) AS votes_cast "
+        "FROM (SELECT public_id, role, shadowbanned, shadowbanned_at, first_seen FROM submitters "
+        f"WHERE public_id > ?1{flag} ORDER BY public_id LIMIT ?2) s ORDER BY s.public_id"
+    )
+
+
+async def list_submitters(
+    db: Database, shadowbanned: bool | None, after: str | None, limit: int
+) -> dict[str, Any]:
+    params: list[Any] = [after or "", limit + 1]
+    if shadowbanned is not None:
+        params.append(int(shadowbanned))
+    rows = await db.fetch_all(submitters_sql(shadowbanned is not None), params)
+    page, next_after = paged(rows, limit, "public_id")
+    return {
+        "submitters": [
+            {
+                "public_id": r["public_id"],
+                "role": r["role"],
+                "shadowbanned": bool(r["shadowbanned"]),
+                "shadowbanned_at": r["shadowbanned_at"],
+                "first_seen": r["first_seen"],
+                "submissions": {k: r[k] for k in ("active", "hidden", "removed", "archived")},
+                "votes_cast": r["votes_cast"],
+            }
+            for r in page
+        ],
+        "next_after": next_after,
     }

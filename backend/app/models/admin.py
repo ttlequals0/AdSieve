@@ -130,6 +130,32 @@ class SubmitterDetail(ContractModel):
     votes: list[SubmitterVote]
 
 
+class SubmissionCounts(ContractModel):
+    active: int = Field(ge=0)
+    hidden: int = Field(ge=0)
+    removed: int = Field(ge=0)
+    archived: int = Field(ge=0)
+
+
+class SubmitterSummary(ContractModel):
+    public_id: PublicSubmitterId
+    role: str | None = Field(description="`seed` for the reserved submitter of the imported seed.")
+    shadowbanned: bool
+    shadowbanned_at: AwareDatetime | None = Field(
+        default=None, description="When the ban was set. Null while not banned."
+    )
+    first_seen: AwareDatetime
+    submissions: SubmissionCounts = Field(description="Their patterns, by status.")
+    votes_cast: int = Field(ge=0, description="Votes they hold now. An undone vote is not kept.")
+
+
+class SubmitterList(ContractModel):
+    submitters: list[SubmitterSummary]
+    next_after: PublicSubmitterId | None = Field(
+        default=None, description="Pass as `after` for the next page."
+    )
+
+
 class ScopeKind(StrEnum):
     network = "network"
     ad_platform = "ad_platform"

@@ -1,0 +1,63 @@
+name: Takedown request
+description: Ask for a pattern's text to be deleted from the AdSieve server.
+title: "Takedown: "
+labels: ["takedown"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A takedown deletes the pattern's text from the server and refuses that text from then on. Cached copies expire within 300 seconds, and instances drop the pattern at their next sync.
+
+        This issue is public. Do not paste private information, personal contact details or the full text of the pattern. If your request cannot be made in public, say so here without details and the maintainer will follow up.
+
+        If you operate the MinusPod instance that submitted the pattern, you can withdraw it yourself with a downvote. A withdrawal keeps the text on the server; a takedown deletes it.
+  - type: textarea
+    id: community_ids
+    attributes:
+      label: Pattern ID or IDs
+      description: One `community_id` per line. In the MinusPod app, the Patterns page shows the AdSieve ID of an AdSieve pattern. The public mirror's `catalog.json` on the `data` branch lists it for every published pattern.
+    validations:
+      required: true
+  - type: input
+    id: sponsor_or_show
+    attributes:
+      label: Sponsor or show
+      description: The sponsor or show the pattern concerns, if you know it.
+    validations:
+      required: false
+  - type: dropdown
+    id: reason
+    attributes:
+      label: Reason
+      options:
+        - I own the rights to this text
+        - It contains personal information
+        - It was submitted by mistake from my instance
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: relation
+    attributes:
+      label: Your relation to the pattern
+      options:
+        - Rights holder or their representative
+        - The person the text is about
+        - The operator who submitted it
+        - Someone else
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Anything that helps the maintainer act on the request. Do not include private information.
+    validations:
+      required: false
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Confirmation
+      options:
+        - label: The information in this request is accurate to the best of my knowledge.
+          required: true

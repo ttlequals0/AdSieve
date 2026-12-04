@@ -1,0 +1,22 @@
+{
+  "status": 200,
+  "body": {
+    "submitters": [
+      {
+        "public_id": "9999999999999999999999999999999999999999999999999999999999999999",
+        "role": null,
+        "shadowbanned": true,
+        "shadowbanned_at": "2026-11-20T09:30:00Z",
+        "first_seen": "2026-10-01T12:00:00Z",
+        "submissions": {
+          "active": 0,
+          "hidden": 1,
+          "removed": 0,
+          "archived": 0
+        },
+        "votes_cast": 0
+      }
+    ],
+    "next_after": null
+  }
+}

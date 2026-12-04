@@ -14,10 +14,8 @@ from tests import seed_helpers as seed
 from tests.write_helpers import ADMIN_TOKEN, NOW
 
 FIXTURES = Path(__file__).resolve().parent.parent / "contract" / "fixtures"
-INDEX = json.loads((FIXTURES / "index.json").read_text(encoding="ascii"))["fixtures"]
-ADMIN = [
-    e for e in INDEX if e["operation_id"].startswith("admin_") and e["request_kind"] == "valid"
-]
+INDEX = json.loads((FIXTURES / "admin-index.json").read_text(encoding="ascii"))["fixtures"]
+ADMIN = [e for e in INDEX if e["request_kind"] == "valid"]
 SUBMITTER = "84417ae018498988190aa90073a1ca79a39da12f6b9833f45c2c51995e570d30"
 IP_HASH = "3b65ad1d5d04f78cddc590a2507c544f45bf4fcef1727e97679b984f1fdf6d1e"
 TARGET = "0b6e5c1a-7d34-4f1e-9a52-3c8d1e6f7a40"
@@ -57,6 +55,10 @@ async def seed_state(db: SqliteDatabase, entry: dict[str, Any]) -> None:
         return
     if op == "admin_get_ad_scopes" or op == "admin_ad_scope_action":
         await seed_scopes(db, name)
+        return
+    if op == "admin_list_submitters":
+        if status == 200:
+            await seed_submitter_list(db, pattern)
         return
     if op == "admin_get_submitter" and status == 200:
         await seed.put_admin_pattern(db, pattern, upvotes=4)
@@ -132,6 +134,29 @@ async def seed_state(db: SqliteDatabase, entry: dict[str, Any]) -> None:
             await seed.put_admin_pattern(
                 db, pattern, community_id=OTHER, canonical_hash="7" * 64, sponsor="Zed"
             )
+
+
+async def seed_submitter_list(db: SqliteDatabase, pattern: dict[str, Any]) -> None:
+    await seed.put_admin_pattern(db, pattern)
+    await seed.put_admin_pattern(
+        db,
+        pattern,
+        community_id=OTHER,
+        canonical_hash="9" * 64,
+        submitter="9" * 64,
+        sponsor="Zed",
+        status="hidden",
+    )
+    await db.execute(
+        "UPDATE submitters SET shadowbanned = 1, shadowbanned_at = '2026-11-20T09:30:00Z' "
+        "WHERE public_id = ?",
+        ["9" * 64],
+    )
+    await db.execute(
+        "INSERT INTO votes (community_id, submitter_id, ip_hash, value, reason, counted, hidden, created_at) "
+        "VALUES (?, ?, ?, 'down', 'not_an_ad', 1, 0, '2026-11-02T10:00:00Z')",
+        [OTHER, SUBMITTER, IP_HASH],
+    )
 
 
 async def seed_scopes(db: SqliteDatabase, name: str) -> None:

@@ -40,7 +40,7 @@ async def get_changes(
     ],
     db: Annotated[Database, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
-    limit: Annotated[int, Query(ge=1, le=PAGE_SIZE)] = PAGE_SIZE,
+    limit: Annotated[int, Query(ge=1, le=PAGE_SIZE, description="Page size.")] = PAGE_SIZE,
 ) -> Response:
     """Changes after `since`, in sequence order. Public and cacheable; no instance ID."""
     max_age = DELTA_MAX_AGE_S if since else FULL_SYNC_MAX_AGE_S
