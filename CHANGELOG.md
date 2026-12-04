@@ -4,6 +4,12 @@ All notable changes to the server are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The API contract
 has its own version, in `contract/README.md`.
 
+## [0.4.1] - 2026-12-04
+
+### Fixed
+
+- The Worker answers again. The 0.4.0 deploy bundled a newer FastAPI and OpenTelemetry API than the lock file names. The two did not work together, so every request failed with a 500. `pyproject.toml` now pins both to the locked versions, and a test fails when a pin and the lock disagree.
+
 ## [0.4.0] - 2026-12-04
 
 ### Added
