@@ -1,5 +1,6 @@
 """scripts/deploy_rollback.py with fixture wrangler output and fake commands, so nothing is deployed."""
 
+import io
 import json
 import subprocess
 from pathlib import Path
@@ -321,12 +322,26 @@ def test_wrangler_lines_that_look_like_workflow_commands_are_fenced_off(
     rb.cmd_record("https://example.com", None, lambda c: broken, lambda u: HEALTHY, no_sleep)
     captured = capsys.readouterr()
     assert "::add-mask::x" in captured.out and "::add-mask::x" in captured.err
-    assert live_commands(captured.out) == [
-        "::error::Rollback command failed, the broken Worker is still live",
-        live_commands(captured.out)[1],
-    ]
-    assert live_commands(captured.out)[1].startswith("::error::Could not read")
+    live = live_commands(captured.out)
+    assert len(live) == 2
+    assert live[0] == "::error::Rollback command failed, the broken Worker is still live"
+    assert live[1].startswith("::error::Could not read")
     assert live_commands(captured.err) == []
+
+
+def test_print_untrusted_closes_the_fence_when_printing_fails() -> None:
+    class Boom(io.StringIO):
+        def write(self, s: str) -> int:
+            if s.startswith("bad"):
+                raise OSError("boom")
+            return super().write(s)
+
+    out = Boom()
+    with pytest.raises(OSError):
+        rb.print_untrusted("bad text", out)
+    lines = out.getvalue().splitlines()
+    assert lines[0].startswith("::stop-commands::")
+    assert lines[-1] == f"::{lines[0].removeprefix('::stop-commands::')}::"
 
 
 def test_the_error_headline_is_redacted(

@@ -36,8 +36,10 @@ def print_untrusted(text: str, file: TextIO | None = None) -> None:
     token = secrets.token_hex(16)
     out = file or sys.stdout
     print(f"::stop-commands::{token}", file=out)
-    print(text, file=out)
-    print(f"::{token}::", file=out)
+    try:
+        print(text, file=out)
+    finally:
+        print(f"::{token}::", file=out)
 
 
 @dataclass(frozen=True)

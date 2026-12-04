@@ -154,22 +154,31 @@ def test_stop_kills_a_child_that_ignores_sigterm_after_the_parent_exits() -> Non
 
 def test_redact_hides_var_values_and_literal_secrets() -> None:
     line = "npx wrangler dev --port 1 --var ADMIN_TOKEN:smoke-a IP_HASH_SECRET:smoke-b EDGE_CACHE:off --x y"
-    out = smoke.redact(line, ("smoke-b",))
+    out = smoke.redact(line, ("smoke-b",), {})
     assert "smoke-a" not in out and "smoke-b" not in out
     assert "ADMIN_TOKEN:<redacted> IP_HASH_SECRET:<redacted> EDGE_CACHE:<redacted> --x y" in out
-    assert smoke.redact("leaked smoke-c here", ("smoke-c",)) == "leaked <redacted> here"
+    assert smoke.redact("leaked smoke-c here", ("smoke-c",), {}) == "leaked <redacted> here"
 
 
 def test_log_tail_redacts_secrets(tmp_path: Path) -> None:
     path = tmp_path / "log"
     path.write_text("run --var ADMIN_TOKEN:smoke-a\nlater smoke-b\n")
     assert (
-        smoke.log_tail(path, ("smoke-b",)) == "run --var ADMIN_TOKEN:<redacted>\nlater <redacted>"
+        smoke.log_tail(path, ("smoke-b",), {})
+        == "run --var ADMIN_TOKEN:<redacted>\nlater <redacted>"
     )
+
+
+def test_log_tail_masks_an_exported_cloudflare_value(tmp_path: Path) -> None:
+    account = "0123456789abcdef0123456789abcdef"
+    path = tmp_path / "log"
+    path.write_text(f"account {account} seen\n")
+    env = {"CLOUDFLARE_ACCOUNT_ID": account}
+    assert smoke.log_tail(path, env=env) == "account <redacted> seen"
 
 
 def test_log_tail_keeps_the_last_lines(tmp_path: Path) -> None:
     path = tmp_path / "log"
     path.write_text("\n".join(str(i) for i in range(500)))
-    tail = smoke.log_tail(path).splitlines()
+    tail = smoke.log_tail(path, env={}).splitlines()
     assert tail[-1] == "499" and len(tail) == smoke.LOG_TAIL_LINES

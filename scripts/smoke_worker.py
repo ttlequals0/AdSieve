@@ -13,7 +13,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from check_deploy_health import source_version
@@ -136,15 +136,19 @@ def stop(proc: subprocess.Popen[bytes]) -> None:
     proc.wait(timeout=15)
 
 
-def redact(text: str, secrets_in_use: tuple[str, ...] = ()) -> str:
+def redact(
+    text: str, secrets_in_use: tuple[str, ...] = (), env: Mapping[str, str] | None = None
+) -> str:
     """Hide the values after `--var` and any literal secret before a log is printed."""
     text = VAR_ARGS.sub(lambda m: VAR_SETTING.sub(r"\1:<redacted>", m.group(0)), text)
-    return scrub(text, literals=secrets_in_use)
+    return scrub(text, env=env, literals=secrets_in_use)
 
 
-def log_tail(path: Path, secrets_in_use: tuple[str, ...] = ()) -> str:
+def log_tail(
+    path: Path, secrets_in_use: tuple[str, ...] = (), env: Mapping[str, str] | None = None
+) -> str:
     lines = path.read_text(errors="replace").splitlines()
-    return redact("\n".join(lines[-LOG_TAIL_LINES:]), secrets_in_use)
+    return redact("\n".join(lines[-LOG_TAIL_LINES:]), secrets_in_use, env)
 
 
 def run_cli(args: list[str], timeout: float) -> subprocess.CompletedProcess[str]:
