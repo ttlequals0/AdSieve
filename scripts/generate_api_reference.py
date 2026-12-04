@@ -10,6 +10,10 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from contract_files import sync  # noqa: E402
+
 CONTRACT = ROOT / "contract"
 DOCS = ROOT / "docs"
 
@@ -31,7 +35,6 @@ CONSTRAINTS = (
     ("exclusiveMaximum", "exclusive maximum"),
     ("minLength", "minimum length"),
     ("maxLength", "maximum length"),
-    ("minItems", "minimum items"),
     ("maxItems", "maximum items"),
     ("pattern", "pattern"),
     ("format", "format"),
@@ -66,15 +69,11 @@ def type_of(schema: dict[str, Any]) -> str:
             if len(parts) < len(schema[key]):
                 parts.append("null")
             return " or ".join(parts)
-    if "allOf" in schema:
-        return " and ".join(type_of(s) for s in schema["allOf"])
     if "const" in schema:
         return code(json.dumps(schema["const"]))
     if "enum" in schema:
         return "one of " + ", ".join(code(v) for v in schema["enum"])
     kind = schema.get("type", "any")
-    if isinstance(kind, list):
-        return " or ".join(kind)
     if kind == "array":
         return "array of " + type_of(schema.get("items", {}))
     if kind == "object" and isinstance(schema.get("additionalProperties"), dict):
@@ -200,16 +199,7 @@ def main() -> int:
     ]
     for _, text in outputs:
         text.encode("ascii")
-    if "--check" in sys.argv:
-        stale = [
-            t for t, text in outputs if not t.exists() or t.read_text(encoding="ascii") != text
-        ]
-        for target in stale:
-            print(f"docs/{target.name} is out of date; run scripts/generate_api_reference.py")
-        return 1 if stale else 0
-    for target, text in outputs:
-        target.write_text(text, encoding="ascii")
-    return 0
+    return sync(outputs, "docs", "generate_api_reference.py")
 
 
 if __name__ == "__main__":

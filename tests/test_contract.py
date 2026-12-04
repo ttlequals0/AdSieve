@@ -11,9 +11,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import APIRouter, Depends, FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
+from app.api.admin_auth import require_admin
 from app.api.deps import get_settings
 from app.core.database import Database, SqliteDatabase, get_db
 from app.main import app
@@ -65,6 +67,7 @@ def ids(entries: list[dict[str, Any]]) -> list[str]:
 
 
 def generator() -> Any:
+    sys.path.insert(0, str(ROOT / "scripts"))
     spec = importlib.util.spec_from_file_location(
         "generate_openapi", ROOT / "scripts" / "generate_openapi.py"
     )
@@ -79,10 +82,15 @@ def read_document(name: str) -> dict[str, Any]:
     return document
 
 
-def test_openapi_files_are_current() -> None:
-    module = generator()
-    assert (CONTRACT / "openapi.json").read_text(encoding="ascii") == module.render()
-    assert (CONTRACT / "admin-openapi.json").read_text(encoding="ascii") == module.render_admin()
+def operation_ids(document: dict[str, Any]) -> list[str]:
+    return [op["operationId"] for item in document["paths"].values() for op in item.values()]
+
+
+def test_openapi_files_are_current(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["generate_openapi.py", "--check"])
+    assert generator().main() == 0, capsys.readouterr().out
 
 
 def test_generator_check_flags_a_stale_file(
@@ -90,14 +98,13 @@ def test_generator_check_flags_a_stale_file(
 ) -> None:
     module = generator()
     monkeypatch.setattr(sys, "argv", ["generate_openapi.py", "--check"])
-    assert module.main() == 0
     for attr, name in (("CLIENT_TARGET", "openapi.json"), ("ADMIN_TARGET", "admin-openapi.json")):
         stale = tmp_path / name
         stale.write_text("{}\n", encoding="ascii")
         with monkeypatch.context() as patch:
             patch.setattr(module, attr, stale)
             assert module.main() == 1
-        assert name in capsys.readouterr().out
+        assert f"contract/{name} is out of date" in capsys.readouterr().out
 
 
 def test_contract_versions_agree() -> None:
@@ -108,26 +115,50 @@ def test_contract_versions_agree() -> None:
 
 
 def test_every_route_is_in_exactly_one_document() -> None:
-    client = set(read_document("openapi.json")["paths"])
-    admin = set(read_document("admin-openapi.json")["paths"])
+    client, admin = operation_ids(read_document("openapi.json")), operation_ids(
+        read_document("admin-openapi.json")
+    )
     assert client and admin
-    assert not client & admin
-    assert client | admin == set(app.openapi()["paths"])
-    assert not any(p == "/admin" or p.startswith("/admin/") for p in client)
-    assert all(p.startswith("/admin/") for p in admin)
+    assert not set(client) & set(admin)
+    assert sorted(client + admin) == sorted(operation_ids(app.openapi()))
 
 
-def test_admin_routes_cannot_reach_the_client_document() -> None:
-    client = read_document("openapi.json")
-    admin = read_document("admin-openapi.json")
+def test_the_admin_document_is_exactly_the_bearer_guarded_routes() -> None:
+    admin, client = read_document("admin-openapi.json"), read_document("openapi.json")
+    for document, guarded in ((admin, True), (client, False)):
+        for item in document["paths"].values():
+            for op in item.values():
+                assert bool(op.get("security")) is guarded, op["operationId"]
+    assert {"HTTPBearer"} == set(admin["components"]["securitySchemes"])
     assert "securitySchemes" not in client["components"]
-    assert "/admin" not in json.dumps(client)
+
+
+def test_the_client_document_holds_no_admin_schema() -> None:
+    client, admin = read_document("openapi.json"), read_document("admin-openapi.json")
     only_admin = set(admin["components"]["schemas"]) - set(client["components"]["schemas"])
     assert only_admin
-    # Every client schema is reachable from a client route, and none is admin only.
-    client_refs = set(re.findall(r"#/components/schemas/([A-Za-z0-9_.-]+)", json.dumps(client)))
-    assert client_refs == set(client["components"]["schemas"])
-    assert not client_refs & only_admin
+    # Every client schema is reachable from a client route.
+    used = set(re.findall(r"#/components/schemas/([A-Za-z0-9_.-]+)", json.dumps(client)))
+    assert used == set(client["components"]["schemas"])
+
+
+def test_a_route_of_the_admin_router_goes_to_the_admin_document_whatever_its_path() -> None:
+    module = generator()
+    probe = FastAPI()
+    odd = APIRouter(dependencies=[Depends(require_admin)])
+
+    @odd.get("/ops/odd", operation_id="odd_admin_route")
+    async def odd_route() -> dict[str, str]:
+        return {}
+
+    @probe.get("/admin/looks-admin", operation_id="open_route")
+    async def open_route() -> dict[str, str]:
+        return {}
+
+    probe.include_router(odd)
+    client, admin = module.split_routes(probe.routes)
+    assert operation_ids(module.build(probe, admin, admin=True)) == ["odd_admin_route"]
+    assert operation_ids(module.build(probe, client, admin=False)) == ["open_route"]
 
 
 def test_shared_schemas_are_identical_in_both_documents() -> None:
@@ -137,10 +168,13 @@ def test_shared_schemas_are_identical_in_both_documents() -> None:
         assert client[name] == admin[name], name
 
 
-def test_fixture_indexes_split_by_document() -> None:
-    assert all(not e["route"].startswith("/admin") for e in INDEX["fixtures"])
-    assert ADMIN_INDEX["fixtures"]
-    assert all(e["route"].startswith("/admin/") for e in ADMIN_INDEX["fixtures"])
+def test_fixture_indexes_follow_the_documents() -> None:
+    for entries, document in (
+        (INDEX["fixtures"], read_document("openapi.json")),
+        (ADMIN_INDEX["fixtures"], read_document("admin-openapi.json")),
+    ):
+        assert entries
+        assert {e["operation_id"] for e in entries} <= set(operation_ids(document))
 
 
 def test_every_route_status_has_a_fixture() -> None:
