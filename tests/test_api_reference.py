@@ -2,7 +2,6 @@
 The generated reference pages: current, ASCII, complete, and every in-page link resolves.
 """
 
-import importlib.util
 import json
 import re
 import sys
@@ -10,6 +9,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
+from tests.script_loader import load_script
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGES = (
@@ -19,13 +20,7 @@ PAGES = (
 
 
 def generator() -> Any:
-    spec = importlib.util.spec_from_file_location(
-        "generate_api_reference", ROOT / "scripts" / "generate_api_reference.py"
-    )
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("generate_api_reference")
 
 
 def page(name: str) -> str:

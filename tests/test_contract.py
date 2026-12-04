@@ -2,7 +2,6 @@
 Contract tests: the checked-in OpenAPI file, and the fixtures against the app's models.
 """
 
-import importlib.util
 import json
 import re
 import sys
@@ -23,6 +22,7 @@ from app.core.database import Database, SqliteDatabase, get_db
 from app.main import app
 from app.models import ad_scopes, admin, common, health, patterns, shows, sync, votes
 from app.models.common import ADMIN_CONTRACT_VERSION, CONTRACT_VERSION, ErrorCode, ErrorResponse
+from tests.script_loader import load_script
 from tests.write_helpers import SETTINGS
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -69,14 +69,7 @@ def ids(entries: list[dict[str, Any]]) -> list[str]:
 
 
 def generator() -> Any:
-    sys.path.insert(0, str(ROOT / "scripts"))
-    spec = importlib.util.spec_from_file_location(
-        "generate_openapi", ROOT / "scripts" / "generate_openapi.py"
-    )
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("generate_openapi")
 
 
 def read_document(name: str) -> dict[str, Any]:

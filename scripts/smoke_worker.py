@@ -25,6 +25,8 @@ READY_SECONDS = 240.0
 REPLAY_SECONDS = 900.0
 LOG_TAIL_LINES = 60
 CLIENT_IP = "203.0.113.5"
+VAR_ARGS = re.compile(r"--var(?: +\w+:\S*)+")
+VAR_SETTING = re.compile(r"(\w+):\S*")
 
 Get = Callable[[str, dict[str, str]], tuple[int, object]]
 
@@ -117,21 +119,32 @@ def wait_until_ready(
 
 def stop(proc: subprocess.Popen[bytes]) -> None:
     """Stop the dev server and every process it started, which share its session."""
-    for sig in (signal.SIGTERM, signal.SIGKILL):
-        try:
-            os.killpg(proc.pid, sig)
-        except ProcessLookupError:
-            return
-        try:
-            proc.wait(timeout=15)
-            return
-        except subprocess.TimeoutExpired:
-            continue
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    try:
+        proc.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)  # a child can outlive the parent that exited
+    except ProcessLookupError:
+        pass
+    proc.wait(timeout=15)
 
 
-def log_tail(path: Path) -> str:
+def redact(text: str, secrets_in_use: tuple[str, ...] = ()) -> str:
+    """Hide the values after `--var` and any literal secret before a log is printed."""
+    text = VAR_ARGS.sub(lambda m: VAR_SETTING.sub(r"\1:<redacted>", m.group(0)), text)
+    for secret in secrets_in_use:
+        text = text.replace(secret, "<redacted>")
+    return text
+
+
+def log_tail(path: Path, secrets_in_use: tuple[str, ...] = ()) -> str:
     lines = path.read_text(errors="replace").splitlines()
-    return "\n".join(lines[-LOG_TAIL_LINES:])
+    return redact("\n".join(lines[-LOG_TAIL_LINES:]), secrets_in_use)
 
 
 def run_cli(args: list[str], timeout: float) -> subprocess.CompletedProcess[str]:
@@ -140,10 +153,11 @@ def run_cli(args: list[str], timeout: float) -> subprocess.CompletedProcess[str]
     )
 
 
-def smoke(ready_timeout: float, replay: bool) -> int:
+def smoke(replay: bool) -> int:
     port = free_port()
     base_url = f"http://127.0.0.1:{port}"
-    admin_token, ip_secret = secrets.token_hex(24), secrets.token_hex(24)
+    admin_token = "smoke-throwaway-" + secrets.token_hex(24)
+    ip_secret = "smoke-throwaway-" + secrets.token_hex(24)
     with tempfile.TemporaryDirectory(prefix="adsieve-smoke-") as workdir:
         state = Path(workdir) / "state"
         log_path = Path(workdir) / "dev.log"
@@ -176,7 +190,7 @@ def smoke(ready_timeout: float, replay: bool) -> int:
                     stderr=subprocess.STDOUT,
                     start_new_session=True,
                 )
-                reason = wait_until_ready(proc, base_url, ready_timeout)
+                reason = wait_until_ready(proc, base_url, READY_SECONDS)
                 failures = [reason] if reason else []
                 if not failures:
                     failures = check_routes(fetch(base_url), source_version(), contract_version())
@@ -190,7 +204,7 @@ def smoke(ready_timeout: float, replay: bool) -> int:
             for failure in failures:
                 print(f"  - {failure}")
             print(f"--- last {LOG_TAIL_LINES} lines of the dev server log ---")
-            print(log_tail(log_path))
+            print(log_tail(log_path, (admin_token, ip_secret)))
             return 1
     print(f"Worker smoke test passed at version {source_version()}")
     return 0
@@ -210,10 +224,9 @@ def replay_fixtures(base_url: str, dev_vars: Path, state: Path) -> list[str]:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--ready-timeout", type=float, default=READY_SECONDS)
     parser.add_argument("--no-replay", action="store_true", help="skip the contract fixture replay")
     args = parser.parse_args(argv[1:])
-    return smoke(args.ready_timeout, replay=not args.no_replay)
+    return smoke(replay=not args.no_replay)
 
 
 if __name__ == "__main__":

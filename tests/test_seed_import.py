@@ -2,7 +2,6 @@
 The seed import script against SQLite: counts, skipped patterns, and a full sync of the result.
 """
 
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -14,16 +13,12 @@ from httpx import AsyncClient
 from app.core.database import SqliteDatabase
 from app.models.patterns import PublicPattern
 from app.utils import shared_rules as rules
+from tests.script_loader import load_script
 
 ROOT = Path(__file__).resolve().parent.parent
 MINUSPOD = Path(os.environ.get("MINUSPOD_DIR", "/nonexistent-set-MINUSPOD_DIR"))
 
-spec = importlib.util.spec_from_file_location(
-    "import_seed", ROOT / "scripts" / "import_seed_patterns.py"
-)
-assert spec and spec.loader
-seed = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(seed)
+seed = load_script("import_seed_patterns")
 
 TEXT = (
     "This episode is brought to you by Acme. Acme makes office supplies simple: order online and "

@@ -1,20 +1,17 @@
 """scripts/smoke_worker.py checks, with a fake client and no server."""
 
-import importlib.util
 import os
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
-SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
-sys.path.insert(0, str(SCRIPTS))
-spec = importlib.util.spec_from_file_location("smoke_worker", SCRIPTS / "smoke_worker.py")
-assert spec is not None and spec.loader is not None
-smoke = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(smoke)
+from tests.script_loader import load_script
+
+smoke = load_script("smoke_worker")
 
 GOOD = {
     "/health": (200, {"status": "healthy", "version": "1.2.3", "contract_version": "0.9.0"}),
@@ -117,6 +114,58 @@ def test_stop_kills_the_whole_process_group() -> None:
     assert proc.poll() is not None
     with pytest.raises(ProcessLookupError):
         os.killpg(proc.pid, signal.SIG_DFL)
+
+
+def alive(pid: int) -> bool:
+    try:
+        state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+    except OSError:
+        return False
+    return state != "Z"
+
+
+def test_stop_kills_a_child_that_ignores_sigterm_after_the_parent_exits() -> None:
+    child = (
+        "import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+        "print('ready', flush=True); time.sleep(60)"
+    )
+    parent = (
+        "import subprocess,sys,time; "
+        f"c = subprocess.Popen([sys.executable, '-c', {child!r}]); "
+        "print(c.pid, flush=True); time.sleep(60)"
+    )
+    proc = subprocess.Popen(
+        [sys.executable, "-c", parent], start_new_session=True, stdout=subprocess.PIPE, text=True
+    )
+    assert proc.stdout is not None
+    child_pid = int(proc.stdout.readline())
+    time.sleep(1.0)  # let the child install its handler
+    try:
+        smoke.stop(proc)
+        for _ in range(50):
+            if not alive(child_pid):
+                break
+            time.sleep(0.1)
+        assert not alive(child_pid)
+    finally:
+        if alive(child_pid):
+            os.kill(child_pid, signal.SIGKILL)
+
+
+def test_redact_hides_var_values_and_literal_secrets() -> None:
+    line = "npx wrangler dev --port 1 --var ADMIN_TOKEN:smoke-a IP_HASH_SECRET:smoke-b EDGE_CACHE:off --x y"
+    out = smoke.redact(line, ("smoke-b",))
+    assert "smoke-a" not in out and "smoke-b" not in out
+    assert "ADMIN_TOKEN:<redacted> IP_HASH_SECRET:<redacted> EDGE_CACHE:<redacted> --x y" in out
+    assert smoke.redact("leaked smoke-c here", ("smoke-c",)) == "leaked <redacted> here"
+
+
+def test_log_tail_redacts_secrets(tmp_path: Path) -> None:
+    path = tmp_path / "log"
+    path.write_text("run --var ADMIN_TOKEN:smoke-a\nlater smoke-b\n")
+    assert (
+        smoke.log_tail(path, ("smoke-b",)) == "run --var ADMIN_TOKEN:<redacted>\nlater <redacted>"
+    )
 
 
 def test_log_tail_keeps_the_last_lines(tmp_path: Path) -> None:
