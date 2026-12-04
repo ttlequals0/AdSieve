@@ -1,0 +1,36 @@
+{
+  "status": 200,
+  "body": {
+    "submitters": [
+      {
+        "public_id": "0000000000000000000000000000000000000000000000000000000000000000",
+        "role": "seed",
+        "shadowbanned": false,
+        "shadowbanned_at": null,
+        "first_seen": "1970-01-01T00:00:00Z",
+        "submissions": {
+          "active": 0,
+          "hidden": 0,
+          "removed": 0,
+          "archived": 0
+        },
+        "votes_cast": 0
+      },
+      {
+        "public_id": "84417ae018498988190aa90073a1ca79a39da12f6b9833f45c2c51995e570d30",
+        "role": null,
+        "shadowbanned": false,
+        "shadowbanned_at": null,
+        "first_seen": "2026-10-01T12:00:00Z",
+        "submissions": {
+          "active": 1,
+          "hidden": 0,
+          "removed": 0,
+          "archived": 0
+        },
+        "votes_cast": 1
+      }
+    ],
+    "next_after": "84417ae018498988190aa90073a1ca79a39da12f6b9833f45c2c51995e570d30"
+  }
+}

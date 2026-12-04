@@ -56,6 +56,10 @@ async def seed_state(db: SqliteDatabase, entry: dict[str, Any]) -> None:
     if op == "admin_get_ad_scopes" or op == "admin_ad_scope_action":
         await seed_scopes(db, name)
         return
+    if op == "admin_list_submitters":
+        if status == 200:
+            await seed_submitter_list(db, pattern)
+        return
     if op == "admin_get_submitter" and status == 200:
         await seed.put_admin_pattern(db, pattern, upvotes=4)
         await seed.put_admin_pattern(
@@ -130,6 +134,29 @@ async def seed_state(db: SqliteDatabase, entry: dict[str, Any]) -> None:
             await seed.put_admin_pattern(
                 db, pattern, community_id=OTHER, canonical_hash="7" * 64, sponsor="Zed"
             )
+
+
+async def seed_submitter_list(db: SqliteDatabase, pattern: dict[str, Any]) -> None:
+    await seed.put_admin_pattern(db, pattern)
+    await seed.put_admin_pattern(
+        db,
+        pattern,
+        community_id=OTHER,
+        canonical_hash="9" * 64,
+        submitter="9" * 64,
+        sponsor="Zed",
+        status="hidden",
+    )
+    await db.execute(
+        "UPDATE submitters SET shadowbanned = 1, shadowbanned_at = '2026-11-20T09:30:00Z' "
+        "WHERE public_id = ?",
+        ["9" * 64],
+    )
+    await db.execute(
+        "INSERT INTO votes (community_id, submitter_id, ip_hash, value, reason, counted, hidden, created_at) "
+        "VALUES (?, ?, ?, 'down', 'not_an_ad', 1, 0, '2026-11-02T10:00:00Z')",
+        [OTHER, SUBMITTER, IP_HASH],
+    )
 
 
 async def seed_scopes(db: SqliteDatabase, name: str) -> None:

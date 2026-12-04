@@ -906,6 +906,39 @@
         "title": "SponsorMatch",
         "type": "string"
       },
+      "SubmissionCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "minimum": 0.0,
+            "title": "Active",
+            "type": "integer"
+          },
+          "archived": {
+            "minimum": 0.0,
+            "title": "Archived",
+            "type": "integer"
+          },
+          "hidden": {
+            "minimum": 0.0,
+            "title": "Hidden",
+            "type": "integer"
+          },
+          "removed": {
+            "minimum": 0.0,
+            "title": "Removed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active",
+          "hidden",
+          "removed",
+          "archived"
+        ],
+        "title": "SubmissionCounts",
+        "type": "object"
+      },
       "SubmitterDetail": {
         "additionalProperties": false,
         "properties": {
@@ -962,6 +995,37 @@
         "title": "SubmitterDetail",
         "type": "object"
       },
+      "SubmitterList": {
+        "additionalProperties": false,
+        "properties": {
+          "next_after": {
+            "anyOf": [
+              {
+                "description": "SHA-256 of the private instance ID.",
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `after` for the next page.",
+            "title": "Next After"
+          },
+          "submitters": {
+            "items": {
+              "$ref": "#/components/schemas/SubmitterSummary"
+            },
+            "title": "Submitters",
+            "type": "array"
+          }
+        },
+        "required": [
+          "submitters"
+        ],
+        "title": "SubmitterList",
+        "type": "object"
+      },
       "SubmitterSubmission": {
         "additionalProperties": false,
         "properties": {
@@ -986,6 +1050,71 @@
           "created_at"
         ],
         "title": "SubmitterSubmission",
+        "type": "object"
+      },
+      "SubmitterSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "first_seen": {
+            "format": "date-time",
+            "title": "First Seen",
+            "type": "string"
+          },
+          "public_id": {
+            "description": "SHA-256 of the private instance ID.",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Public Id",
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`seed` for the reserved submitter of the imported seed.",
+            "title": "Role"
+          },
+          "shadowbanned": {
+            "title": "Shadowbanned",
+            "type": "boolean"
+          },
+          "shadowbanned_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the ban was set. Null while not banned.",
+            "title": "Shadowbanned At"
+          },
+          "submissions": {
+            "$ref": "#/components/schemas/SubmissionCounts",
+            "description": "Their patterns, by status."
+          },
+          "votes_cast": {
+            "description": "Votes they hold now. An undone vote is not kept.",
+            "minimum": 0.0,
+            "title": "Votes Cast",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "public_id",
+          "role",
+          "shadowbanned",
+          "first_seen",
+          "submissions",
+          "votes_cast"
+        ],
+        "title": "SubmitterSummary",
         "type": "object"
       },
       "SubmitterVote": {
@@ -1083,7 +1212,7 @@
   "info": {
     "description": "Operator routes for moderating the catalog. No MinusPod client calls them.",
     "title": "AdSieve admin",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -1904,6 +2033,107 @@
           }
         ],
         "summary": "Archive Show",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/submitters": {
+      "get": {
+        "description": "List every submitter in `public_id` order, with counts of their patterns and votes.",
+        "operationId": "admin_list_submitters",
+        "parameters": [
+          {
+            "description": "Only banned submitters (true) or only the others (false).",
+            "in": "query",
+            "name": "shadowbanned",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only banned submitters (true) or only the others (false).",
+              "title": "Shadowbanned"
+            }
+          },
+          {
+            "description": "A `public_id`: return submitters after it. Use the previous `next_after`.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "description": "SHA-256 of the private instance ID.",
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A `public_id`: return submitters after it. Use the previous `next_after`.",
+              "title": "After"
+            }
+          },
+          {
+            "description": "Page size.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Page size.",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmitterList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or wrong admin token."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Refused. `code` says why; `reasons` lists gate failures."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Submitters",
         "tags": [
           "admin"
         ]

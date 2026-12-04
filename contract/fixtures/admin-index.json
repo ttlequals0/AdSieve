@@ -1,5 +1,5 @@
 {
-  "admin_contract_version": "0.1.0",
+  "admin_contract_version": "0.2.0",
   "fixtures": [
     {
       "operation_id": "admin_list_patterns",
@@ -269,6 +269,46 @@
       "name": "bad_kind",
       "request": "admin_link_pattern/422_bad_kind.request.json",
       "response": "admin_link_pattern/422_bad_kind.response.json",
+      "request_kind": "invalid"
+    },
+    {
+      "operation_id": "admin_list_submitters",
+      "method": "GET",
+      "route": "/admin/submitters",
+      "status": 200,
+      "name": "first_page",
+      "request": "admin_list_submitters/200_first_page.request.json",
+      "response": "admin_list_submitters/200_first_page.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "admin_list_submitters",
+      "method": "GET",
+      "route": "/admin/submitters",
+      "status": 200,
+      "name": "next_page",
+      "request": "admin_list_submitters/200_next_page.request.json",
+      "response": "admin_list_submitters/200_next_page.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "admin_list_submitters",
+      "method": "GET",
+      "route": "/admin/submitters",
+      "status": 401,
+      "name": "no_token",
+      "request": "admin_list_submitters/401_no_token.request.json",
+      "response": "admin_list_submitters/401_no_token.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "admin_list_submitters",
+      "method": "GET",
+      "route": "/admin/submitters",
+      "status": 422,
+      "name": "bad_limit",
+      "request": "admin_list_submitters/422_bad_limit.request.json",
+      "response": "admin_list_submitters/422_bad_limit.response.json",
       "request_kind": "invalid"
     },
     {

@@ -1,6 +1,6 @@
 # Admin API reference
 
-Admin contract version: `0.1.0`. Operator routes for moderating the catalog. No MinusPod client calls them.
+Admin contract version: `0.2.0`. Operator routes for moderating the catalog. No MinusPod client calls them.
 
 Generated from [contract/admin-openapi.json](../contract/admin-openapi.json) by `scripts/generate_api_reference.py`. Do not edit by hand.
 
@@ -18,6 +18,7 @@ Generated from [contract/admin-openapi.json](../contract/admin-openapi.json) by 
 | [POST /admin/patterns/{community_id}/remove](#post-adminpatternscommunity_idremove) | Remove Pattern |
 | [POST /admin/patterns/{community_id}/restore](#post-adminpatternscommunity_idrestore) | Restore Pattern |
 | [POST /admin/shows/{show_hash}/archive](#post-adminshowsshow_hasharchive) | Archive Show |
+| [GET /admin/submitters](#get-adminsubmitters) | List Submitters |
 | [GET /admin/submitters/{public_id}](#get-adminsubmitterspublic_id) | Get Submitter |
 | [POST /admin/submitters/{public_id}/shadowban](#post-adminsubmitterspublic_idshadowban) | Shadowban Submitter |
 
@@ -234,6 +235,28 @@ Archive a known show, or resume its eligible patterns when it returns.
 | 200 | Successful Response | `application/json`, [ShowArchiveResponse](#showarchiveresponse) |
 | 401 | Missing or wrong admin token. | `application/json`, [ErrorResponse](#errorresponse) |
 | 404 | No such pattern, submitter or entry. | `application/json`, [ErrorResponse](#errorresponse) |
+| 422 | Refused. `code` says why; `reasons` lists gate failures. | `application/json`, [ErrorResponse](#errorresponse) |
+
+### GET /admin/submitters
+
+List Submitters (operation `admin_list_submitters`).
+
+List every submitter in `public_id` order, with counts of their patterns and votes.
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `after` | query | string or null | no | A `public_id`: return submitters after it. Use the previous `next_after`. pattern `^[0-9a-f]{64}$` |
+| `limit` | query | integer | no | Page size. minimum `1`. maximum `200`. default `50` |
+| `shadowbanned` | query | boolean or null | no | Only banned submitters (true) or only the others (false) |
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| 200 | Successful Response | `application/json`, [SubmitterList](#submitterlist) |
+| 401 | Missing or wrong admin token. | `application/json`, [ErrorResponse](#errorresponse) |
 | 422 | Refused. `code` says why; `reasons` lists gate failures. | `application/json`, [ErrorResponse](#errorresponse) |
 
 ### GET /admin/submitters/{public_id}
@@ -529,6 +552,17 @@ MinusPod's _classify_sponsor values.
 
 Type: one of `exact`, `alias`, `fuzzy`, `unknown`.
 
+### SubmissionCounts
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `active` | integer | yes | minimum `0` |
+| `archived` | integer | yes | minimum `0` |
+| `hidden` | integer | yes | minimum `0` |
+| `removed` | integer | yes | minimum `0` |
+
+Unknown fields are refused.
+
 ### SubmitterDetail
 
 | Field | Type | Required | Description |
@@ -542,6 +576,15 @@ Type: one of `exact`, `alias`, `fuzzy`, `unknown`.
 
 Unknown fields are refused.
 
+### SubmitterList
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `next_after` | string or null | no | Pass as `after` for the next page. pattern `^[0-9a-f]{64}$` |
+| `submitters` | array of [SubmitterSummary](#submittersummary) | yes |  |
+
+Unknown fields are refused.
+
 ### SubmitterSubmission
 
 | Field | Type | Required | Description |
@@ -549,6 +592,20 @@ Unknown fields are refused.
 | `community_id` | string | yes | Server-assigned pattern ID (UUID, lowercase). pattern `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$` |
 | `created_at` | string | yes | format `date-time` |
 | `status` | [PatternStatus](#patternstatus) | yes |  |
+
+Unknown fields are refused.
+
+### SubmitterSummary
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `first_seen` | string | yes | format `date-time` |
+| `public_id` | string | yes | SHA-256 of the private instance ID. pattern `^[0-9a-f]{64}$` |
+| `role` | string or null | yes | `seed` for the reserved submitter of the imported seed |
+| `shadowbanned` | boolean | yes |  |
+| `shadowbanned_at` | string or null | no | When the ban was set. Null while not banned. format `date-time` |
+| `submissions` | [SubmissionCounts](#submissioncounts) | yes | Their patterns, by status |
+| `votes_cast` | integer | yes | Votes they hold now. An undone vote is not kept. minimum `0` |
 
 Unknown fields are refused.
 

@@ -10,7 +10,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstrai
 
 # Each version moves with its own document and fixtures. See contract/README.md.
 CONTRACT_VERSION = "0.15.2"  # contract/openapi.json: the routes a MinusPod client calls
-ADMIN_CONTRACT_VERSION = "0.1.0"  # contract/admin-openapi.json: the /admin routes
+ADMIN_CONTRACT_VERSION = "0.2.0"  # contract/admin-openapi.json: the /admin routes
 
 # Limits from docs/design.md, "Decision: submission" and "Decision: abuse limits".
 TEXT_MIN_CHARS = 50

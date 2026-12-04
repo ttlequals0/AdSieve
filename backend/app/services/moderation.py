@@ -341,3 +341,46 @@ async def submitter_detail(db: Database, public_id: str, limit: int = 200) -> di
         "submissions": submissions,
         "votes": [{**v, "counted": bool(v["counted"]), "hidden": bool(v["hidden"])} for v in votes],
     }
+
+
+# ?1 filter on shadowbanned (NULL for none), ?2 cursor ('' for the first page), ?3 limit. The page
+# is cut first, so the counts run for that page only, each from an index on its submitter.
+SUBMITTERS_SQL = (
+    "SELECT s.public_id, s.role, s.shadowbanned, s.shadowbanned_at, s.first_seen, "
+    "(SELECT count(*) FROM patterns p WHERE p.submitter_id = s.public_id AND p.status = 'active') "
+    "AS active, "
+    "(SELECT count(*) FROM patterns p WHERE p.submitter_id = s.public_id AND p.status = 'hidden') "
+    "AS hidden, "
+    "(SELECT count(*) FROM patterns p WHERE p.submitter_id = s.public_id AND p.status = 'removed') "
+    "AS removed, "
+    "(SELECT count(*) FROM patterns p WHERE p.submitter_id = s.public_id AND p.status = 'archived') "
+    "AS archived, "
+    "(SELECT count(*) FROM votes v WHERE v.submitter_id = s.public_id) AS votes_cast "
+    "FROM (SELECT * FROM submitters WHERE public_id > ?2 AND (?1 IS NULL OR shadowbanned = ?1) "
+    "ORDER BY public_id LIMIT ?3) s ORDER BY s.public_id"
+)
+
+
+async def list_submitters(
+    db: Database, shadowbanned: bool | None, after: str | None, limit: int
+) -> dict[str, Any]:
+    rows = await db.fetch_all(
+        SUBMITTERS_SQL,
+        [None if shadowbanned is None else int(shadowbanned), after or "", limit + 1],
+    )
+    page = rows[:limit]
+    return {
+        "submitters": [
+            {
+                "public_id": r["public_id"],
+                "role": r["role"],
+                "shadowbanned": bool(r["shadowbanned"]),
+                "shadowbanned_at": r["shadowbanned_at"],
+                "first_seen": r["first_seen"],
+                "submissions": {k: r[k] for k in ("active", "hidden", "removed", "archived")},
+                "votes_cast": r["votes_cast"],
+            }
+            for r in page
+        ],
+        "next_after": page[-1]["public_id"] if len(rows) > limit and page else None,
+    }
