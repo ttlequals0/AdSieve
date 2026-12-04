@@ -128,7 +128,7 @@ async def test_a_row_erased_between_the_read_and_the_write_is_not_backed_up(
     migrated_db: SqliteDatabase,
 ) -> None:
     over = await put_over_cap(migrated_db, 1, MANY, MANY)
-    rows = await migrated_db.fetch_all(maintenance.OVER_CAP, [VARIANT_CAP, 10, ""])
+    rows = await migrated_db.fetch_all(maintenance.OVER_CAP, [VARIANT_CAP, 10])
     await migrated_db.execute(
         "UPDATE patterns SET text_template = '', intro_variants = '[]', outro_variants = '[]', "
         "status = 'removed', removal_reason = 'takedown', removed_at = ? WHERE community_id = ?",
@@ -146,7 +146,7 @@ async def test_a_row_edited_between_the_read_and_the_write_is_left_alone(
     migrated_db: SqliteDatabase,
 ) -> None:
     over = await put_over_cap(migrated_db, 1, MANY, [])
-    rows = await migrated_db.fetch_all(maintenance.OVER_CAP, [VARIANT_CAP, 10, ""])
+    rows = await migrated_db.fetch_all(maintenance.OVER_CAP, [VARIANT_CAP, 10])
     await migrated_db.execute(
         "UPDATE patterns SET intro_variants = ? WHERE community_id = ?",
         [json.dumps(MANY[:6]), over],
@@ -171,7 +171,7 @@ async def test_hidden_rows_are_repaired_without_a_feed_entry(
 
 async def test_a_guard_miss_logs_no_change(migrated_db: SqliteDatabase) -> None:
     over = await put_over_cap(migrated_db, 1, MANY, [])
-    rows = await migrated_db.fetch_all(maintenance.OVER_CAP, [VARIANT_CAP, 10, ""])
+    rows = await migrated_db.fetch_all(maintenance.OVER_CAP, [VARIANT_CAP, 10])
     await migrated_db.execute(
         "UPDATE patterns SET intro_variants = ? WHERE community_id = ?",
         [json.dumps(MANY[:6]), over],
@@ -213,7 +213,7 @@ async def test_a_malformed_row_does_not_stop_a_good_one_or_expiry(
         "VALUES (?, 'intro', '[]', ?)",
         [cid(9), old],
     )
-    assert await maintenance.repair_variant_cap(migrated_db, NOW, limit=1) == 1
+    assert await maintenance.repair_variant_cap(migrated_db, NOW, limit=3) == 1
     capped_rows = await migrated_db.fetch_all(
         "SELECT community_id FROM pattern_variant_overflow ORDER BY community_id"
     )
@@ -228,7 +228,7 @@ async def test_a_full_batch_costs_a_few_queries(migrated_db: SqliteDatabase) -> 
     assert await maintenance.repair_variant_cap(counted, NOW) == maintenance.VARIANT_REPAIR_BATCH
     assert counted.queries == 3
     assert counted.statements <= 2 + maintenance.VARIANT_REPAIR_BATCH * 5
-    assert await maintenance.repair_variant_cap(counted, NOW) == 10
+    assert await maintenance.repair_variant_cap(counted, NOW) == maintenance.VARIANT_REPAIR_BATCH
 
 
 async def test_saved_copies_expire_with_the_hidden_retention_setting(

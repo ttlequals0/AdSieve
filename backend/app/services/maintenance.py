@@ -18,7 +18,7 @@ from app.utils.variant_rules import VARIANT_CAP, capped
 RETENTION_CRON = "7 * * * *"
 RATE_COUNTERS_CRON = "37 * * * *"
 VARIANT_CAP_CRON = "47 */6 * * *"
-VARIANT_REPAIR_BATCH = 20
+VARIANT_REPAIR_BATCH = 5
 PATTERN_BATCH = 100
 VOTE_BATCH = 500
 RATE_COUNTER_BATCH = 1000
@@ -95,14 +95,13 @@ async def purge_rate_counters(
 # The repair acts on every pattern that still holds text; a takedown blanks the text.
 REPAIRABLE = "text_template <> ''"
 SIDES = ("intro", "outro")  # fixed names: the columns are interpolated, never input
-VARIANT_REPAIR_PAGES = 3  # candidate pages read per run, so unrepairable rows cannot starve it
 _OVER = " OR ".join(
     f"CASE WHEN json_valid({s}_variants) THEN json_array_length({s}_variants) ELSE 0 END > ?1"
     for s in SIDES
 )
 OVER_CAP = (
     "SELECT community_id, source_language, intro_variants, outro_variants FROM patterns "  # noqa: S608 - interpolates fixed constants only, never input
-    f"WHERE community_id > ?3 AND ({_OVER}) AND {REPAIRABLE} ORDER BY community_id LIMIT ?2"
+    f"WHERE ({_OVER}) AND {REPAIRABLE} ORDER BY community_id LIMIT ?2"
 )
 # ?1 pattern, ?2 side, ?3 original list, ?4 repair time, ?5 capped list. The saved copy and the
 # update test the same text and state, and the update also needs the copy, so no original is lost.
@@ -153,20 +152,14 @@ async def repair_variant_cap(
     await db.execute(EXPIRE_OVERFLOW, [stamp])
     statements: list[Statement] = []
     repaired = 0
-    after = ""
-    for _ in range(VARIANT_REPAIR_PAGES):
-        rows = await db.fetch_all(OVER_CAP, [VARIANT_CAP, limit, after])
-        for row in rows:
-            after = row["community_id"]
-            try:
-                one = _repair_statements(row, stamp)
-            except Exception as exc:
-                logger.warning("variant repair skipped %s: %s", after, type(exc).__name__)
-                continue
-            statements += one
-            repaired += 1
-        if repaired >= limit or len(rows) < limit:
-            break
+    for row in await db.fetch_all(OVER_CAP, [VARIANT_CAP, limit]):
+        try:
+            one = _repair_statements(row, stamp)
+        except Exception as exc:
+            logger.warning("variant repair skipped %s: %s", row["community_id"], type(exc).__name__)
+            continue
+        statements += one
+        repaired += 1
     if statements:
         await db.batch(statements)
     return repaired

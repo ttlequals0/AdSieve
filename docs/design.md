@@ -1038,9 +1038,11 @@ No pattern data stays in the main repository.
   pattern that still holds text and never on a taken-down one, and writes only
   when the row still holds the text it read. It is a no-op once no row is over
   the limit. The saved copy is deleted after `hidden_retention_days` (90 by
-  default), by a takedown, and by the retention purge. A batch of 20 patterns
-  with 8 variants a side took about 4.7 ms of wall and process time on local
-  SQLite in one database batch; a Worker's figure is not measured.
+  default), by a takedown, and by the retention purge. A run takes at most 5 patterns
+  in one database batch and one page, and a backlog drains over later runs.
+  Five patterns with 8 variants a side took about 1.4 ms of wall and process
+  time (1.34 to 1.50 ms over 4 runs). That is a local SQLite and CPython
+  measurement; a Worker's figure is not measured.
 - Deploy order: apply the migrations, then run the seed import again so every
   row has its other-mode hash. A row without it is not republished: restore
   answers 409, a ban or unban skips it, and the similarity signal ignores it.
