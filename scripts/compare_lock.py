@@ -47,7 +47,11 @@ def main(argv: list[str]) -> int:
     if len(argv) != 3:
         print("usage: compare_lock.py <tested-lock> <synced-lock>", file=sys.stderr)
         return 2
-    problems = compare(Path(argv[1]), Path(argv[2]))
+    try:
+        problems = compare(Path(argv[1]), Path(argv[2]))
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError, KeyError, TypeError) as exc:
+        print(f"::error::A Worker lock file could not be read: {type(exc).__name__}: {exc}")
+        return 1
     if problems:
         print("::error::The Worker lock a fresh sync produces is not the one the smoke test ran")
         print("\n".join(problems))

@@ -62,3 +62,14 @@ def test_main_exit_codes_and_error_annotation(
     out = capsys.readouterr().out
     assert "::error::" in out and "changed: fastapi 1 -> 2" in out
     assert cl.main(["x"]) == 2
+
+
+def test_an_unparsable_lock_gives_a_clear_error_not_a_traceback(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    a = write(tmp_path, "a", lock(fastapi="1"))
+    broken = write(tmp_path, "broken", "[[packages]\nname = ")
+    assert cl.main(["x", str(a), str(broken)]) == 1
+    out = capsys.readouterr().out
+    assert out.startswith("::error::A Worker lock file could not be read")
+    assert "Traceback" not in out
