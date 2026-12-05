@@ -451,7 +451,5 @@ async def test_ad_scope_actions_bump_the_version_once(
         await migrated_db.fetch_one("SELECT value FROM settings WHERE key = 'ad_scopes_version'")
     ) == {"value": "4"}
     # A retired network stays valid for old patterns but is refused for new ones.
-    refused = await post(
-        migrated_client, body(tier="network", network_id="example_media", sponsor_tags=[])
-    )
+    refused = await post(migrated_client, body(tier="network", network_id="example_media"))
     assert codes(refused) == ["tier"]

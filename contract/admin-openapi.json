@@ -344,13 +344,6 @@
           "sponsor_match": {
             "$ref": "#/components/schemas/SponsorMatch"
           },
-          "sponsor_tags": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Sponsor Tags",
-            "type": "array"
-          },
           "status": {
             "$ref": "#/components/schemas/PatternStatus"
           },
@@ -395,7 +388,6 @@
           "category",
           "sponsor",
           "sponsor_aliases",
-          "sponsor_tags",
           "source_language",
           "tier",
           "created_at",
@@ -479,7 +471,6 @@
           "duration",
           "language",
           "category",
-          "tags",
           "sponsor_name",
           "category_rule",
           "pii",
@@ -1212,7 +1203,7 @@
   "info": {
     "description": "Operator routes for moderating the catalog. No MinusPod client calls them.",
     "title": "AdSieve admin",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "openapi": "3.1.0",
   "paths": {

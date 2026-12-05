@@ -1,5 +1,5 @@
 {
-  "admin_contract_version": "0.2.0",
+  "admin_contract_version": "0.3.0",
   "fixtures": [
     {
       "operation_id": "admin_list_patterns",

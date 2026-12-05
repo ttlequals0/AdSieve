@@ -61,7 +61,7 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 
 **Change sequence** - `seq`, the number each change row gets. A client stores `next` from an answer as its cursor and passes it as `since`. `since=0` returns every active pattern as upserts. `has_more` is true when another page follows. A page holds at most 100 changes (`limit`, default 100). [Design > Sync](design.md#decision-sync)
 
-**Changes feed** - `GET /v1/changes?since=<seq>&limit=<n>`. It returns `changes` in `seq` order, each an `upsert` (with the whole `pattern`) or a `remove` (with a `reason`), plus `next`, `has_more`, `vocabulary_version` and `ad_scopes_version`. A pattern has one row, replaced by its latest change. The show tier is not in it, and reads carry no instance ID. [Design > Sync](design.md#decision-sync)
+**Changes feed** - `GET /v1/changes?since=<seq>&limit=<n>`. It returns `changes` in `seq` order, each an `upsert` (with the whole `pattern`) or a `remove` (with a `reason`), plus `next`, `has_more` and `ad_scopes_version`. A pattern has one row, replaced by its latest change. The show tier is not in it, and reads carry no instance ID. [Design > Sync](design.md#decision-sync)
 
 **Community ID** - `community_id`, the UUID the server gives each pattern. Clients never send one. Patterns imported from MinusPod's bundled set keep their original IDs. It names the pattern in the vote and admin routes. [Design > Submission](design.md#decision-submission)
 
@@ -113,7 +113,7 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 
 ## G
 
-**Gates** - The ordered content checks a submission passes before it is stored. The server validates and rejects; it never cleans. A failure is 422 `rejected` with one entry in `reasons` per failed gate, each with `code`, `field` and `message`. Codes: `shape_invalid`, `characters`, `text_length`, `variants`, `duration`, `language`, `category`, `tags`, `sponsor_name`, `category_rule`, `pii`, `taken_down`, `previously_removed`, `variant_link` and `tier`. [Design > Submission](design.md#decision-submission)
+**Gates** - The ordered content checks a submission passes before it is stored. The server validates and rejects; it never cleans. A failure is 422 `rejected` with one entry in `reasons` per failed gate, each with `code`, `field` and `message`. Codes: `shape_invalid`, `characters`, `text_length`, `variants`, `duration`, `language`, `category`, `sponsor_name`, `category_rule`, `pii`, `taken_down`, `previously_removed`, `variant_link` and `tier`. [Design > Submission](design.md#decision-submission)
 
 ## H
 
@@ -161,7 +161,7 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 
 ## P
 
-**Pattern** - The unit that is shared: `text_template` (50 to 3,500 characters), `intro_variants`, `outro_variants`, `avg_duration` (above 0, at most 300 s), `category`, `sponsor`, `sponsor_aliases`, `sponsor_tags`, `source_language` and a `tier` with its scope. The server adds `community_id`, `created_at`, `last_confirmed_at` and `upvotes`. [Design > Submission](design.md#decision-submission)
+**Pattern** - The unit that is shared: `text_template` (50 to 3,500 characters), `intro_variants`, `outro_variants`, `avg_duration` (above 0, at most 300 s), `category`, `sponsor`, `sponsor_aliases`, `source_language` and a `tier` with its scope. The server adds `community_id`, `created_at`, `last_confirmed_at` and `upvotes`. [Design > Submission](design.md#decision-submission)
 
 **Pattern status** - `status` on a pattern: `active` (published), `hidden`, `removed` or `archived`. `GET /admin/patterns` filters by it. [Design > Data model](design.md#decision-data-model)
 
@@ -201,7 +201,7 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 
 **Seed import** - `scripts/import_seed_patterns.py`, which writes SQL for the 197 bundled MinusPod patterns under the reserved `seed` submitter. `--fill-language en` states their language. It contacts nothing, is safe to repeat (it fills `canonical_text` and `other_hash` where empty), and keeps at most 5 distinct variants per side, reporting each loss. [Migrations > Seed data](../migrations/README.md#seed-data)
 
-**Seed list** - The sponsor list and tag vocabulary vendored from MinusPod's `src/seed_data/` into `backend/app/seed_data.py` by `scripts/vendor_seed_data.py`. A sponsor on it skips the common-word check; one that is not is accepted, marked `sponsor_match` `unknown` and reported by webhook. [Design > Submission](design.md#decision-submission)
+**Seed list** - The sponsor list vendored from MinusPod's `src/seed_data/` into `backend/app/seed_data.py` by `scripts/vendor_seed_data.py`. A sponsor on it skips the common-word check; one that is not is accepted, marked `sponsor_match` `unknown` and reported by webhook. [Design > Submission](design.md#decision-submission)
 
 **Shadowban** - A ban of a submitter (`POST /admin/submitters/{public_id}/shadowban`) or an IP hash (`POST /admin/ip-hashes/{hash}/shadowban`), with `banned`, `purge` and `restore`. The banned party's writes succeed with normal-looking answers but are stored hidden and count for nothing. The answer carries `shadowbanned`, `purged` and `restored`. A ban with `purge` also hides what was published; an unban with `restore` republishes held text that a fresh submission would be accepted for. Earlier downvotes stop counting on a ban and count again on an unban. [Design > Moderation](design.md#decision-moderation)
 
@@ -239,8 +239,6 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 
 ## T
 
-**Tag** - `sponsor_tags`, up to 10 values from the vocabulary (the seed list's tags plus `universal`). The all tier needs at least one, or `universal`. Unknown tags fail gate `tags`. See [Vocabulary version](#v). [Design > Submission](design.md#decision-submission)
-
 **Takedown** - An admin removal with reason `takedown`. It empties the text and variants of every row with the same hash under either stopword mode, whatever the sponsor, language or status, and keeps only the hash in `takedown_hashes`. A hidden row stays hidden. The text is then refused under gate code `taken_down`, and a restore is refused. Cached pages can serve it until they expire, and the mirror needs a manual run. [Design > Retention and transparency](design.md#decision-retention-and-transparency) Requests: [takedown request form](https://github.com/ttlequals0/AdSieve/issues/new?template=takedown-request.yml)
 
 **Takedown hash** - See [Takedown](#t).
@@ -266,8 +264,6 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 **Variant cap repair** - The Worker cron task at `47 */6 * * *`. It takes up to 5 stored patterns over the cap, saves the original lists in the overflow table and stores the capped lists, logging an upsert for patterns in the changes feed. It acts on every pattern that still holds text, never a taken-down one, and does nothing once the catalog is clean. [Status > Server](status.md#server)
 
 **variant_of** - See [Variant (pattern)](#v).
-
-**Vocabulary version** - `vocabulary_version`, an integer from 1, a `settings` value returned by the changes feed. It versions the tag vocabulary. No route changes it. [Design > Sync](design.md#decision-sync)
 
 **Void vote** - A downvote marked `void`: cast on a locked or non-active pattern, or cleared by a restore. It never counts as a strike. It is stored, not returned. [Design > Votes and strikes](design.md#decision-votes-and-strikes)
 

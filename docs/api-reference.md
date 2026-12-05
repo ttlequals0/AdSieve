@@ -1,6 +1,6 @@
 # API reference
 
-Contract version: `0.15.2`. Community pattern server for MinusPod.
+Contract version: `0.16.0`. Community pattern server for MinusPod.
 
 Generated from [contract/openapi.json](../contract/openapi.json) by `scripts/generate_api_reference.py`. Do not edit by hand.
 
@@ -189,7 +189,6 @@ Type: one of `sponsor`, `cross_promo`, `self_promo`, `interaction`, `intro`, `ou
 | `changes` | array of [UpsertChange](#upsertchange) or [RemoveChange](#removechange) | yes |  |
 | `has_more` | boolean | yes |  |
 | `next` | integer | yes | Store as the cursor; pass as `since` next time. minimum `0` |
-| `vocabulary_version` | integer | yes | minimum `1` |
 
 Unknown fields are refused.
 
@@ -209,7 +208,7 @@ Unknown fields are refused.
 
 Every machine-readable error code the API returns.
 
-Type: one of `invalid_request`, `invalid_instance_id`, `payload_too_large`, `length_required`, `unauthorized`, `not_found`, `invalid_state`, `cursor_expired`, `rate_limited`, `unavailable`, `internal_error`, `rejected`, `shape_invalid`, `characters`, `text_length`, `variants`, `duration`, `language`, `category`, `tags`, `sponsor_name`, `category_rule`, `pii`, `variant_link`, `tier`, `taken_down`, `previously_removed`.
+Type: one of `invalid_request`, `invalid_instance_id`, `payload_too_large`, `length_required`, `unauthorized`, `not_found`, `invalid_state`, `cursor_expired`, `rate_limited`, `unavailable`, `internal_error`, `rejected`, `shape_invalid`, `characters`, `text_length`, `variants`, `duration`, `language`, `category`, `sponsor_name`, `category_rule`, `pii`, `variant_link`, `tier`, `taken_down`, `previously_removed`.
 
 ### ErrorResponse
 
@@ -267,7 +266,6 @@ One pattern. The server assigns `community_id`; the client never sends one.
 | `source_language` | string | yes | Language tag such as en, yue or pt-BR. The server keeps the lowercased primary subtag. pattern `^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$` |
 | `sponsor` | string or null | no | At most 60 characters. Punctuation allowed: ! & ' ( ) + , - . /. Required for sponsor, cross_promo and self_promo; absent for the other categories. maximum length `60` |
 | `sponsor_aliases` | array of string | no | maximum items `10` |
-| `sponsor_tags` | array of string | no | Vocabulary tags. At least one, or `universal`, for the all tier. maximum items `10` |
 | `submitted_app_version` | string or null | no | maximum length `32` |
 | `text_template` | string | yes | Cleaned ad text. Character rules: see app.utils.shared_rules. minimum length `50`. maximum length `3500` |
 | `tier` | [Tier](#tier) | yes |  |
@@ -293,7 +291,6 @@ A published pattern as sync and show lookup return it.
 | `source_language` | string | yes | Lowercased primary language subtag, as stored and compared. pattern `^[a-z]{2,3}$` |
 | `sponsor` | string or null | yes |  |
 | `sponsor_aliases` | array of string | yes |  |
-| `sponsor_tags` | array of string | yes |  |
 | `text_template` | string | yes |  |
 | `tier` | [Tier](#tier) | yes |  |
 | `upvotes` | integer | yes | minimum `0` |

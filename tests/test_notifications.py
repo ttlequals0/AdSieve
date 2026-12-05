@@ -210,5 +210,6 @@ def test_vendored_seed_data_matches_minuspod() -> None:
 def test_vendored_seed_data_counts() -> None:
     from app import seed_data
 
-    assert (len(seed_data.TAGS), len(seed_data.SPONSORS)) == (48, 254)
-    assert "business" in seed_data.TAGS and "office" not in seed_data.TAGS
+    assert len(seed_data.SPONSORS) == 254
+    assert all(len(row) == 2 for row in seed_data.SPONSORS)
+    assert not hasattr(seed_data, "TAGS")

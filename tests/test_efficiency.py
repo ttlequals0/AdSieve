@@ -65,13 +65,13 @@ async def test_a_writer_over_a_cap_is_refused_before_any_gate_runs(
         raise AssertionError("the static gates ran for a writer over the cap")
 
     monkeypatch.setattr(submit, "static_gates", refuse)
-    again = await post(migrated_client, body(sponsor_tags=["zz"]))
+    again = await post(migrated_client, body(sponsor="Acme <b>"))
     assert again.status_code == 429 and again.json()["scope"] == "submitter"
     # Banned and unbanned writers get the same refusal.
     await migrated_db.execute(
         "UPDATE submitters SET shadowbanned = 1 WHERE public_id = ?", [pub(INSTANCE_A)]
     )
-    banned = await post(migrated_client, body(sponsor_tags=["zz"]))
+    banned = await post(migrated_client, body(sponsor="Acme <b>"))
     assert banned.status_code == 429 and banned.json() == again.json()
     monkeypatch.undo()
     other = await post(migrated_client, body(), INSTANCE_B, IP_B)

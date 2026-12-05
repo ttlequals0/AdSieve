@@ -37,5 +37,4 @@ class ChangesResponse(ContractModel):
     changes: list[Change]
     next: int = Field(ge=0, description="Store as the cursor; pass as `since` next time.")
     has_more: bool
-    vocabulary_version: int = Field(ge=1)
     ad_scopes_version: int = Field(ge=1, description="Fetch /v1/ad-scopes when it moves.")

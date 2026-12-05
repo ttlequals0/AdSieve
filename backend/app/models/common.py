@@ -9,8 +9,8 @@ from typing import Annotated
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 # Each version moves with its own document and fixtures. See contract/README.md.
-CONTRACT_VERSION = "0.15.2"  # contract/openapi.json: the routes a MinusPod client calls
-ADMIN_CONTRACT_VERSION = "0.2.0"  # contract/admin-openapi.json: the /admin routes
+CONTRACT_VERSION = "0.16.0"  # contract/openapi.json: the routes a MinusPod client calls
+ADMIN_CONTRACT_VERSION = "0.3.0"  # contract/admin-openapi.json: the /admin routes
 
 # Limits from docs/design.md, "Decision: submission" and "Decision: abuse limits".
 TEXT_MIN_CHARS = 50
@@ -20,7 +20,6 @@ BODY_MAX_BYTES = 16 * 1024
 VARIANT_RAW_MAX = (
     500  # a list longer than this is refused unread; duplicates collapse first below it
 )
-MAX_TAGS = 10  # open: the design sets no tag cap
 MAX_SIGNATURES = 20  # open: the design sets no signature cap
 INSTANCE_ID_HEADER = "X-Instance-ID"  # the instance ID travels in this header
 
@@ -67,7 +66,6 @@ LanguageTag = Annotated[
         description="Language tag such as en, yue or pt-BR. The server keeps the lowercased primary subtag."
     ),
 ]
-Tag = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]{1,40}$")]
 
 
 class ContractModel(BaseModel):
@@ -177,7 +175,6 @@ class ErrorCode(StrEnum):
     duration = "duration"
     language = "language"
     category = "category"
-    tags = "tags"
     sponsor_name = "sponsor_name"
     category_rule = "category_rule"
     pii = "pii"

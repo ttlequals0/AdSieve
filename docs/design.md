@@ -237,7 +237,6 @@ written to D1:
 | Duration | `avg_duration` above 0 and at most 300 seconds when present |
 | Language | `source_language` present, in MinusPod's tag shape: two or three letters and optional subtags (`en`, `yue`, `pt-BR`). The server keeps the lowercased primary subtag and checks no code list |
 | Category | One of the seven segment categories, or absent |
-| Tags | At most 10, each in the vocabulary. At least one tag, or `universal`, for the all tier |
 | Sponsor name | Passes the sponsor name rule in the sanitization section. A name or alias made only of common words is refused, also once a domain suffix is removed ("show.com"), unless it is on the seed list. An alias has at least 3 characters |
 | Category rules | `sponsor`: sponsor required and named in the text. `cross_promo`, `self_promo`: a name required and named, not checked against the sponsor list. `intro`, `outro`, `recap`, `interaction`: no sponsor, show tier only |
 | PII | Consumer-domain email or non-toll-free phone number rejects the pattern |
@@ -262,7 +261,7 @@ The client cleans and the server rejects. A pattern that still fails on
 arrival came from a modified client or a hand-built request, and silently
 fixing it would hide that.
 
-The sponsor seed list and the tag vocabulary are vendored into the server
+The sponsor seed list is vendored into the server
 repository from `src/seed_data/` by a script. Server CI fails when the
 vendored copy differs from the main repository's.
 
@@ -361,7 +360,7 @@ Per destination:
 
 | Destination | Protection |
 |---|---|
-| D1 | Bound parameters only. No query is built by joining strings; CI lints for it. Tags, category and downvote reason are checked against fixed lists first |
+| D1 | Bound parameters only. No query is built by joining strings; CI lints for it. Category and downvote reason are checked against fixed lists first |
 | Browsers | The API returns JSON only, with `nosniff` and a strict content type |
 | MinusPod UI | React escaping. A test pins that pattern fields are never rendered as raw HTML |
 | Webhook | Markdown and mentions are escaped |
@@ -530,13 +529,8 @@ Found in a sample bundle of the 166 patterns that pass today:
   another opens with the tail of a Cash App disclaimer. The foreign-sponsor
   gate cannot catch these. Offer cleanup in the review step, and flag a
   pattern whose text names a web domain that is not the sponsor's.
-- [ ] 77 of 166 have no tags. An untagged pattern is eligible on every
-  podcast, so nearly half the set bypasses the tag filter. These are sponsor
-  rows created before tagging existed. Require at least one tag, or
-  `universal`, for the all tier. At submit time the payload takes the seed list's tags for a known sponsor.
-  The review step asks "add a tag" only for a sponsor the seed list does not
-  know. No backfill of the instance's own
-  sponsor table.
+- [x] 77 of 166 have no tags. Settled by removing tags in client contract 0.16.0: tier scoping
+  does their job. See "Decision: tags removed".
 - [ ] 14 of 166 have no `source_language` and 14 have no `avg_duration`.
 - [ ] `sponsor_match` is `exact` on all 166 because it is checked against the
   instance's own sponsor table, which already holds the misspelled name. Check
@@ -552,7 +546,7 @@ Found in a sample bundle of the 166 patterns that pass today:
 
 ### Matching performance
 
-Earlier work already covers the indexing side: scope, tag and language
+Earlier work already covers the indexing side: scope and language
 filtering before scoring, pattern vectors built once at load, window
 transforms batched per bucket, and the pattern list read once per run. Fuzzy
 matching uses RapidFuzz alignment (#766). What remains:
@@ -586,7 +580,7 @@ The server keeps the scope, in three tiers:
 
 | Tier | Holds | How instances get it |
 |---|---|---|
-| All | Sponsor reads that air on any show | Synced to everyone, filtered locally by tags and language |
+| All | Sponsor reads that air on any show | Synced to everyone, filtered locally by language |
 | Network or ad platform | Patterns that apply only within a publisher's shows (Wondery, NPR) or one ad-insertion service (Acast, Megaphone) | Synced to everyone, filtered locally by the scope check |
 | Show | Intros, outros, recaps, self promo and host reads for one show | Fetched per show by hash prefix. See the show tier section |
 
@@ -828,7 +822,6 @@ across syncs.
   ],
   "next": 413,
   "has_more": false,
-  "vocabulary_version": 1,
   "ad_scopes_version": 1
 }
 ```
@@ -848,10 +841,9 @@ reconciles deletes. The existing guard still applies: it refuses to delete
 more than half of the non-protected community rows.
 
 The client keeps the whole catalog and filters locally, as it does today:
-`protected_from_sync`, the per-category acceptance setting, and tag
-eligibility are unchanged, and a language filter is added. Every incoming
+`protected_from_sync` and the per-category acceptance setting are unchanged, and a language filter is added. Every incoming
 pattern passes the sanitization rules before it is written. The server never
-learns an instance's categories, tags, languages or podcasts.
+learns an instance's categories, languages or podcasts.
 
 A removal deletes the local row unless it is protected. A protected or locally
 edited row is kept active and gets a "removed from community" badge that shows
@@ -990,7 +982,7 @@ Other limits:
 
 | Table | Holds |
 |---|---|
-| `patterns` | `community_id`, text and variants, sponsor fields and `sponsor_key`, tags, category, `avg_duration`, `source_language`, tier and its network, ad platform or show hash, `canonical_hash`, `canonical_text` and `other_hash` (the hash under the other stopword mode), `variant_of`, `duplicate_of`, submitter, `ip_hash` of the writing network (null for imported patterns), status (active, hidden, removed, archived), removal reason and note, locked, `created_at`, `last_confirmed_at`, `hidden_at`, `removed_at`, upvote, downvote and counted-strike counts |
+| `patterns` | `community_id`, text and variants, sponsor fields and `sponsor_key`, category, `avg_duration`, `source_language`, tier and its network, ad platform or show hash, `canonical_hash`, `canonical_text` and `other_hash` (the hash under the other stopword mode), `variant_of`, `duplicate_of`, submitter, `ip_hash` of the writing network (null for imported patterns), status (active, hidden, removed, archived), removal reason and note, locked, `created_at`, `last_confirmed_at`, `hidden_at`, `removed_at`, upvote, downvote and counted-strike counts |
 | `submitters` | Public ID, role (unused for now), shadowbanned and when, first seen. The reserved `seed` submitter is a row here |
 | `votes` | Pattern, submitter, IP hash, value, reason, counted, hidden, void, time, hidden time |
 | `ip_bans` | IP hash, time |
@@ -999,7 +991,9 @@ Other limits:
 | `shows` | Show hash, first seen, archived time |
 | `rate_counters` | Key, window, count |
 | `ad_scope_networks`, `ad_scope_platforms` | ID, name, signatures, position, added-in version, retired, status (published or candidate), active show count |
-| `settings` | Rate caps, strike threshold, hidden retention days, vocabulary and ad scope versions, the change log floor |
+| `settings` | Rate caps, strike threshold, hidden retention days, ad scope version, the change log floor |
+
+The `patterns.sponsor_tags` column and the `vocabulary_version` setting are retained but unused since client contract 0.16.0. Nothing reads or writes them, and existing rows keep their values.
 
 The refresh job archives a dead show's active patterns through the admin API.
 When it returns, only patterns that pass the stored hash and ban checks resume.
@@ -1029,8 +1023,7 @@ No pattern data stays in the main repository.
 
 - The 197 existing patterns are imported to the server once, with their
   `community_id` values kept, under a reserved `seed` submitter, with
-  `source_language` set to `en` (`--fill-language en`). Tags are filled offline
-  before the import: 16 of the 197 have none. They are not locked, so downvotes
+  `source_language` set to `en` (`--fill-language en`). They are not locked, so downvotes
   can remove the ones that have gone stale. `scripts/import_seed_patterns.py`
   writes the SQL and contacts nothing; the SQL runs with `pywrangler d1 execute`.
   It is safe to repeat: on a row that exists it fills `canonical_text` and
@@ -1055,7 +1048,7 @@ No pattern data stays in the main repository.
   when the server goes live. The three pattern workflows and the submission
   tooling (`community_pattern_validator.py`, `generate_manifest.py`,
   `split_bundle.py`, `scaffold_community_pattern.py`) go with them.
-- `src/seed_data/` stays. The app needs the tag vocabulary and sponsor list.
+- `src/seed_data/` stays. The app needs the sponsor list.
 - A released app version that still syncs from the index gets a 404. `sync_now`
   logs that quietly and changes nothing, so the instance keeps the patterns it
   has and receives no more until it is upgraded.
@@ -1189,7 +1182,7 @@ rows. See the main app to-do.
 - Review step, once submission exists. Each ready pattern shows its cleaned text, its dedupe result, and its tier
   with the narrowest allowed one preselected. It also shows any warnings:
   "long, check for more than one ad", "new sponsor, check the spelling" with
-  the name editable, "add a tag", a web domain that is not the sponsor's, and
+  the name editable, a web domain that is not the sponsor's, and
   ragged edges. Each pattern has its own
   confirm. The optional cleanup pass sits before the confirm. Results come
   back from the server per pattern.
@@ -1221,9 +1214,9 @@ into work items in the companion document for the MinusPod app.
    review in Pattern Cleanup.
 3. **Server.** Starts with deploying the skeleton to measure CPU time on the
    free tier (the skeleton is deployed; the CPU measurement has not been made). An API contract with request and response fixtures comes next, and both
-   repositories test against it (built: `contract/`, client version 0.15.2, admin version 0.2.0). The server is then built as one piece, with
+   repositories test against it (built: `contract/`, client version 0.16.0, admin version 0.3.0). The server is then built as one piece, with
    moderation from the first day:
-   - database and seed import, with tags and language fixed offline (built)
+   - database and seed import, with language fixed offline (built)
    - sync, ad scopes and show lookup (built)
    - submit with its gates, votes and strikes (built)
    - admin API, shadowban and notifications (built)
@@ -1320,9 +1313,6 @@ submission opens.
   same duplicate-name problem.
 - **Names built on "Block", or a plain descriptive name.** The service is
   AdSieve: in the SponsorBlock style of naming without borrowing its name.
-- **A backfill of tags on each instance's sponsor table.** Rejected: the
-  published patterns are fixed offline, and outgoing patterns take the seed
-  list's tags.
 - **A reset button for the instance ID.** Rejected: its main use is ban
   evasion.
 - **Per-language stopword and phone rules.** Deferred.
@@ -1431,8 +1421,24 @@ MinusPod. The admin version is for the operator's own tooling and moves freely.
   before building further.
 - Measure real pattern sizes on the live instance before fixing the 16 KB
   request cap. Take the largest serialized submission payload (text, variants,
-  aliases, tags) across all local patterns, and the 95th percentile. Set the
+  aliases) across all local patterns, and the 95th percentile. Set the
   cap from that with headroom.
+
+## Decision: tags removed
+
+Sponsor tags (`sponsor_tags`, the tag vocabulary, the `universal` tag and
+`vocabulary_version`) were removed in contract 0.16.0. They were meant to
+scope a shared pattern to podcasts by content. Tier scoping does that now: a
+pattern is for one show, one network, one ad platform, or every show.
+
+- A text or audio match is already specific to the ad, so a content filter on
+  top of it adds little.
+- The all tier no longer needs a tag, and there is no `tags` gate code.
+- A request that still carries `sponsor_tags` is refused as an unknown field.
+- The `patterns.sponsor_tags` column and the `vocabulary_version` setting stay
+  in D1, unread, so no data is lost and no migration runs.
+- Rejected: keeping the field as ignored input. A client would believe its
+  tags were used.
 
 ## Open questions
 

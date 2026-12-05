@@ -59,7 +59,6 @@ def submission(text: str, lang: str = "en", **extra: Any) -> dict[str, Any]:
         "category": "sponsor",
         "sponsor": "Acme",
         "sponsor_aliases": ["acme.example"],
-        "sponsor_tags": ["business"],
         "source_language": lang,
         "tier": "all",
     }

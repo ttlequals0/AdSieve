@@ -37,7 +37,6 @@ def synthetic(n: int, chars: int) -> list[tuple[object, ...]]:
                 f"Sponsor {i % 500}",
                 f"sponsor {i % 500}",
                 json.dumps(["acme.example"]),
-                json.dumps(["business", "universal"]),
                 "en",
                 "all",
                 f"{i:064x}",
@@ -54,8 +53,8 @@ async def build(n: int, chars: int) -> SqliteDatabase:
     await apply_migrations(db)
     db.execute_many(
         "INSERT INTO patterns (community_id, text_template, intro_variants, outro_variants, avg_duration, "
-        "category, sponsor, sponsor_key, sponsor_aliases, sponsor_tags, source_language, tier, canonical_hash, "
-        "submitter_id, created_at, last_confirmed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "category, sponsor, sponsor_key, sponsor_aliases, source_language, tier, canonical_hash, "
+        "submitter_id, created_at, last_confirmed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         synthetic(n, chars),
     )
     db.execute_many(

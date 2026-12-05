@@ -4,6 +4,19 @@ All notable changes to the server are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The API contract
 has its own version, in `contract/README.md`.
 
+## [0.5.0] - 2026-12-05
+
+### Removed
+
+- Sponsor tags are gone. Tier scoping (show, network, ad platform or all) already decides where a pattern applies, and a text or audio match is already specific to the ad. A submission to the all tier no longer needs a tag.
+- `sponsor_tags` is no longer accepted on a submission or returned on a pattern, and `vocabulary_version` is no longer returned by the changes feed. The `tags` gate code is gone. A request that still carries `sponsor_tags` is refused as an unknown field with 422 `shape_invalid`.
+
+### Changed
+
+- The client contract is 0.16.0 and the admin contract is 0.3.0, because both lose `sponsor_tags`. An instance on an older client contract keeps receiving patterns but pauses votes and submissions until it upgrades.
+- The `patterns.sponsor_tags` column and the `vocabulary_version` setting stay in the database, unused. No migration runs and no data is lost.
+- The vendored seed list holds sponsor names and aliases only. `scripts/vendor_seed_data.py` no longer reads the tag columns or the vocabulary file.
+
 ## [0.4.2] - 2026-12-04
 
 ### Added

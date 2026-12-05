@@ -19,7 +19,6 @@ PATTERN_FIELDS = (
     "category",
     "sponsor",
     "sponsor_aliases",
-    "sponsor_tags",
     "source_language",
     "tier",
     "network_id",
@@ -29,7 +28,7 @@ PATTERN_FIELDS = (
     "last_confirmed_at",
     "upvotes",
 )
-_JSON_FIELDS = frozenset({"intro_variants", "outro_variants", "sponsor_aliases", "sponsor_tags"})
+_JSON_FIELDS = frozenset({"intro_variants", "outro_variants", "sponsor_aliases"})
 PATTERN_COLUMNS = ", ".join(f"p.{f}" for f in PATTERN_FIELDS)
 
 # The page is built in SQL (json_object, json_group_array), so the Worker joins strings instead of
@@ -61,7 +60,6 @@ def _page_sql(condition: str) -> str:
         "(SELECT COUNT(*) FROM page) AS n, "
         "(SELECT seq FROM page ORDER BY seq LIMIT 1 OFFSET MAX(MIN(?3, (SELECT COUNT(*) FROM page)) - 1, 0)) AS last, "
         "(SELECT value FROM settings WHERE key = 'changes_floor') AS floor, "
-        "(SELECT value FROM settings WHERE key = 'vocabulary_version') AS vocabulary_version, "
         "(SELECT value FROM settings WHERE key = 'ad_scopes_version') AS ad_scopes_version, "
         "COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'changes'), 0) AS max_seq"
     )
@@ -148,7 +146,6 @@ async def get_changes(db: Database, since: int, limit: int) -> ChangesPage:
     more = "true" if row["n"] > limit else "false"
     body = (
         f'{{"changes":{row["changes"]},"next":{next_seq},"has_more":{more},'
-        f'"vocabulary_version":{int(row["vocabulary_version"] or 1)},'
         f'"ad_scopes_version":{int(row["ad_scopes_version"] or 1)}}}'
     )
     return ChangesPage(body, floor)

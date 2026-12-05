@@ -59,34 +59,34 @@ SCOPE_SQL = {
     "ad_platform": "SELECT 1 AS found FROM ad_scope_platforms WHERE id = ?1 AND status = 'published' AND retired = 0",
 }
 # The ban is read inside the statement, so a ban that lands after the gates still stores the row
-# hidden. ?16 is the canonical hash, ?24 the other-mode hash; the insert itself refuses text
+# hidden. ?15 is the canonical hash, ?23 the other-mode hash; the insert itself refuses text
 # taken down or removed after the gates read.
 _COLUMNS = (
     "community_id, text_template, intro_variants, outro_variants, avg_duration, category, sponsor, "
-    "sponsor_key, sponsor_aliases, sponsor_tags, source_language, tier, network_id, ad_platform_id, "
+    "sponsor_key, sponsor_aliases, source_language, tier, network_id, ad_platform_id, "
     "show_hash, canonical_hash, variant_of, submitter_id, sponsor_match, submitted_app_version, "
     "status, created_at, last_confirmed_at, hidden_at, ip_hash, canonical_text, other_hash"
 )
-_BANNED = refusals.banned("?18", "?22")
+_BANNED = refusals.banned("?17", "?21")
 INSERT_PATTERN = (
     f"INSERT INTO patterns ({_COLUMNS}) SELECT "  # noqa: S608 - interpolates fixed constants only, never input
-    + ", ".join(f"?{i}" for i in range(1, 21))
-    + f", CASE WHEN {_BANNED} THEN 'hidden' ELSE 'active' END, ?21, ?21, "  # noqa: S608 - interpolates fixed constants only, never input
-    f"CASE WHEN {_BANNED} THEN ?21 END, ?22, ?23, ?24"
+    + ", ".join(f"?{i}" for i in range(1, 20))
+    + f", CASE WHEN {_BANNED} THEN 'hidden' ELSE 'active' END, ?20, ?20, "  # noqa: S608 - interpolates fixed constants only, never input
+    f"CASE WHEN {_BANNED} THEN ?20 END, ?21, ?22, ?23"
     " WHERE NOT EXISTS (SELECT 1 FROM takedown_hashes t WHERE "
-    + refusals.taken_down("?16", "?24")
+    + refusals.taken_down("?15", "?23")
     + ") AND NOT EXISTS (SELECT 1 FROM patterns r WHERE "
-    + refusals.removed("?16", "?24")
-    + ") AND (?17 IS NULL OR EXISTS (SELECT 1 FROM patterns v WHERE v.community_id = ?17 "
-    "AND v.sponsor_key = ?8 AND v.source_language = ?11 AND (v.status = 'active' OR "
-    "(v.status = 'hidden' AND v.removal_reason IS NULL AND v.submitter_id = ?18 AND "
+    + refusals.removed("?15", "?23")
+    + ") AND (?16 IS NULL OR EXISTS (SELECT 1 FROM patterns v WHERE v.community_id = ?16 "
+    "AND v.sponsor_key = ?8 AND v.source_language = ?10 AND (v.status = 'active' OR "
+    "(v.status = 'hidden' AND v.removal_reason IS NULL AND v.submitter_id = ?17 AND "
     + _BANNED
-    + ")))) AND (?13 IS NULL OR EXISTS (SELECT 1 FROM ad_scope_networks "
+    + ")))) AND (?12 IS NULL OR EXISTS (SELECT 1 FROM ad_scope_networks "
+    "WHERE id = ?12 AND status = 'published' AND retired = 0)) "
+    "AND (?13 IS NULL OR EXISTS (SELECT 1 FROM ad_scope_platforms "
     "WHERE id = ?13 AND status = 'published' AND retired = 0)) "
-    "AND (?14 IS NULL OR EXISTS (SELECT 1 FROM ad_scope_platforms "
-    "WHERE id = ?14 AND status = 'published' AND retired = 0)) "
     "AND NOT EXISTS (SELECT 1 FROM patterns h WHERE h.status = 'hidden' "
-    "AND h.submitter_id = ?18 AND h.canonical_hash = ?16 AND h.source_language = ?11 "
+    "AND h.submitter_id = ?17 AND h.canonical_hash = ?15 AND h.source_language = ?10 "
     "AND h.sponsor_key = ?8 AND h.removal_reason IS NOT 'withdrawn' AND "
     + _BANNED
     + ") RETURNING community_id, status"
@@ -230,7 +230,6 @@ def _create_statements(
                 sub.sponsor,
                 prepared.sponsor_key,
                 dump(sub.sponsor_aliases),
-                dump(prepared.tags),
                 prepared.language,
                 sub.tier.value,
                 sub.network_id,
