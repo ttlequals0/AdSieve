@@ -24,7 +24,6 @@ def show(**changes: Any) -> dict[str, Any]:
         "category": "intro",
         "sponsor": None,
         "sponsor_aliases": [],
-        "sponsor_tags": [],
         "text_template": INTRO,
     }
     return body(**{**base, **changes})

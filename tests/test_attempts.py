@@ -39,7 +39,7 @@ async def test_refused_requests_are_counted(
         body(text_template="x" * 49),
         body(extra=1),
         body(tags="no"),
-        body(sponsor_tags=["zz"]),
+        body(category="ad"),
     ):
         assert (await post(migrated_client, data)).status_code == 422
     assert await attempts(migrated_db) == 4
@@ -55,7 +55,7 @@ async def test_a_gate_refusal_costs_one_database_query(
         return counting
 
     app.dependency_overrides[get_db] = override
-    response = await post(migrated_client, body(sponsor_tags=["zz"]))
+    response = await post(migrated_client, body(sponsor="Acme <b>"))
     assert response.status_code == 422
     assert (counting.queries, counting.statements) == (2, 2)  # the attempt, then the writer state
 

@@ -174,7 +174,7 @@ async def s_taken_down_text(c: AsyncClient, db: SqliteDatabase, log: list[Any]) 
 
 async def s_static_gates(c: AsyncClient, db: SqliteDatabase, log: list[Any]) -> None:
     note(log, "short", await post(c, body(text_template="x" * 49), *ACTOR))
-    note(log, "tags", await post(c, body(text_template=text(9), sponsor_tags=["nonsense"]), *ACTOR))
+    note(log, "category", await post(c, body(text_template=text(9), category="ad"), *ACTOR))
     note(
         log,
         "tier",

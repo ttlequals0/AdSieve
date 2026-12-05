@@ -41,7 +41,6 @@ def test_no_bundled_pattern_is_refused_for_a_variant_except_over_the_cap() -> No
             category=pattern.get("category"),
             sponsor=pattern.get("sponsor"),
             sponsor_aliases=pattern.get("sponsor_aliases") or [],
-            sponsor_tags=pattern.get("sponsor_tags") or [],
             source_language="en",
             tier="all",
         )
@@ -53,13 +52,12 @@ def test_no_bundled_pattern_is_refused_for_a_variant_except_over_the_cap() -> No
         if prepared:
             accepted += 1
             dropped.update(d.reason.value for d in prepared.dropped)
-    # 16 patterns are refused for empty tags, which the import fills in offline.
-    assert (accepted, capped) == (179, 2)
+    assert (accepted, capped) == (195, 2)
     # Weak variants dropped from the rest: exact copies collapse, the others fall short of the
     # 20 characters, 3 words or 30 percent overlap. Real ad reads merged in from other episodes
     # are a maintainer decision, pinned here so the rule cannot drift unseen.
     assert dropped == Counter(
-        {"duplicate": 34, "no_overlap": 16, "too_short": 6, "too_few_words": 1}
+        {"duplicate": 35, "no_overlap": 17, "too_short": 6, "too_few_words": 1}
     )
 
 

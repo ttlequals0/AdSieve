@@ -4,7 +4,6 @@ The language flag is explicit, a pattern failing a shared rule is skipped and re
 """
 
 import argparse
-import csv
 import json
 import re
 import sys
@@ -26,7 +25,7 @@ TEXT_MIN, TEXT_MAX, DURATION_MAX = 50, 3500, 300
 
 COLUMNS = (
     "community_id, text_template, intro_variants, outro_variants, avg_duration, category, "
-    "sponsor, sponsor_key, sponsor_aliases, sponsor_tags, source_language, tier, canonical_hash, "
+    "sponsor, sponsor_key, sponsor_aliases, source_language, tier, canonical_hash, "
     "submitter_id, sponsor_match, status, created_at, last_confirmed_at, canonical_text, other_hash"
 )
 
@@ -43,18 +42,12 @@ def quote(value: Any) -> str:
     return "'" + text.replace("'", "''") + "'"
 
 
-def load_vocabulary(minuspod: Path) -> set[str]:
-    path = minuspod / "src" / "seed_data" / "tag_vocabulary.csv"
-    with path.open(encoding="utf-8", newline="") as fh:
-        return {row["tag"].strip() for row in csv.DictReader(fh)} | {"universal"}
-
-
 def timestamp(value: str | None) -> str:
     return iso(datetime.fromisoformat(value) if value else datetime(1970, 1, 1, tzinfo=UTC))
 
 
-def problems_for(data: dict[str, Any], vocabulary: set[str]) -> list[str]:
-    """Reasons the pattern cannot be imported as it is. Tag findings are reported separately."""
+def problems_for(data: dict[str, Any]) -> list[str]:
+    """Reasons the pattern cannot be imported as it is."""
     out: list[str] = []
     cid = data.get("community_id")
     if not isinstance(cid, str) or not UUID_RE.fullmatch(cid):
@@ -91,12 +84,9 @@ def problems_for(data: dict[str, Any], vocabulary: set[str]) -> list[str]:
 def build_rows(
     minuspod: Path, fill_language: str | None
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    vocabulary = load_vocabulary(minuspod)
     report: dict[str, Any] = {
         "read": 0,
         "no_language": [],
-        "no_tags": [],
-        "unknown_tags": {},
         "rule_failures": {},
         "duplicates": [],
         "variants_dropped": {},
@@ -114,13 +104,7 @@ def build_rows(
         language = (data.get("source_language") or "").strip()
         if not language:
             report["no_language"].append(cid)
-        tags = data.get("sponsor_tags") or []
-        if not tags:
-            report["no_tags"].append(cid)
-        unknown = [t for t in tags if t not in vocabulary]
-        if unknown:
-            report["unknown_tags"][cid] = unknown
-        problems = problems_for(data, vocabulary)
+        problems = problems_for(data)
         if problems:
             report["rule_failures"][cid] = problems
         if problems or (not language and not fill_language):
@@ -159,7 +143,6 @@ def build_rows(
                 "sponsor_aliases": json.dumps(
                     data.get("sponsor_aliases") or [], ensure_ascii=False
                 ),
-                "sponsor_tags": json.dumps(tags, ensure_ascii=False),
                 "source_language": primary,
                 "tier": "all",
                 "canonical_hash": canonical,

@@ -80,7 +80,7 @@ shape and `status: not_ready` when the database does not answer.
   valid address is refused with 400 `invalid_request`.
 - A refused submission is 422 `rejected` with one reason per failed gate. Each
   reason has the gate's own code (`characters`, `text_length`, `duration`,
-  `language`, `category`, `tags`, `sponsor_name`, `category_rule`, `pii`,
+  `language`, `category`, `sponsor_name`, `category_rule`, `pii`,
   `variants`, `taken_down`, `previously_removed`, `variant_link`, `tier`) or
   `shape_invalid`. Reasons come in the order of the design's gate table.
 - A body-carrying request needs a valid `Content-Length`: 411 `length_required` without one, 413

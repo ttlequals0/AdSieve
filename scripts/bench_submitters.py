@@ -34,9 +34,9 @@ async def build() -> SqliteDatabase:
     )
     db.execute_many(
         "INSERT INTO patterns (community_id, text_template, intro_variants, outro_variants, avg_duration, "
-        "category, sponsor, sponsor_key, sponsor_aliases, sponsor_tags, source_language, tier, canonical_hash, "
+        "category, sponsor, sponsor_key, sponsor_aliases, source_language, tier, canonical_hash, "
         "submitter_id, status, removal_reason, created_at, last_confirmed_at) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [
             (
                 f"{i:08x}-0000-4000-8000-{i:012x}",
@@ -48,7 +48,6 @@ async def build() -> SqliteDatabase:
                 f"Sponsor {i % 500}",
                 f"sponsor {i % 500}",
                 json.dumps(["acme.example"]),
-                json.dumps(["business", "universal"]),
                 "en",
                 "all",
                 f"{i:064x}",

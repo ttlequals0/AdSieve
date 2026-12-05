@@ -43,7 +43,6 @@ async def scopes_for(db: SqliteDatabase, patterns: list[dict[str, Any]]) -> None
 
 async def seed_changes(db: SqliteDatabase, body: dict[str, Any]) -> None:
     await seed.set_setting(db, "ad_scopes_version", str(body["ad_scopes_version"]))
-    await seed.set_setting(db, "vocabulary_version", str(body["vocabulary_version"]))
     patterns = [c["pattern"] for c in body["changes"] if c["op"] == "upsert"]
     await scopes_for(db, patterns)
     template = {**load("get_changes/200_full_page.response.json")["body"]["changes"][0]["pattern"]}
@@ -177,7 +176,6 @@ async def test_empty_catalog_and_stale_cursor(
         "changes": [],
         "next": 0,
         "has_more": False,
-        "vocabulary_version": 1,
         "ad_scopes_version": 1,
     }
     await migrated_db.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('changes', 80)")
@@ -298,7 +296,6 @@ def test_a_whole_number_duration_stays_a_float_whatever_the_driver_returns() -> 
                 "intro_variants": "[]",
                 "outro_variants": "[]",
                 "sponsor_aliases": "[]",
-                "sponsor_tags": "[]",
                 "avg_duration": stored,
             }
         )
@@ -312,7 +309,6 @@ def test_a_whole_number_duration_stays_a_float_whatever_the_driver_returns() -> 
             "intro_variants": "[]",
             "outro_variants": "[]",
             "sponsor_aliases": "[]",
-            "sponsor_tags": "[]",
             "avg_duration": None,
         }
     )

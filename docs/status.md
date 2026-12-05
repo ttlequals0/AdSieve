@@ -1,6 +1,6 @@
 # Implementation status
 
-What is built, where it lives and what is still open, as of server version 0.4.2, client contract 0.15.2 and admin contract 0.2.0.
+What is built, where it lives and what is still open, as of server version 0.5.0, client contract 0.16.0 and admin contract 0.3.0.
 [design.md](design.md) holds the decisions and their reasons. This page holds status only.
 The [glossary](glossary.md) defines the terms used here.
 
@@ -23,7 +23,7 @@ The server is deployed at `adsieve.minuspod.app` on the Cloudflare free tier (Wo
 | Jobs outside the Worker | Daily database backup to a private B2 bucket, daily catalog mirror to the `data` branch, daily dedupe, weekly Podcast Index scope refresh. The workflows are enabled and the backup, mirror and dedupe have run | `jobs/`, `.github/workflows/` | 0.1.0 | The scope refresh has not run: it needs `SCOPE_MINIMUM`, a grouping choice and `REFRESH_APPLY` before it changes anything |
 | Deploy | A push to main, after CI, a local Worker smoke test and a lock check, records the live Worker version, backs up the database, applies pending migrations, deploys the Worker and checks `/health` reports the new version. A failed check rolls the Worker back to the version recorded before the deploy. Enabled | `.github/workflows/main.yml`, `scripts/check_deploy_health.py`, `scripts/smoke_worker.py`, `scripts/compare_lock.py`, `scripts/deploy_rollback.py` | 0.2.0 | The rollback has not run against Cloudflare |
 | Observability | App log lines kept, per-request invocation logs off (no stored headers or client addresses), traces off | `wrangler.toml` | 0.2.2 | |
-| Contract | Two generated documents with request and response fixtures for every route: `contract/openapi.json` for the routes a client calls (tested in both repositories, version 0.15.2) and `contract/admin-openapi.json` for the `/admin` routes (version 0.2.0, tested here). Readable pages are generated from both | `contract/`, `docs/api-reference.md`, `docs/admin-api-reference.md`, `tests/test_contract.py` | 0.1.0 | |
+| Contract | Two generated documents with request and response fixtures for every route: `contract/openapi.json` for the routes a client calls (tested in both repositories, version 0.16.0) and `contract/admin-openapi.json` for the `/admin` routes (version 0.3.0, tested here). Readable pages are generated from both | `contract/`, `docs/api-reference.md`, `docs/admin-api-reference.md`, `tests/test_contract.py` | 0.1.0 | |
 | Repository rules | The default branch is protected by a ruleset: no deletion, no force push, a pull request is required and the check `Lint, types and tests` must pass | GitHub repository ruleset `default` | | |
 | Migrations | 0001 to 0009, additive, applied before the new Worker code | `migrations/` | 0.1.0 | |
 

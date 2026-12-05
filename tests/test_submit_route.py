@@ -43,7 +43,6 @@ def body(**changes: Any) -> dict[str, Any]:
         "category": "sponsor",
         "sponsor": "Acme",
         "sponsor_aliases": ["acme.example"],
-        "sponsor_tags": ["business"],
         "source_language": "en",
         "tier": "all",
     }
@@ -82,8 +81,6 @@ async def test_created_row_and_one_change(
         ({"avg_duration": 301}, ["duration"]),
         ({"source_language": "english"}, ["language"]),
         ({"category": "ad"}, ["category"]),
-        ({"sponsor_tags": ["nonsense"]}, ["tags"]),
-        ({"sponsor_tags": []}, ["tags"]),
         ({"sponsor": "Acme <b>"}, ["sponsor_name"]),
         ({"sponsor_aliases": ["a"] * 11}, ["sponsor_name"]),
         ({"sponsor": None}, ["category_rule"]),
@@ -160,12 +157,11 @@ async def test_all_failures_come_back_in_gate_order(migrated_client: AsyncClient
         migrated_client,
         body(
             sponsor="Acme <b>",
-            sponsor_tags=[],
             text_template=TEXT + " <i>x</i> a@gmail.com",
             outro_variants=[TEXT[:50]],
         ),
     )
-    assert codes(response) == ["characters", "tags", "sponsor_name", "pii"]
+    assert codes(response) == ["characters", "sponsor_name", "pii"]
 
 
 async def test_non_latin_exact_duplicate_hash(
@@ -273,9 +269,7 @@ async def test_variant_link_checks_sponsor_language_and_state(
 async def test_tiers_and_category_rules(
     migrated_client: AsyncClient, migrated_db: SqliteDatabase
 ) -> None:
-    network = await post(
-        migrated_client, body(tier="network", network_id="wondery", sponsor_tags=[])
-    )
+    network = await post(migrated_client, body(tier="network", network_id="wondery"))
     assert network.status_code == 201
     await migrated_db.execute("UPDATE ad_scope_platforms SET retired = 1 WHERE id = 'acast'")
     retired = await post(
@@ -311,7 +305,6 @@ async def test_tiers_and_category_rules(
             category="self_promo",
             sponsor="The Daily Tech Show",
             sponsor_aliases=[],
-            sponsor_tags=[],
             tier="show",
             show_guid="00000000-0000-4000-8000-0000000000a2",
             text_template="Support The Daily Tech Show on Patreon, where members get ad-free episodes and bonus content.",
@@ -383,7 +376,7 @@ async def test_caps_default_to_the_design_values(migrated_db: SqliteDatabase) ->
 async def test_gate_failures_do_not_use_the_cap(
     migrated_client: AsyncClient, migrated_db: SqliteDatabase
 ) -> None:
-    await post(migrated_client, body(sponsor_tags=[]))
+    await post(migrated_client, body(sponsor="Acme <b>"))
     kept = await migrated_db.fetch_all(
         "SELECT key FROM rate_counters WHERE key NOT LIKE 'attempts:%'"
     )
@@ -418,7 +411,7 @@ async def test_no_raw_identifiers_are_stored_or_logged(
 ) -> None:
     caplog.set_level("DEBUG")
     await post(migrated_client, body())
-    await post(migrated_client, body(sponsor_tags=[]))
+    await post(migrated_client, body(sponsor="Acme <b>"))
     tables = ["patterns", "submitters", "votes", "rate_counters", "changes", "ip_bans"]
     dump = ""
     for table in tables:

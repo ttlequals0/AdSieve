@@ -11,7 +11,6 @@ from pydantic import AwareDatetime, BeforeValidator, Field, StringConstraints, m
 
 from app.models.common import (
     AVG_DURATION_MAX_S,
-    MAX_TAGS,
     TEXT_MAX_CHARS,
     TEXT_MIN_CHARS,
     VARIANT_RAW_MAX,
@@ -22,7 +21,6 @@ from app.models.common import (
     LanguageTag,
     ScopeId,
     Sha256Hex,
-    Tag,
     Tier,
 )
 from app.utils.shared_rules import MAX_ALIASES, MAX_SPONSOR_NAME_CHARS, NAME_PUNCTUATION
@@ -70,11 +68,6 @@ class PatternSubmission(ContractModel):
         ),
     )
     sponsor_aliases: list[SponsorText] = Field(default_factory=list, max_length=MAX_ALIASES)
-    sponsor_tags: list[Tag] = Field(
-        default_factory=list,
-        max_length=MAX_TAGS,
-        description="Vocabulary tags. At least one, or `universal`, for the all tier.",
-    )
     source_language: LanguageTag
     tier: Tier
     network_id: ScopeId | None = None
@@ -160,7 +153,6 @@ class PublicPattern(ContractModel):
     category: Category | None
     sponsor: str | None
     sponsor_aliases: list[str]
-    sponsor_tags: list[str]
     source_language: Language
     tier: Tier
     network_id: ScopeId | None = None

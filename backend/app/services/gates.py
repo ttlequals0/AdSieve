@@ -21,7 +21,6 @@ from app.services.pii import has_pii
 from app.utils import shared_rules as rules
 from app.utils.variant_rules import VARIANT_CAP, collapse_duplicates
 
-UNIVERSAL_TAG = "universal"
 SHOW_ONLY_CATEGORIES = frozenset(
     {Category.intro, Category.outro, Category.recap, Category.interaction}
 )
@@ -61,7 +60,6 @@ class Prepared:
     other_hash: (
         str  # the hash under the other stopword mode, so a language tag cannot dodge a refusal
     )
-    tags: list[str]
     sponsor_match: SponsorMatch
     intro_variants: list[str]
     outro_variants: list[str]
@@ -73,16 +71,9 @@ def primary_language(tag: str) -> str:
 
 
 @cache
-def vocabulary() -> frozenset[str]:
-    return frozenset(seed_data.TAGS) | {UNIVERSAL_TAG}
-
-
-@cache
 def _seed_index() -> tuple[dict[str, int], dict[str, int]]:
-    by_name = {name.lower(): i for i, (name, _, _) in enumerate(seed_data.SPONSORS)}
-    by_alias = {
-        a.lower(): i for i, (_, aliases, _) in enumerate(seed_data.SPONSORS) for a in aliases
-    }
+    by_name = {name.lower(): i for i, (name, _) in enumerate(seed_data.SPONSORS)}
+    by_alias = {a.lower(): i for i, (_, aliases) in enumerate(seed_data.SPONSORS) for a in aliases}
     return by_name, by_alias
 
 
@@ -191,19 +182,6 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
                 else:
                     kept[side].append(item)
 
-    # Tags
-    unknown = [t for t in sub.sponsor_tags if t not in vocabulary()]
-    if unknown:
-        reasons.append(
-            reason(ErrorCode.tags, "sponsor_tags", f"unknown tags: {', '.join(unknown[:3])}")
-        )
-    elif sub.tier == Tier.all and not sub.sponsor_tags:
-        reasons.append(
-            reason(
-                ErrorCode.tags, "sponsor_tags", "the all tier needs at least one tag, or universal"
-            )
-        )
-
     # Sponsor name
     if sub.sponsor is not None:
         problem = rules.validate_sponsor_name(sub.sponsor, "sponsor")
@@ -263,7 +241,6 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
         canonical_hash=rules.hash_canonical(canonical),
         canonical_text=canonical,
         other_hash=rules.hash_canonical(other_canonical),
-        tags=list(dict.fromkeys(sub.sponsor_tags)),
         sponsor_match=classify_sponsor(sub.sponsor),
         intro_variants=kept[VariantSide.intro],
         outro_variants=kept[VariantSide.outro],

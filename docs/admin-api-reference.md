@@ -1,6 +1,6 @@
 # Admin API reference
 
-Admin contract version: `0.2.0`. Operator routes for moderating the catalog. No MinusPod client calls them.
+Admin contract version: `0.3.0`. Operator routes for moderating the catalog. No MinusPod client calls them.
 
 Generated from [contract/admin-openapi.json](../contract/admin-openapi.json) by `scripts/generate_api_reference.py`. Do not edit by hand.
 
@@ -376,7 +376,6 @@ Unknown fields are refused.
 | `sponsor` | string or null | yes |  |
 | `sponsor_aliases` | array of string | yes |  |
 | `sponsor_match` | [SponsorMatch](#sponsormatch) | yes |  |
-| `sponsor_tags` | array of string | yes |  |
 | `status` | [PatternStatus](#patternstatus) | yes |  |
 | `submitter` | string | yes | SHA-256 of the private instance ID. pattern `^[0-9a-f]{64}$` |
 | `text_template` | string | yes |  |
@@ -405,7 +404,7 @@ Type: one of `sponsor`, `cross_promo`, `self_promo`, `interaction`, `intro`, `ou
 
 Every machine-readable error code the API returns.
 
-Type: one of `invalid_request`, `invalid_instance_id`, `payload_too_large`, `length_required`, `unauthorized`, `not_found`, `invalid_state`, `cursor_expired`, `rate_limited`, `unavailable`, `internal_error`, `rejected`, `shape_invalid`, `characters`, `text_length`, `variants`, `duration`, `language`, `category`, `tags`, `sponsor_name`, `category_rule`, `pii`, `variant_link`, `tier`, `taken_down`, `previously_removed`.
+Type: one of `invalid_request`, `invalid_instance_id`, `payload_too_large`, `length_required`, `unauthorized`, `not_found`, `invalid_state`, `cursor_expired`, `rate_limited`, `unavailable`, `internal_error`, `rejected`, `shape_invalid`, `characters`, `text_length`, `variants`, `duration`, `language`, `category`, `sponsor_name`, `category_rule`, `pii`, `variant_link`, `tier`, `taken_down`, `previously_removed`.
 
 ### ErrorResponse
 

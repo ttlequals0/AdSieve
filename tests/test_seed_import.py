@@ -36,7 +36,6 @@ def pattern(n: int, **overrides: Any) -> dict[str, Any]:
         "avg_duration": 30.0,
         "sponsor": "Acme",
         "sponsor_aliases": ["acme.example"],
-        "sponsor_tags": ["business"],
         "source_language": None,
         "community_id": f"00000000-0000-4000-8000-{n:012d}",
         "submitted_at": "2026-06-19T02:23:13.711516+00:00",
@@ -48,11 +47,6 @@ def pattern(n: int, **overrides: Any) -> dict[str, Any]:
 def write_corpus(root: Path, patterns: list[dict[str, Any]]) -> Path:
     folder = root / "patterns" / "community"
     folder.mkdir(parents=True)
-    seeds = root / "src" / "seed_data"
-    seeds.mkdir(parents=True)
-    (seeds / "tag_vocabulary.csv").write_text(
-        "category,tag,description\nsponsor_industry,business,x\n"
-    )
     for p in patterns:
         (folder / f"{p['community_id']}.json").write_text(json.dumps(p), encoding="utf-8")
     (folder / "index.json").write_text("{}")
@@ -64,22 +58,19 @@ def test_report_and_skips(tmp_path: Path) -> None:
         tmp_path,
         [
             pattern(1),
-            pattern(2, sponsor_tags=[]),
             pattern(3, sponsor="Acme <b>"),
-            pattern(4, sponsor_tags=["made_up"]),
             pattern(5, text_template=pattern(1)["text_template"]),
             pattern(6, text_template="too short"),
         ],
     )
     rows, report = seed.build_rows(corpus, None)
-    assert rows == [] and report["no_language"] and len(report["no_language"]) == 6
+    assert rows == [] and report["no_language"] and len(report["no_language"]) == 4
     rows, report = seed.build_rows(corpus, "en")
     ids = {r["community_id"][-1] for r in rows}
-    assert ids == {"1", "2", "4"}
-    assert report["read"] == 6 and report["no_tags"] == [pattern(2)["community_id"]]
+    assert ids == {"1"}
+    assert report["read"] == 4
     assert set(report["rule_failures"]) == {pattern(3)["community_id"], pattern(6)["community_id"]}
     assert report["duplicates"] == [[pattern(5)["community_id"], pattern(1)["community_id"]]]
-    assert report["unknown_tags"] == {pattern(4)["community_id"]: ["made_up"]}
 
 
 def test_quote_escapes_and_refuses_nul() -> None:
@@ -104,7 +95,6 @@ async def test_hostile_values_round_trip_through_the_generated_sql(
         "sponsor": hostile,
         "sponsor_key": "x",
         "sponsor_aliases": "[]",
-        "sponsor_tags": "[]",
         "source_language": "en",
         "tier": "all",
         "canonical_hash": "a" * 64,

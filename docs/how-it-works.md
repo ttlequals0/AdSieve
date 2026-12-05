@@ -27,7 +27,7 @@ A pattern is shared at one of four tiers.
 
 | Tier | Holds | Reaches |
 |---|---|---|
-| All | Sponsor reads that air on any show | Every instance, filtered locally by tags and language |
+| All | Sponsor reads that air on any show | Every instance, filtered locally by language |
 | Network | Patterns for one publisher's shows | Every instance, applied only to matching feeds |
 | Ad platform | Patterns for one ad-insertion service | Every instance, applied only to feeds on that platform |
 | Show | Intros, outros, recaps and host reads for one show | Instances that have that show, fetched by hash prefix |

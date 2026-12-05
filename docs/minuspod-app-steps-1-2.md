@@ -257,7 +257,7 @@ numbers in the pull request. That run is the acceptance test for this section.
     sponsor that is not in the seed list gets the warning "new sponsor, check
     the spelling".
 
-- [ ] **G9. Tags.**
+- [x] **G9. Tags.** Dropped: tags were removed in client contract 0.16.0, so the text below is history.
   - Problem: 77 of 166 sample patterns had no tags. They belong to sponsor
     rows created before tagging existed. An untagged pattern is eligible on
     every podcast.

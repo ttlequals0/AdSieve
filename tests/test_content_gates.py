@@ -53,7 +53,6 @@ async def test_the_reviewers_attack_variant_is_dropped(migrated_client: AsyncCli
         migrated_client,
         body(
             intro_variants=["thanks so much for listening to the show", ""],
-            sponsor_tags=["universal"],
         ),
     )
     assert got == [("intro", 0, "no_overlap"), ("intro", 1, "too_short")]
@@ -196,7 +195,6 @@ async def test_a_show_tier_variant_needs_no_sponsor_and_is_dropped_by_the_same_c
         "category": "intro",
         "sponsor": None,
         "sponsor_aliases": [],
-        "sponsor_tags": [],
         "text_template": SHOW_INTRO,
         "outro_variants": [],
     }
@@ -270,7 +268,6 @@ async def test_what_the_server_cannot_tell_apart_is_accepted(migrated_client: As
         "category": "intro",
         "sponsor": None,
         "sponsor_aliases": [],
-        "sponsor_tags": [],
         "text_template": GENERIC + " Grab a coffee and settle in.",
         "intro_variants": [GENERIC],
         "outro_variants": [],

@@ -298,11 +298,6 @@ Response, `200`. Trimmed to one pattern; the real answer held two:
       "sponsor_aliases": [
         "Acme Inc"
       ],
-      "sponsor_tags": [
-        "automotive",
-        "insurance",
-        "universal"
-      ],
       "source_language": "en",
       "tier": "all",
       "network_id": null,
@@ -401,9 +396,6 @@ Response, `200`:
     "sponsor_aliases": [
       "acme.example"
     ],
-    "sponsor_tags": [
-      "business"
-    ],
     "source_language": "en",
     "tier": "all",
     "network_id": null,
@@ -452,9 +444,6 @@ Response, `200`:
     "sponsor": "Acme",
     "sponsor_aliases": [
       "acme.example"
-    ],
-    "sponsor_tags": [
-      "business"
     ],
     "source_language": "en",
     "tier": "all",
@@ -514,9 +503,6 @@ Response, `200`:
     "sponsor_aliases": [
       "acme.example"
     ],
-    "sponsor_tags": [
-      "business"
-    ],
     "source_language": "en",
     "tier": "all",
     "network_id": null,
@@ -560,9 +546,6 @@ Response, `200`:
     "sponsor": "Acme",
     "sponsor_aliases": [
       "acme.example"
-    ],
-    "sponsor_tags": [
-      "business"
     ],
     "source_language": "en",
     "tier": "all",
@@ -624,9 +607,6 @@ Response, `200`:
     "sponsor_aliases": [
       "acme.example"
     ],
-    "sponsor_tags": [
-      "business"
-    ],
     "source_language": "en",
     "tier": "all",
     "network_id": null,
@@ -684,9 +664,6 @@ Response, `200`:
     "sponsor": "Acme",
     "sponsor_aliases": [
       "acme.example"
-    ],
-    "sponsor_tags": [
-      "business"
     ],
     "source_language": "en",
     "tier": "all",
