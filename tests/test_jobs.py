@@ -7,7 +7,9 @@ import sqlite3
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
+import httpx
 import pytest
 from httpx import AsyncClient
 from jobs import dedupe, mirror, refresh_scopes
@@ -16,9 +18,12 @@ from jobs.vendor import minuspod_similarity
 
 from app.core.database import SqliteDatabase
 from app.services.moderation import admin_pattern
+from app.version import __version__
 from tests.test_admin_routes import admin
 from tests.test_minor_fixes import GUID, show
 from tests.test_submit_route import TEXT, body, post
+
+REPO_URL = "https://github.com/ttlequals0/AdSieve"
 
 
 async def test_dedupe_uses_the_client_comparison_and_removes_atomically(
@@ -232,3 +237,21 @@ def test_backup_refuses_default_retention(mode: str) -> None:
 def test_backup_warns_when_object_lock_is_unreadable(caplog: pytest.LogCaptureFixture) -> None:
     validate_bucket(locked_bucket({"isClientAuthorizedToRead": False, "value": None}))
     assert "cannot read the bucket's object-lock setting" in caplog.text
+
+
+def test_dump_request_identifies_the_application(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(403, text="You must set a proper User-Agent string")
+
+    def stream(*args: Any, **kwargs: Any) -> Any:
+        return httpx.Client(transport=httpx.MockTransport(handler)).stream(*args, **kwargs)
+
+    monkeypatch.setattr(refresh_scopes.httpx, "stream", stream)
+    with pytest.raises(RuntimeError, match="403: You must set a proper User-Agent"):
+        refresh_scopes.download_database(tmp_path / "feeds.db")
+    assert seen[0].headers["User-Agent"] == f"AdSieve/{__version__} (+{REPO_URL})"

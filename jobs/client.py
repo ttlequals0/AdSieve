@@ -4,6 +4,10 @@ from typing import Any
 
 import httpx
 
+from app.version import __version__
+
+USER_AGENT = f"AdSieve/{__version__} (+https://github.com/ttlequals0/AdSieve)"
+
 
 def api_client() -> httpx.Client:
     url = os.environ["ADSIEVE_URL"].rstrip("/")
@@ -11,7 +15,10 @@ def api_client() -> httpx.Client:
         raise ValueError("ADSIEVE_URL must use HTTPS")
     return httpx.Client(
         base_url=url,
-        headers={"Authorization": "Bearer " + os.environ["ADSIEVE_ADMIN_TOKEN"]},
+        headers={
+            "Authorization": "Bearer " + os.environ["ADSIEVE_ADMIN_TOKEN"],
+            "User-Agent": USER_AGENT,
+        },
         timeout=60,
     )
 
