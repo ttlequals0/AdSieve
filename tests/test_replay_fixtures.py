@@ -1,5 +1,7 @@
 """scripts/replay_fixtures.py: health fixtures keep their body check against the running version."""
 
+from datetime import datetime, timedelta
+
 import httpx
 
 from tests.script_loader import load_script
@@ -88,3 +90,27 @@ def test_settings_come_from_the_environment_without_a_file() -> None:
     assert settings.ENVIRONMENT == "development" and settings.EDGE_CACHE == "off"
     assert settings.ADMIN_TOKEN is not None
     assert settings.ADMIN_TOKEN.get_secret_value() == "a" * 40
+
+
+def test_an_exact_window_day_maps_to_today() -> None:
+    assert replay.shift_dates("SELECT '2026-11-30';", "2027-12-06") == "SELECT '2027-12-06';"
+
+
+def test_the_recent_downvote_stays_inside_its_window_whenever_the_replay_runs() -> None:
+    entry = next(
+        e
+        for e in replay.ENTRIES
+        if e["operation_id"] == "admin_list_patterns" and e["name"] == "recent_downvotes"
+    )
+    window_days = replay.load(entry["request"])["query"]["downvoted_within_days"]
+    vote = "2026-11-29T10:00:00Z"
+    for today in ("2026-12-06", "2027-12-06", "2030-02-28"):
+        shifted = datetime.fromisoformat(replay.shift_dates(vote, today))
+        end_of_day = datetime.fromisoformat(today + "T23:59:59+00:00")
+        assert timedelta(0) < end_of_day - shifted < timedelta(days=window_days)
+
+
+def test_only_dates_present_in_the_seed_are_shifted_in_expected_bodies() -> None:
+    body = '{"seeded": "2026-10-02T14:20:11Z", "epoch": "1970-01-01T00:00:00Z"}'
+    out = replay.shift_dates(body, "2026-12-06", {"2026-10-02"})
+    assert out == '{"seeded": "2026-10-08T14:20:11Z", "epoch": "1970-01-01T00:00:00Z"}'

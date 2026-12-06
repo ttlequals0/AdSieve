@@ -16,7 +16,7 @@ import tempfile
 import time
 from collections import defaultdict
 from collections.abc import AsyncIterator, Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +41,7 @@ from app.core.database import SqliteDatabase, get_db  # noqa: E402
 from app.core.migrations import apply_migrations  # noqa: E402
 from app.main import app  # noqa: E402
 
+DATE = re.compile(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
 WRITES = re.compile(r"^\s*(INSERT|UPDATE|DELETE|REPLACE)\b", re.IGNORECASE)
 SKIP_TABLES = ("sqlite_sequence", "d1_migrations", "_cf_KV", "schema_migrations")
 
@@ -130,7 +131,22 @@ async def build_state(
     finally:
         app.dependency_overrides.clear()
         db.close()
-    return [s.replace(f"'{WINDOW}'", f"'{today}'") for s in trace.statements], expected
+    seeded = set(DATE.findall("\n".join(trace.statements)))
+    expected = json.loads(shift_dates(json.dumps(expected), today, seeded))  # echoed seed dates
+    return [shift_dates(s, today) for s in trace.statements], expected
+
+
+def shift_dates(text: str, today: str, only: set[str] | None = None) -> str:
+    """Move dates by the days from the test day to `today`, only those in `only` if given."""
+    days = (datetime.strptime(today, "%Y-%m-%d") - datetime.strptime(WINDOW, "%Y-%m-%d")).days
+
+    def move(match: re.Match[str]) -> str:
+        if only is not None and match.group() not in only:
+            return match.group()
+        shifted = datetime.strptime(match.group(), "%Y-%m-%d") + timedelta(days=days)
+        return shifted.strftime("%Y-%m-%d")
+
+    return DATE.sub(move, text)
 
 
 def d1_run(
