@@ -4,6 +4,13 @@ All notable changes to the server are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The API contract
 has its own version, in `contract/README.md`.
 
+## [0.5.1] - 2026-12-06
+
+### Fixed
+
+- The weekly Podcast Index refresh failed with 403 Forbidden because the dump download sent the default `python-httpx` User-Agent, which Podcast Index rejects. The jobs now identify themselves as `AdSieve/<version> (+https://github.com/ttlequals0/AdSieve)`, built from the server version. The admin API client sends the same header.
+- A failed dump download now reports the HTTP status and the response body, where the server explains the cause, instead of a bare status line.
+
 ## [0.5.0] - 2026-12-05
 
 ### Removed

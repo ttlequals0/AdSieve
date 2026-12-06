@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from app.models.admin import AdScopeActionRequest
-from jobs.client import api_client, patterns, post
+from jobs.client import USER_AGENT, api_client, patterns, post
 
 DUMP_URL = "https://public.podcastindex.org/podcastindex_feeds.db.tgz"
 GUID_NAMESPACE = uuid.UUID("ead4c236-bf58-58c6-a2c6-a6b28d128cb6")
@@ -34,8 +34,15 @@ GROUPS = ("publisher", "owner_email_domain", "feed_domain", "author")
 
 
 def download_database(destination: Path) -> None:
-    with httpx.stream("GET", DUMP_URL, timeout=120, follow_redirects=True) as response:
-        response.raise_for_status()
+    headers = {"User-Agent": USER_AGENT}
+    with httpx.stream(
+        "GET", DUMP_URL, headers=headers, timeout=120, follow_redirects=True
+    ) as response:
+        if response.is_error:
+            response.read()
+            raise RuntimeError(
+                f"Podcast Index dump returned {response.status_code}: {response.text}"
+            )
         with tempfile.TemporaryFile() as compressed:
             for chunk in response.iter_bytes():
                 compressed.write(chunk)

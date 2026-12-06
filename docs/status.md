@@ -1,6 +1,6 @@
 # Implementation status
 
-What is built, where it lives and what is still open, as of server version 0.5.0, client contract 0.16.0 and admin contract 0.3.0.
+What is built, where it lives and what is still open, as of server version 0.5.1, client contract 0.16.0 and admin contract 0.3.0.
 [design.md](design.md) holds the decisions and their reasons. This page holds status only.
 The [glossary](glossary.md) defines the terms used here.
 
