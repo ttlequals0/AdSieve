@@ -52,9 +52,13 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 
 ## C
 
+**Active user** - A submitter with an accepted submission on record or a vote cast, ever. That means any pattern of theirs in a status other than `hidden`, or any vote not stored hidden. The seed importer is excluded. It is the `active_users` total in `GET /v1/stats`, and one submitter counts once however much it did. A removed or archived pattern still counts, a write stored hidden under a shadowban does not. A shadowban alone leaves the total unchanged, but a ban with purge can lower it, so a fall is a public trace that a purge happened. Hidden rows are deleted after the retention period and withdrawing a vote deletes it, so "ever" has those two limits. See [Submitter](#s) and [Contributor](#c). [API > Stats](api.md#stats) [Design > Network stats](design.md#decision-network-stats)
+
 **Canonical hash** - `canonical_hash`, the SHA-256 hex of a pattern's canonical text. With the language and the sponsor key it decides an exact duplicate. A client may send one, but the server recomputes it, and the answer's value is the authoritative one. [Design > Submission](design.md#decision-submission)
 
 **Canonicalization** - `canonicalize_for_dedupe`, the shared rule that turns text into a comparable form: Unicode NFKC, case folded, dates, years and punctuation dropped, letters and digits of every script kept. For English or an unstated language it also drops stopwords, weekday and month names and words like today. See [Stopword mode](#s). [Design > Languages](design.md#decision-languages)
+
+**Contributor** - A submitter with at least one active pattern now, in any tier, with the seed importer excluded. It is the `contributors` total in `GET /v1/stats`. A submitter whose patterns were all removed, archived or hidden is not a contributor, though they may be an [active user](#a). See [Submitter](#s). [API > Stats](api.md#stats) [Design > Network stats](design.md#decision-network-stats)
 
 **Catalog** - Every active pattern the server holds. `GET /v1/changes` pages through the all, network and ad platform tiers; `GET /v1/shows/{prefix}` serves the show tier. The public mirror publishes it as `catalog.json`. [Design > Sync](design.md#decision-sync)
 
@@ -234,7 +238,7 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 
 **Sponsor name rule** - Letters, marks and digits of any script, spaces and the punctuation `& . ' - + ! / , ( )`; at most 60 characters and 6 words; no more than 4 combining marks in a row; not made only of common words (stopwords, generic podcast words, also after a domain suffix such as ".com"). Gate code `sponsor_name`. [Design > Sanitization](design.md#decision-sanitization)
 
-**Stats** - `GET /v1/stats`: totals over the patterns the changes feed serves, namely `patterns`, `by_tier`, `by_category`, `sponsors`, `shows`, `contributors`, `added_per_day` (7 UTC days), `latest_change`, `version` and `contract_version`. `shows` is one total of shows with an active show-tier pattern; nothing per show is published. `contributors` is one total of distinct submitters with an active pattern, seed importer excluded, with no per-submitter data. Public and edge cached for 300 s, with no submitter ID, address or instance figure. [API > Stats](api.md#stats) [Design > Network stats](design.md#decision-network-stats)
+**Stats** - `GET /v1/stats`: totals over the patterns the changes feed serves, namely `patterns`, `by_tier`, `by_category`, `sponsors`, `shows`, `contributors`, `active_users`, `added_per_day` (7 UTC days), `latest_change`, `version` and `contract_version`. `shows` is one total of shows with an active show-tier pattern; nothing per show is published. `contributors` is one total of distinct submitters with an active pattern, seed importer excluded, and `active_users` one total of submitters that ever took part, with no per-submitter data. Public and edge cached for 300 s, with no submitter ID, address or instance figure. [API > Stats](api.md#stats) [Design > Network stats](design.md#decision-network-stats)
 
 **Stopword mode** - Whether the English stopword, weekday, month and relative-time filter is applied during canonicalization. A pattern is hashed in its own language's mode, and the hash under the other mode is stored as `other_hash` (not returned). Refusals and restores check both, so a changed language tag cannot dodge a removal or takedown. [Design > Data model](design.md#decision-data-model)
 
@@ -246,7 +250,7 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 
 **Submitted app version** - `submitted_app_version`, an optional string of up to 32 characters on a submission. It is stored and not returned. [Design > Data model](design.md#decision-data-model)
 
-**Submitter** - Whoever holds an instance ID. The server knows them only by `public_id` (shown as `submitter` on an admin pattern), the SHA-256 of the instance ID. `GET /admin/submitters/{public_id}` returns `role` (unused), `shadowbanned`, `first_seen`, `submissions` and `votes`. The reserved all-zero ID belongs to the `seed` submitter. [Design > Identity](design.md#decision-identity)
+**Submitter** - Whoever holds an instance ID. The server knows them only by `public_id` (shown as `submitter` on an admin pattern), the SHA-256 of the instance ID. `GET /admin/submitters/{public_id}` returns `role` (unused), `shadowbanned`, `first_seen`, `submissions` and `votes`. The reserved all-zero ID belongs to the `seed` submitter. A submitter becomes a [contributor](#c) while it has an active pattern and an [active user](#a) once it has taken part, and the seed submitter is neither. [Design > Identity](design.md#decision-identity)
 
 ## T
 

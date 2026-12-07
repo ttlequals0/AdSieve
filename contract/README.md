@@ -112,7 +112,7 @@ For either document:
 
 Patch, minor and major mean what the list above says at every version, including below 1.0.0. A minor bump is always additive, and any breaking change bumps the major, so the first breaking change to the client contract makes it 1.0.0.
 
-Current versions: client contract 0.17.0 adds `GET /v1/sponsors`, `GET /v1/stats` and `GET /v1/quota`. Clients that accept newer minors keep writing. Older MinusPod releases pause submissions and votes until they update. Deploy the server only after a MinusPod release with the new rule is available. Admin contract 0.4.0 adds `POST /admin/patterns/{community_id}/correct`; no client checks it.
+Current versions: client contract 0.18.0 adds `active_users` to `GET /v1/stats`; 0.17.0 added `GET /v1/sponsors`, `GET /v1/stats` and `GET /v1/quota`. Clients that accept newer minors keep writing. Older MinusPod releases pause submissions and votes until they update. Deploy the server only after a MinusPod release with the new rule is available. Admin contract 0.4.0 adds `POST /admin/patterns/{community_id}/correct`; no client checks it.
 
 Moving a route from one document to the other, with no change a client can see,
 is a patch of the client document.

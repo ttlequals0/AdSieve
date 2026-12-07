@@ -40,6 +40,11 @@ class StatsResponse(ContractModel):
         description="Distinct submitters with at least one active pattern, show tier included; "
         "the seed import is not counted. One total, no per-submitter data.",
     )
+    active_users: int = Field(
+        ge=0,
+        description="Submitters that have taken part, each counted once: one with a pattern in any "
+        "status but hidden or a vote not stored hidden, ever. The seed import is not counted.",
+    )
     added_per_day: list[DayCount] = Field(
         description="The last 7 UTC days, oldest first, today last."
     )

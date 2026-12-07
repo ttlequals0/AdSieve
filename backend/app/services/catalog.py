@@ -71,6 +71,11 @@ def _page_sql(condition: str) -> str:
 
 # Active: not removed, hidden or taken down; a shadowbanned writer's rows are stored hidden.
 ACTIVE_SQL = "p.status = 'active'"
+# A row of an instance that took part: any status but hidden, which is a banned write.
+ACCEPTED_PATTERN_SQL = "p.status <> 'hidden'"
+ACCEPTED_VOTE_SQL = "v.hidden = 0"
+# Not the reserved seed submitter, for a query over `submitters s`.
+NOT_SEED_SQL = "s.role IS NOT 'seed'"
 # What a client can see in the feed: active and not show-tier, which is never logged.
 VISIBLE_SQL = f"{ACTIVE_SQL} AND p.tier <> 'show'"
 # A real sponsor row: a cross or self promo names a show or network.
@@ -262,9 +267,12 @@ _STATS_COLUMNS = [
     ),
 ]
 STATS_SQL = f"SELECT {', '.join(_STATS_COLUMNS)} FROM patterns p WHERE {ACTIVE_SQL}"  # noqa: S608 - interpolates fixed constants only, never input
-# The head of the change log does not read patterns.
+# The active users (one index probe per submitter) and the change log head; no pass over patterns.
 STATS_HEAD_SQL = (
-    "SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'changes'), 0) AS head, "
+    f"SELECT (SELECT COUNT(*) FROM submitters s WHERE {NOT_SEED_SQL} AND ("  # noqa: S608 - interpolates fixed constants only, never input
+    f"EXISTS (SELECT 1 FROM patterns p WHERE p.submitter_id = s.public_id AND {ACCEPTED_PATTERN_SQL}) "
+    f"OR EXISTS (SELECT 1 FROM votes v WHERE v.submitter_id = s.public_id AND {ACCEPTED_VOTE_SQL}))) AS active_users, "
+    "COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'changes'), 0) AS head, "
     "(SELECT changed_at FROM changes ORDER BY seq DESC LIMIT 1) AS head_at"
 )
 
@@ -272,7 +280,7 @@ STATS_HEAD_SQL = (
 async def get_stats(
     db: Database, now: datetime, version: str, contract_version: str
 ) -> dict[str, Any]:
-    """Network totals, from two statements: the patterns (feed figures, shows, contributors) and the log head."""
+    """Network totals, from two statements."""
     days = [iso(now - timedelta(days=n))[:10] for n in range(STATS_DAYS - 1, -1, -1)]
     totals = (await db.fetch_all(STATS_SQL, days))[0]
     head = (await db.fetch_all(STATS_HEAD_SQL))[0]
@@ -283,6 +291,7 @@ async def get_stats(
         "sponsors": int(totals["sponsors"]),
         "shows": int(totals["shows"]),
         "contributors": int(totals["contributors"]),
+        "active_users": int(head["active_users"]),
         "added_per_day": [
             {"date": day, "patterns": int(totals[f"day_{n}"])} for n, day in enumerate(days, 1)
         ],

@@ -9,7 +9,7 @@ from typing import Annotated
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 # Each version moves with its own document and fixtures. See contract/README.md.
-CONTRACT_VERSION = "0.17.0"  # contract/openapi.json: the routes a MinusPod client calls
+CONTRACT_VERSION = "0.18.0"  # contract/openapi.json: the routes a MinusPod client calls
 ADMIN_CONTRACT_VERSION = "0.4.0"  # contract/admin-openapi.json: the /admin routes
 
 # Limits from docs/design.md, "Decision: submission" and "Decision: abuse limits".

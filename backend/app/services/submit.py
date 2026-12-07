@@ -14,6 +14,7 @@ from app.models.common import ErrorCode, GateReason, RateKind, Tier
 from app.models.patterns import PatternSubmission, SubmitResponse, SubmitResult
 from app.services import notifications as events
 from app.services import rate_limits, refusals, similarity, strikes
+from app.services.catalog import ACCEPTED_PATTERN_SQL
 from app.services.gates import Prepared, reason, static_gates
 from app.services.limits import LIMIT_COLUMNS, limits_from_row
 from app.services.notifications import Notifier
@@ -24,7 +25,7 @@ from app.utils.clock import day_window, hour_window, iso
 # daily cap is refused before any gate runs.
 WRITER_STATE_SQL = (
     "SELECT "  # noqa: S608 - interpolates fixed constants only, never input
-    "EXISTS (SELECT 1 FROM patterns WHERE submitter_id = ?1 AND status <> 'hidden') AS published, "
+    f"EXISTS (SELECT 1 FROM patterns p WHERE p.submitter_id = ?1 AND {ACCEPTED_PATTERN_SQL}) AS published, "
     "(SELECT count FROM rate_counters WHERE key = ?3 AND window = ?5) AS submitter_count, "
     "(SELECT count FROM rate_counters WHERE key = ?4 AND window = ?5) AS ip_count, " + LIMIT_COLUMNS
 )
