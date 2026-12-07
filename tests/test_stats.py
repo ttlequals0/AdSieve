@@ -200,3 +200,15 @@ async def test_a_ban_with_purge_lowers_the_totals_only_for_a_submitter_with_noth
         await _purge(migrated_db, name)
     # "only-active" leaves both; the others keep active_users and leave contributors.
     assert await _totals(migrated_client) == (3, 1)
+
+
+async def test_the_active_user_query_uses_the_visible_vote_index_and_scans_no_table(
+    migrated_db: SqliteDatabase,
+) -> None:
+    # Guards against a table scan in sqlite; it does not prove the plan D1 picks.
+    plan = [
+        r["detail"]
+        for r in await migrated_db.fetch_all("EXPLAIN QUERY PLAN " + catalog.STATS_HEAD_SQL)
+    ]
+    assert any("idx_votes_submitter_visible" in line for line in plan)
+    assert not [line for line in plan if line.startswith(("SCAN v", "SCAN p"))]

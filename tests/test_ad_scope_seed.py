@@ -112,6 +112,7 @@ async def test_0007_stamps_the_epoch_only_and_changes_no_other_row(tmp_path: Pat
         "0007_seed_scopes_published_at.sql",
         "0008_pattern_variant_overflow.sql",
         "0009_submitters_shadowbanned_index.sql",
+        "0010_votes_visible_submitter_index.sql",
     ]
     row = await db.fetch_one(PUBLISHED_AT)
     assert row == {"value": SEED_PUBLISHED, "updated_at": SEED_PUBLISHED}

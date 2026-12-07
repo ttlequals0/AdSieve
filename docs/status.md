@@ -25,7 +25,7 @@ The server is deployed at `adsieve.minuspod.app` on the Cloudflare free tier (Wo
 | Observability | App log lines kept, per-request invocation logs off (no stored headers or client addresses), traces off | `wrangler.toml` | 0.2.2 | |
 | Contract | Two generated documents with request and response fixtures for every route: `contract/openapi.json` for the routes a client calls (tested in both repositories, version 0.17.0) and `contract/admin-openapi.json` for the `/admin` routes (version 0.4.0, tested here). Readable pages are generated from both | `contract/`, `docs/api-reference.md`, `docs/admin-api-reference.md`, `tests/test_contract.py` | 0.1.0 | |
 | Repository rules | The default branch is protected by a ruleset: no deletion, no force push, a pull request is required and the check `Lint, types and tests` must pass | GitHub repository ruleset `default` | | |
-| Migrations | 0001 to 0009, additive, applied before the new Worker code | `migrations/` | 0.1.0 | |
+| Migrations | 0001 to 0010, additive, applied before the new Worker code | `migrations/` | 0.1.0 | |
 
 Not built on the server: the CPU measurement on the free tier that the design lists first in the build order, the takedown contact address, and the platform candidates for the scope refresh beyond `jobs/platform-candidates.json`.
 

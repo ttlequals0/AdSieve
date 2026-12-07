@@ -4,18 +4,19 @@ All notable changes to the server are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The API contract
 has its own version, in `contract/README.md`.
 
-## [0.7.0] - Unreleased
+## [0.7.0] - 2026-12-07
 
 ### Added
 
 - `GET /v1/stats` returns `active_users`, the number of submitters that have taken part. A submitter counts once if it has a pattern in any status but `hidden`, removed and archived ones included, or a vote that was not stored hidden. The seed import is not counted. A write stored under a shadowban never counts, and a ban with purge can lower the total by hiding a submitter's active patterns. `contributors` is unchanged: submitters with an active pattern now.
 - The glossary defines Contributor and Active user next to Submitter.
+- Migration 0010 adds a partial index on `votes (submitter_id) WHERE hidden = 0` for the `active_users` count. It changes no data.
 
 ### Changed
 
 - The client contract is 0.18.0, a minor bump for the added field. Clients that accept newer minors keep writing.
 
-## [0.6.0] - Unreleased
+## [0.6.0] - 2026-12-07
 
 ### Added
 

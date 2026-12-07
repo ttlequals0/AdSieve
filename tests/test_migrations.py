@@ -65,6 +65,7 @@ async def test_schema_shape(migrated_db: SqliteDatabase) -> None:
     } <= columns
     indexes = await names(migrated_db, "index")
     assert {"idx_patterns_duplicate", "idx_votes_counted_ip", "idx_changes_tombstones"} <= indexes
+    assert "idx_votes_submitter_visible" in indexes
     settings = {r["key"]: r["value"] for r in await migrated_db.fetch_all("SELECT * FROM settings")}
     assert settings["changes_floor"] == "0" and settings["cap_submissions_per_submitter"] == "50"
     seed = await migrated_db.fetch_one("SELECT role FROM submitters")
