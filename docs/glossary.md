@@ -18,6 +18,7 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 - [N](#n)
 - [O](#o)
 - [P](#p)
+- [Q](#q)
 - [R](#r)
 - [S](#s)
 - [T](#t)
@@ -71,7 +72,9 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 
 **Contract** - Two generated documents plus request and response fixtures for every route: the client contract `contract/openapi.json` (the routes a MinusPod instance calls) and the admin contract `contract/admin-openapi.json` (the routes the admin router guards). MinusPod tests against the client contract; the admin contract is tested here. Both are regenerated, never edited by hand. The server refuses unknown request fields; clients ignore unknown response fields. [Contract](../contract/README.md)
 
-**Contract version** - `CONTRACT_VERSION` in `backend/app/models/common.py`, also `info.version` in `openapi.json`, returned as `contract_version` by `GET /health` and `GET /health/ready`. A client that sees a different major or minor number than it pinned keeps reading but pauses submissions and votes. The admin contract has its own number, `ADMIN_CONTRACT_VERSION`, which no health route reports and no client checks. [Contract > Checking the contract version](../contract/README.md#checking-the-contract-version)
+**Contract version** - `CONTRACT_VERSION` in `backend/app/models/common.py`, also `info.version` in `openapi.json`, returned as `contract_version` by `GET /health` and `GET /health/ready`. A client keeps reading but pauses submissions and votes when it sees a different major than it pinned, or a lower minor. The same major with an equal or newer minor is compatible. Older MinusPod releases compare the minor exactly. The admin contract has its own number, `ADMIN_CONTRACT_VERSION`, which no health route reports and no client checks. [Contract > Checking the contract version](../contract/README.md#checking-the-contract-version)
+
+**Correction** - `POST /admin/patterns/{community_id}/correct`, which changes the `sponsor` or `category` of an active or archived pattern after it was published. The new values pass the submission gates, and the sponsor key and `sponsor_match` are recomputed. An active pattern outside the show tier gets an `upsert` change, so syncing instances receive it. A lock does not block it, and the spelling is not rewritten to the seed list. It answers 409 for a hidden or removed pattern, for a sponsor key change on a linked pattern, and when another active or archived pattern already holds the text for that sponsor. [Admin API](admin-api.md#post-adminpatternscommunity_idcorrect) [Moderation](moderation.md)
 
 **Counted strike** - A downvote that counts toward removal: `counted_strikes` on an admin pattern, `counted` on a vote. It counts when its submitter is not shadowbanned, its IP hash is not banned, it is not the owner's own vote, it is not void, and it has the lowest submitter ID among the eligible downvotes from one network. One network therefore gives one strike. Counts are recomputed on every vote, ban, unban and restore, and strikes never expire. [Design > Votes and strikes](design.md#decision-votes-and-strikes)
 
@@ -173,6 +176,10 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 
 **Published** - A pattern is published when its status is `active`: it is in the changes feed (all, network and ad platform tiers) or the show lookup, and in the mirror. Passing the gates publishes at once; there is no approval queue. Hidden, removed and archived patterns are not published. An ad scope is published when its status is `published` rather than `candidate`. [Moderation](moderation.md)
 
+## Q
+
+**Quota** - `GET /v1/quota`, a read for the caller's own daily write allowance. It needs the `X-Instance-ID` header and returns `limits`, five entries of `kind`, `scope`, `limit`, `used`, `remaining` and `resets_at` (the next UTC midnight): submissions and votes per submitter and per IP hash, and attempts per IP hash. It counts nothing, stores nothing and is never cached. See [Daily caps](#d). [API > Quota](api.md#quota)
+
 ## R
 
 **Rate counter** - A row in `rate_counters` (`key`, `window`, `count`) that counts daily writes per submitter and IP hash, daily attempts, and hourly webhook sends. Rows from earlier days are deleted hourly, up to 1000 per run. [Status > Server](status.md#server)
@@ -219,11 +226,15 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 
 **Sponsor aliases** - `sponsor_aliases`, up to 10 other names for the sponsor. Each follows the sponsor name rule, has at least 3 characters and is not only common words. The sponsor or one alias must appear in the text for the `sponsor`, `cross_promo` and `self_promo` categories. [Design > Sanitization](design.md#decision-sanitization)
 
+**Sponsor list** - `GET /v1/sponsors`: the sponsors with at least one pattern a client can sync, each with `name`, up to 20 `aliases`, a `patterns` count and a `seed` flag. At most 2,000 sponsors, cached 300 s. An instance uses it to treat a sponsor another contributor got accepted as known. [API > Sponsors](api.md#sponsors) [Design > Sponsor list](design.md#decision-sponsor-list)
+
 **Sponsor key** - `sponsor_key`, the sponsor name canonicalized in the pattern's language (empty without a sponsor). With `canonical_hash` and `source_language` it identifies an exact duplicate, and variant and duplicate links need the same key and language. It is stored but not returned. [Design > Data model](design.md#decision-data-model)
 
 **Sponsor match** - `sponsor_match` on an admin pattern: `exact`, `alias`, `fuzzy` or `unknown`, from comparing the sponsor with the seed list. `GET /admin/patterns` filters by it. `unknown` triggers the `Unknown Sponsor` notification. [Design > Submission](design.md#decision-submission)
 
 **Sponsor name rule** - Letters, marks and digits of any script, spaces and the punctuation `& . ' - + ! / , ( )`; at most 60 characters and 6 words; no more than 4 combining marks in a row; not made only of common words (stopwords, generic podcast words, also after a domain suffix such as ".com"). Gate code `sponsor_name`. [Design > Sanitization](design.md#decision-sanitization)
+
+**Stats** - `GET /v1/stats`: totals over the patterns the changes feed serves, namely `patterns`, `by_tier`, `by_category`, `sponsors`, `shows`, `contributors`, `added_per_day` (7 UTC days), `latest_change`, `version` and `contract_version`. `shows` is one total of shows with an active show-tier pattern; nothing per show is published. `contributors` is one total of distinct submitters with an active pattern, seed importer excluded, with no per-submitter data. Public and edge cached for 300 s, with no submitter ID, address or instance figure. [API > Stats](api.md#stats) [Design > Network stats](design.md#decision-network-stats)
 
 **Stopword mode** - Whether the English stopword, weekday, month and relative-time filter is applied during canonicalization. A pattern is hashed in its own language's mode, and the hash under the other mode is stored as `other_hash` (not returned). Refusals and restores check both, so a changed language tag cannot dodge a removal or takedown. [Design > Data model](design.md#decision-data-model)
 

@@ -26,13 +26,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT))
 
-from tests import seed_helpers as seed  # noqa: E402
 from tests import write_helpers  # noqa: E402
+from tests.seeders import SeedCtx, seed_fixture  # noqa: E402
 from tests.test_admin_fixtures import diff  # noqa: E402
-from tests.test_admin_fixtures import seed_state as seed_admin  # noqa: E402
 from tests.test_contract import ENTRIES, load  # noqa: E402
-from tests.test_read_routes import seed_for  # noqa: E402
-from tests.test_write_fixtures import seed_state as seed_write  # noqa: E402
 from tests.write_helpers import IP_A, NOW, WINDOW, IdSource, RecordingNotifier  # noqa: E402
 
 from app.api.deps import get_id_factory, get_notifier, get_now, get_settings  # noqa: E402
@@ -118,21 +115,14 @@ async def build_state(
         async with httpx.AsyncClient(
             transport=transport, base_url="http://test", headers={"CF-Connecting-IP": IP_A}
         ) as client:
-            op = entry["operation_id"]
-            if op in ("submit_pattern", "vote_pattern"):
-                await seed_write(client, db, ids, entry, request)
-            elif op.startswith("admin_"):
-                if entry["request_kind"] == "valid":
-                    await seed_admin(db, entry)
-            elif entry["status"] == 410:
-                await seed.set_setting(db, "changes_floor", str(expected["body"]["oldest_seq"]))
-            elif entry["status"] == 200 and not op.startswith("get_health"):
-                await seed_for(db, entry, request, expected["body"])
+            await seed_fixture(SeedCtx(db, entry, request, expected, client, ids))
     finally:
         app.dependency_overrides.clear()
         db.close()
     seeded = set(DATE.findall("\n".join(trace.statements)))
-    expected = json.loads(shift_dates(json.dumps(expected), today, seeded))  # echoed seed dates
+    # A clock-relative fixture echoes dates computed from the clock (the window, the reset), not only seeded ones.
+    only = None if entry.get("clock_relative") else seeded
+    expected = json.loads(shift_dates(json.dumps(expected), today, only))
     return [shift_dates(s, today) for s in trace.statements], expected
 
 
@@ -176,10 +166,9 @@ def normalise(entry: dict[str, Any], actual: Any, expected: Any, today: str) -> 
     expected = json.loads(json.dumps(expected))
     if not isinstance(actual, dict):
         return expected
-    if entry["operation_id"].startswith("get_health"):
-        for key in ("environment", "version"):
-            if key in actual:
-                expected[key] = actual[key]  # the fixture holds example values
+    for key in entry.get("volatile", ()):
+        if key in actual:
+            expected[key] = actual[key]  # the fixture holds the release or example it was cut at
     if entry["status"] == 201 and "community_id" in actual:
         expected["community_id"] = actual["community_id"]
     if expected.get("code") == "rate_limited" and "retry_at" in actual:
@@ -216,11 +205,11 @@ def check(
                 problems.append(f"Retry-After {response.headers.get(name)!r}")
         elif response.headers.get(name) != value:
             problems.append(f"header {name}: {response.headers.get(name)!r} != {value!r}")
-    if entry["operation_id"].startswith("get_health"):
-        if response.headers.get("cache-control") != "no-store":
-            problems.append("cache-control is not no-store")
-    elif entry["operation_id"].startswith("get_") and entry["status"] == 200:
-        if not response.headers.get("cache-control", "").startswith("public, max-age="):
+    recorded = {name.lower() for name in expected.get("headers", {})}
+    if "cache-control" not in recorded and entry["operation_id"].startswith("get_"):
+        if entry["status"] == 200 and not response.headers.get("cache-control", "").startswith(
+            "public, max-age="
+        ):
             problems.append("cache-control is not public, max-age=")
     return problems
 

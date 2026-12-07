@@ -13,6 +13,27 @@ from app.core.migrations import MIGRATIONS_DIR, apply_migrations
 
 SEED_SUBMITTER = "0" * 64
 NOW = "2026-11-30T00:00:00Z"
+FIXTURES = Path(__file__).resolve().parent.parent / "contract" / "fixtures"
+
+
+def load(name: str) -> dict[str, Any]:
+    """A contract fixture file by its path under contract/fixtures."""
+    data: dict[str, Any] = json.loads((FIXTURES / name).read_text(encoding="ascii"))
+    return data
+
+
+def build_pattern(n: int, **overrides: Any) -> dict[str, Any]:
+    """A feed pattern numbered `n` (all tier, sponsor category) from the full-page fixture, with overrides."""
+    template = load("get_changes/200_full_page.response.json")["body"]["changes"][0]["pattern"]
+    return {
+        **template,
+        "community_id": f"{n:08x}-0000-4000-8000-{n:012x}",
+        "category": "sponsor",
+        "tier": "all",
+        "network_id": None,
+        "ad_platform_id": None,
+        **overrides,
+    }
 
 
 async def db_at(tmp_path: Path, last: str) -> SqliteDatabase:
@@ -65,8 +86,12 @@ async def put_pattern(
     status: str = "active",
     removal_reason: str | None = None,
     show_hash: str | None = None,
+    submitter: str = SEED_SUBMITTER,
 ) -> None:
     """Insert one contract-shaped pattern (any scope row it needs must exist)."""
+    await db.execute(
+        "INSERT OR IGNORE INTO submitters (public_id, first_seen) VALUES (?, ?)", [submitter, NOW]
+    )
     sponsor = pattern["sponsor"]
     await db.execute(
         "INSERT INTO patterns (community_id, text_template, intro_variants, outro_variants, "
@@ -91,7 +116,7 @@ async def put_pattern(
             show_hash,
             sha(pattern["community_id"]),
             pattern["variant_of"],
-            SEED_SUBMITTER,
+            submitter,
             status,
             removal_reason,
             pattern["created_at"],

@@ -27,6 +27,7 @@ READY_SECONDS = 240.0
 REPLAY_SECONDS = 900.0
 LOG_TAIL_LINES = 60
 CLIENT_IP = "203.0.113.5"
+INSTANCE_ID = "a" * 64
 VAR_ARGS = re.compile(r"--var(?: +\w+:\S*)+")
 VAR_SETTING = re.compile(r"(\w+):\S*")
 
@@ -68,6 +69,24 @@ def check_routes(get: Get, version: str, contract: str) -> list[str]:
     if ready is not None and (not isinstance(ready, dict) or ready.get("database") != "connected"):
         failures.append(f"GET /health/ready: {ready!r}, expected a connected database")
     expect("/v1/changes?since=0&limit=1", 200, headers)
+    sponsors = expect("/v1/sponsors", 200, headers)
+    if sponsors is not None and not (isinstance(sponsors, dict) and "sponsors" in sponsors):
+        failures.append(f"GET /v1/sponsors: {sponsors!r}, expected a sponsors list")
+    stats = expect("/v1/stats", 200, headers)
+    if stats is not None and (
+        not isinstance(stats, dict)
+        or stats.get("version") != version
+        or stats.get("contract_version") != contract
+    ):
+        failures.append(f"GET /v1/stats: {stats!r}, expected totals at {version} and {contract}")
+    quota = expect("/v1/quota", 200, {**headers, "X-Instance-ID": INSTANCE_ID})
+    if quota is not None and not (isinstance(quota, dict) and len(quota.get("limits", ())) == 5):
+        failures.append(f"GET /v1/quota: {quota!r}, expected five limits")
+    refused = expect("/v1/quota", 400, headers)
+    if refused is not None and not (
+        isinstance(refused, dict) and refused.get("code") == "invalid_instance_id"
+    ):
+        failures.append(f"GET /v1/quota: {refused!r}, expected invalid_instance_id")
     expect("/admin/submitters", 401, {})
     return failures
 

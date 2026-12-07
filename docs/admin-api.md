@@ -11,6 +11,7 @@ The routes are generated into [contract/admin-openapi.json](../contract/admin-op
 - [POST /admin/ad-scopes](#post-adminad-scopes)
 - [POST /admin/ip-hashes/{hash}/shadowban](#post-adminip-hasheshashshadowban)
 - [GET /admin/patterns](#get-adminpatterns)
+- [POST /admin/patterns/{community_id}/correct](#post-adminpatternscommunity_idcorrect)
 - [POST /admin/patterns/{community_id}/link](#post-adminpatternscommunity_idlink)
 - [POST and DELETE /admin/patterns/{community_id}/lock](#post-and-delete-adminpatternscommunity_idlock)
 - [POST /admin/patterns/{community_id}/remove](#post-adminpatternscommunity_idremove)
@@ -357,6 +358,40 @@ Errors:
 |---|---|---|
 | 401 | `unauthorized` | Missing or wrong token |
 | 422 | `invalid_request` | A filter value outside its allowed values or range, or `after` that is not a UUID |
+
+## POST /admin/patterns/{community_id}/correct
+
+Corrects the sponsor or category of a published pattern (status `active` or `archived`). Use it for a wrong spelling, a wrong category, or a sponsor that should not have been set, instead of removing the pattern and asking for a resubmission.
+
+The corrected values pass the same checks as a submission: the sponsor name rule, the common-word check, the existing aliases, and the sponsor and alias text rules (no mixed scripts, no PII). The category rules apply too. A sponsor, cross promo or self promo needs a name that appears in the text, and intro, outro, recap and interaction carry none and are show tier only. The stored sponsor key and `sponsor_match` are recomputed from the new sponsor. An active pattern outside the show tier gets an `upsert` in the change log, so syncing instances receive the correction on their next sync. An archived pattern, and a show-tier pattern, is changed without a change log entry.
+
+The sponsor is stored as sent. Unlike the display name in `GET /v1/sponsors`, it is not rewritten to the seed list's spelling; `sponsor_match` only records how it compares with the list. Aliases are not changed, so the new sponsor or an existing alias must still appear in the text. A category that carries no sponsor needs `"sponsor": null` in the same request when the pattern has one.
+
+| Field | Type | Notes |
+|---|---|---|
+| `sponsor` | string or null | Optional. `null` clears the sponsor, which only the show-only categories allow |
+| `category` | string | Optional. Sets or changes the category; it cannot be cleared |
+
+Send at least one field. Nothing changes, and no change log entry is written, when the values already match; the pattern is returned as it is.
+
+```bash
+curl -sS -X POST "$ADSIEVE_URL/admin/patterns/0b6e5c1a-7d34-4f1e-9a52-3c8d1e6f7a40/correct" \
+  -H "Authorization: Bearer $ADSIEVE_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"sponsor": "ACME"}'
+```
+
+Response, `200`: `{"pattern": ...}` with the pattern as in the other pattern actions. Here `sponsor` is `ACME` and `sponsor_match` is `unknown`.
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `unauthorized` | Missing or wrong token |
+| 404 | `not_found` | No such pattern |
+| 409 | `invalid_state` | The pattern is hidden or removed; or the sponsor key would change on a pattern that is linked, as a variant or duplicate or as the target of one (`A linked pattern keeps its sponsor; unlink it first.`); or another active or archived pattern holds the same text for that sponsor (the message names its `community_id`) |
+| 422 | `rejected` | The corrected values fail a submission gate; `reasons` lists each by `code`, `field` and `message` |
+| 422 | `invalid_request` | No field sent, `category` sent as `null`, or an unknown field |
+
+A spelling that keeps the same sponsor key (a case change, for example) is allowed on a linked pattern. A lock does not block a correction, as it does not block a remove.
 
 ## POST /admin/patterns/{community_id}/link
 
@@ -902,6 +937,13 @@ curl -sS -G "$ADSIEVE_URL/admin/patterns" -H "Authorization: Bearer $ADSIEVE_ADM
 ```
 
 A pattern you decide to keep can be locked so strikes cannot remove it: `POST /admin/patterns/<community_id>/lock`.
+
+**Fix a wrong sponsor or category.** Correct it in place. Clients receive the change as an upsert. A 409 that names another `community_id` means that pattern already holds the text for the corrected sponsor: remove or link one of them first.
+
+```bash
+curl -sS -X POST "$ADSIEVE_URL/admin/patterns/<community_id>/correct" -H "Authorization: Bearer $ADSIEVE_ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"sponsor": "Example Co"}'
+```
 
 **Take down text.** Remove with the reason `takedown`, then run the public mirror by hand so the text leaves the `data` branch ([Jobs > Public mirror](../jobs/README.md#public-mirror)).
 

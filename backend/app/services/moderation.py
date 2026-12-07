@@ -3,13 +3,14 @@ Admin actions on patterns: list, remove, restore, lock, link, and the submitter 
 See docs/design.md, "Decision: moderation". Each write is one batch.
 """
 
+import json
 from typing import Any
 
-from app.api.errors import invalid_state, not_found
+from app.api.errors import invalid_state, not_found, rejected
 from app.core.database import Database, IntegrityViolation, Result, Row, Statement
-from app.models.admin import LinkRequest, RemoveRequest
-from app.models.common import PatternStatus, RemovalReason, SponsorMatch
-from app.services import catalog, refusals, strikes
+from app.models.admin import CorrectRequest, LinkRequest, RemoveRequest
+from app.models.common import Category, PatternStatus, RemovalReason, SponsorMatch, Tier
+from app.services import catalog, gates, refusals, strikes
 from app.utils import shared_rules as rules
 
 GET_SQL = "SELECT * FROM patterns WHERE community_id = ?1"
@@ -247,6 +248,74 @@ async def set_lock(db: Database, community_id: str, locked: bool) -> dict[str, A
     if not rows:
         raise not_found()
     return admin_pattern(rows[0])
+
+
+# ?1 ID, ?3 sponsor, ?4 key, ?5 match, ?6 category. A published row only.
+CORRECT_SQL = (
+    "UPDATE patterns SET sponsor = ?3, sponsor_key = ?4, sponsor_match = ?5, category = ?6 "
+    "WHERE community_id = ?1 AND status IN ('active', 'archived')"
+)
+# ?1 ID, ?2 canonical hash, ?3 new sponsor key, ?4 language. Whether the pattern is a parent of a variant or
+# duplicate, and the other pattern the unique index would collide with (status active or archived), if any.
+CORRECT_CHECKS_SQL = (
+    "SELECT EXISTS (SELECT 1 FROM patterns WHERE variant_of = ?1 OR duplicate_of = ?1) AS parent, "
+    "(SELECT community_id FROM patterns WHERE canonical_hash = ?2 AND source_language = ?4 "
+    "AND sponsor_key = ?3 AND status IN ('active', 'archived') AND community_id <> ?1 LIMIT 1) AS clash"
+)
+
+
+async def correct_pattern(
+    db: Database, community_id: str, request: CorrectRequest, now: str
+) -> dict[str, Any]:
+    """Change a published pattern's sponsor or category under the submission gates, and log it."""
+    row = await get_pattern(db, community_id)
+    if row["status"] not in ("active", "archived"):
+        raise invalid_state("Only a published pattern can be corrected.")
+    fields = request.model_fields_set
+    sponsor = request.sponsor if "sponsor" in fields else row["sponsor"]
+    category = request.category.value if request.category else row["category"]
+    language = row["source_language"]
+    aliases = json.loads(row["sponsor_aliases"])
+    reasons = gates.sponsor_category_reasons(
+        sponsor,
+        aliases,
+        Category(category or Category.sponsor),
+        Tier(row["tier"]),
+        row["text_template"],
+        language,
+    )
+    reasons += gates.sponsor_text_reasons(sponsor)
+    if reasons:
+        raise rejected(reasons)
+    key, match = gates.sponsor_identity(sponsor, language)
+    if (sponsor, key, category) == (row["sponsor"], row["sponsor_key"], row["category"]):
+        return admin_pattern(row)
+    if key != row["sponsor_key"]:
+        checks = (
+            await db.fetch_all(
+                CORRECT_CHECKS_SQL, [community_id, row["canonical_hash"], key, language]
+            )
+        )[0]
+        if checks["parent"] or row["variant_of"] or row["duplicate_of"]:
+            raise invalid_state("A linked pattern keeps its sponsor; unlink it first.")
+        if checks["clash"]:
+            raise invalid_state(
+                f"Pattern {checks['clash']} already holds this text for that sponsor."
+            )
+    params = [community_id, now, sponsor, key, match.value, category]
+    try:
+        results = await db.batch(
+            [
+                strikes.numbered(CORRECT_SQL, params),
+                strikes.numbered(
+                    strikes.log_upsert("community_id = ?1 AND status = 'active'"), params
+                ),
+                (GET_SQL, [community_id]),
+            ]
+        )
+    except IntegrityViolation:
+        raise invalid_state("Another pattern holds this text for that sponsor.") from None
+    return _last_row(results)
 
 
 async def archive_show(db: Database, show_hash: str, archived: bool, now: str) -> dict[str, Any]:

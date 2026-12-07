@@ -120,6 +120,10 @@ async def seed_state(db: SqliteDatabase, entry: dict[str, Any]) -> None:
     await seed.put_admin_pattern(db, pattern, **state)
     if op == "admin_restore_pattern" and name == "text_in_use":
         await seed.put_admin_pattern(db, pattern, community_id=OTHER)
+    if op == "admin_correct_pattern" and name == "holds_text":
+        await seed.put_admin_pattern(
+            db, pattern, community_id=OTHER, sponsor="Acme Corp", locked=False
+        )
     if op == "admin_link_pattern":
         if name in ("variant", "duplicate_remove"):
             await seed.put_admin_pattern(

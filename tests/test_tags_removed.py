@@ -73,6 +73,5 @@ async def test_the_show_endpoint_serves_a_row_with_stored_tags(
     assert response.json()["shows"][0]["patterns"]
 
 
-async def test_health_reports_the_tagless_contract(client: AsyncClient) -> None:
-    assert CONTRACT_VERSION == "0.16.0"
-    assert (await client.get("/health")).json()["contract_version"] == "0.16.0"
+async def test_health_reports_the_contract_version(client: AsyncClient) -> None:
+    assert (await client.get("/health")).json()["contract_version"] == CONTRACT_VERSION

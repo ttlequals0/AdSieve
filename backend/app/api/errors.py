@@ -84,6 +84,14 @@ def invalid_state(message: str) -> ApiError:
     return ApiError(409, ErrorResponse(code=ErrorCode.invalid_state, message=message))
 
 
+def invalid_instance_id() -> ApiError:
+    body = ErrorResponse(
+        code=ErrorCode.invalid_instance_id,
+        message=f"{INSTANCE_ID_HEADER} must be 64 lowercase hex characters.",
+    )
+    return ApiError(400, body)
+
+
 def unauthorized() -> ApiError:
     return ApiError(
         401,
@@ -117,11 +125,7 @@ async def validation_error_handler(request: Request, exc: Exception) -> JSONResp
     assert isinstance(exc, RequestValidationError)
     errors = exc.errors()
     if any(e["loc"][:1] == ("header",) for e in errors):
-        body = ErrorResponse(
-            code=ErrorCode.invalid_instance_id,
-            message=f"{INSTANCE_ID_HEADER} must be 64 lowercase hex characters.",
-        )
-        return no_store(body.model_dump(mode="json", exclude_none=True), 400)
+        return await api_error_handler(request, invalid_instance_id())
     submit = getattr(request.scope.get("route"), "gate_reasons", False)
     reasons = [_gate_reason(e) for e in errors] if submit else []
     reasons.sort(key=lambda r: GATE_ORDER.index(r.code))

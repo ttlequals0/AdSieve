@@ -3,12 +3,20 @@
 from datetime import datetime, timedelta
 
 import httpx
+import pytest
 
+from tests import seeders
 from tests.script_loader import load_script
 
 replay = load_script("replay_fixtures")
 
-ENTRY = {"operation_id": "get_health", "status": 200, "name": "ok"}
+ENTRY = {
+    "operation_id": "get_health",
+    "status": 200,
+    "name": "ok",
+    "volatile": ["environment", "version"],
+}
+RECORDED = {"Cache-Control": "no-store"}
 FIXTURE = {
     "status": "healthy",
     "environment": "production",
@@ -35,7 +43,10 @@ def response(
 def test_health_fixture_takes_the_running_version_and_environment() -> None:
     expected = replay.normalise(ENTRY, LIVE, FIXTURE, "2026-12-04")
     assert expected == LIVE
-    assert replay.check(ENTRY, response(LIVE), {"body": expected}, "2026-12-04") == []
+    assert (
+        replay.check(ENTRY, response(LIVE), {"body": expected, "headers": RECORDED}, "2026-12-04")
+        == []
+    )
 
 
 def test_a_health_body_that_differs_in_status_still_fails() -> None:
@@ -61,13 +72,32 @@ def test_a_different_contract_version_fails() -> None:
 
 def test_health_answers_must_carry_the_no_store_and_nosniff_headers() -> None:
     bare = response(LIVE, headers={})
-    problems = replay.check(ENTRY, bare, {"body": LIVE}, "2026-12-04")
+    fixture = {"body": LIVE, "headers": RECORDED}
+    problems = replay.check(ENTRY, bare, fixture, "2026-12-04")
     assert "missing x-content-type-options: nosniff" in problems
-    assert "cache-control is not no-store" in problems
+    assert "header Cache-Control: None != 'no-store'" in problems
     cached = response(LIVE, headers={**SAFE, "cache-control": "public, max-age=60"})
-    assert replay.check(ENTRY, cached, {"body": LIVE}, "2026-12-04") == [
-        "cache-control is not no-store"
+    assert replay.check(ENTRY, cached, fixture, "2026-12-04") == [
+        "header Cache-Control: 'public, max-age=60' != 'no-store'"
     ]
+
+
+def test_an_unrecorded_get_answer_must_be_cacheable() -> None:
+    entry = {"operation_id": "get_sponsors", "status": 200, "name": "list"}
+    problems = replay.check(
+        entry, response({"sponsors": []}), {"body": {"sponsors": []}}, "2026-12-04"
+    )
+    assert problems == ["cache-control is not public, max-age="]
+    cached = response({"sponsors": []}, headers={**SAFE, "cache-control": "public, max-age=300"})
+    assert replay.check(entry, cached, {"body": {"sponsors": []}}, "2026-12-04") == []
+
+
+def test_a_fixture_declares_which_fields_move() -> None:
+    entry = {"operation_id": "get_stats", "status": 200, "volatile": ["version"]}
+    expected = replay.normalise(
+        entry, {"version": "2", "n": 1}, {"version": "1", "n": 1}, "2026-12-04"
+    )
+    assert expected == {"version": "2", "n": 1}
 
 
 def test_only_the_readiness_route_skips_not_ready() -> None:
@@ -114,3 +144,10 @@ def test_only_dates_present_in_the_seed_are_shifted_in_expected_bodies() -> None
     body = '{"seeded": "2026-10-02T14:20:11Z", "epoch": "1970-01-01T00:00:00Z"}'
     out = replay.shift_dates(body, "2026-12-06", {"2026-10-02"})
     assert out == '{"seeded": "2026-10-08T14:20:11Z", "epoch": "1970-01-01T00:00:00Z"}'
+
+
+async def test_every_fixture_operation_has_a_seeder_and_an_unknown_one_fails_loudly() -> None:
+    assert {e["operation_id"] for e in replay.ENTRIES} == set(seeders.SEEDERS)
+    ctx = seeders.SeedCtx(None, {"operation_id": "nope"}, {}, {})  # type: ignore[arg-type]
+    with pytest.raises(LookupError, match="nope"):
+        await seeders.seed_fixture(ctx)

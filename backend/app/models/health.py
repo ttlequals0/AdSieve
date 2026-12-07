@@ -1,5 +1,5 @@
 """
-Health responses. A client reads `contract_version` to check it matches its pinned contract.
+Health responses. A client reads `contract_version` to check it is compatible with its pinned contract.
 """
 
 from typing import Literal

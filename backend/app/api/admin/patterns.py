@@ -1,5 +1,5 @@
 """
-Admin actions on patterns: list, remove, restore, lock and link.
+Admin actions on patterns: list, remove, restore, lock, link and correct.
 """
 
 from datetime import datetime, timedelta
@@ -13,6 +13,7 @@ from app.api.errors import error_responses, no_store
 from app.core.database import Database, get_db
 from app.models.admin import (
     AdminPatternList,
+    CorrectRequest,
     LinkRequest,
     PatternActionResponse,
     RemoveRequest,
@@ -123,6 +124,19 @@ async def link_pattern(
 ) -> JSONResponse:
     """Mark a pattern as a duplicate or variant of another. Used by the scheduled dedupe job."""
     return no_store({"pattern": await moderation.link_pattern(db, community_id, body, iso(now))})
+
+
+@router.post(
+    "/patterns/{community_id}/correct",
+    operation_id="admin_correct_pattern",
+    response_model=PatternActionResponse,
+    responses=error_responses(401, 404, 409, 422),
+)
+async def correct_pattern(
+    community_id: PatternId, body: CorrectRequest, db: Db, now: Now
+) -> JSONResponse:
+    """Correct the sponsor or category of a published pattern; clients get it as an upsert."""
+    return no_store({"pattern": await moderation.correct_pattern(db, community_id, body, iso(now))})
 
 
 @router.post(
