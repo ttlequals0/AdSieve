@@ -1,6 +1,6 @@
 # API reference
 
-Contract version: `0.16.0`. Community pattern server for MinusPod.
+Contract version: `0.17.0`. Community pattern server for MinusPod.
 
 Generated from [contract/openapi.json](../contract/openapi.json) by `scripts/generate_api_reference.py`. Do not edit by hand.
 
@@ -14,7 +14,10 @@ Generated from [contract/openapi.json](../contract/openapi.json) by `scripts/gen
 | [GET /v1/changes](#get-v1changes) | Get Changes |
 | [POST /v1/patterns](#post-v1patterns) | Submit |
 | [POST /v1/patterns/{community_id}/vote](#post-v1patternscommunity_idvote) | Vote Pattern |
+| [GET /v1/quota](#get-v1quota) | Get Quota |
 | [GET /v1/shows/{prefix}](#get-v1showsprefix) | Get Shows |
+| [GET /v1/sponsors](#get-v1sponsors) | Get Sponsors |
+| [GET /v1/stats](#get-v1stats) | Get Stats |
 
 ## Operations
 
@@ -131,6 +134,26 @@ Cast, change or undo a vote. The response is the same whether or not a downvote 
 | 429 | Over a daily cap. Carries Retry-After. Header: `Retry-After`. | `application/json`, [ErrorResponse](#errorresponse) |
 | 503 | Writes are unavailable: the server is missing its secret. | `application/json`, [ErrorResponse](#errorresponse) |
 
+### GET /v1/quota
+
+Get Quota (operation `get_quota`).
+
+Caps, use and room left for this caller. Counts nothing and is never cached.
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `X-Instance-ID` | header | string | yes | Private instance ID: 32 random bytes, hex encoded. Never logged. pattern `^[0-9a-f]{64}$` |
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| 200 | Successful Response | `application/json`, [QuotaResponse](#quotaresponse) |
+| 400 | Missing or malformed instance ID, or no usable client address. | `application/json`, [ErrorResponse](#errorresponse) |
+| 503 | Writes are unavailable: the server is missing its secret. | `application/json`, [ErrorResponse](#errorresponse) |
+
 ### GET /v1/shows/{prefix}
 
 Get Shows (operation `get_shows`).
@@ -149,6 +172,30 @@ Every show in the bucket with its patterns. Public and cacheable; no instance ID
 |---|---|---|
 | 200 | Successful Response | `application/json`, [ShowsResponse](#showsresponse) |
 | 422 | Refused. `code` says why; `reasons` lists gate failures. | `application/json`, [ErrorResponse](#errorresponse) |
+
+### GET /v1/sponsors
+
+Get Sponsors (operation `get_sponsors`).
+
+Sponsors with an accepted pattern. Public and cacheable; no instance ID.
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| 200 | Successful Response | `application/json`, [SponsorsResponse](#sponsorsresponse) |
+
+### GET /v1/stats
+
+Get Stats (operation `get_stats`).
+
+Totals for a health check and a stats page. Public and cacheable; no instance ID.
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| 200 | Successful Response | `application/json`, [StatsResponse](#statsresponse) |
 
 ## Schemas
 
@@ -189,6 +236,15 @@ Type: one of `sponsor`, `cross_promo`, `self_promo`, `interaction`, `intro`, `ou
 | `changes` | array of [UpsertChange](#upsertchange) or [RemoveChange](#removechange) | yes |  |
 | `has_more` | boolean | yes |  |
 | `next` | integer | yes | Store as the cursor; pass as `since` next time. minimum `0` |
+
+Unknown fields are refused.
+
+### DayCount
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `date` | string | yes | UTC date. format `date` |
+| `patterns` | integer | yes | Visible patterns created on that date. minimum `0` |
 
 Unknown fields are refused.
 
@@ -249,6 +305,15 @@ Unknown fields are refused.
 
 Unknown fields are refused.
 
+### LatestChange
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `at` | string or null | yes | When that change was logged, or null when the log is empty. format `date-time` |
+| `seq` | integer | yes | The head of the change log: the cursor a full sync ends on. 0 when empty. minimum `0` |
+
+Unknown fields are refused.
+
 ### PatternSubmission
 
 One pattern. The server assigns `community_id`; the client never sends one.
@@ -295,6 +360,27 @@ A published pattern as sync and show lookup return it.
 | `tier` | [Tier](#tier) | yes |  |
 | `upvotes` | integer | yes | minimum `0` |
 | `variant_of` | string or null | no | pattern `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$` |
+
+Unknown fields are refused.
+
+### QuotaLimit
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `kind` | [RateKind](#ratekind) | yes |  |
+| `limit` | integer | yes | The daily cap. 0 refuses every write of this kind. minimum `0` |
+| `remaining` | integer | yes | Writes left under this cap today. minimum `0` |
+| `resets_at` | string | yes | The next UTC midnight, when the counters restart. format `date-time` |
+| `scope` | [RateScope](#ratescope) | yes |  |
+| `used` | integer | yes | Counted today, UTC. minimum `0` |
+
+Unknown fields are refused.
+
+### QuotaResponse
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `limits` | array of [QuotaLimit](#quotalimit) | yes | Every cap that can refuse the caller: submissions and votes per submitter and per IP hash, then the network's attempts. A write is refused when any has no room |
 
 Unknown fields are refused.
 
@@ -348,6 +434,42 @@ Unknown fields are refused.
 |---|---|---|---|
 | `prefix` | string | yes | First 4 hex characters of SHA-256 of the show guid. pattern `^[0-9a-f]{4}$` |
 | `shows` | array of [ShowEntry](#showentry) | yes | Every show in the bucket. Keep your own, drop the rest |
+
+Unknown fields are refused.
+
+### SponsorEntry
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `aliases` | array of string | yes | Aliases of its visible patterns, deduplicated, sorted, at most 20. maximum items `20` |
+| `name` | string | yes | Display spelling: the seed list's when the sponsor is on it, else the most used. minimum length `1`. maximum length `60` |
+| `patterns` | integer | yes | Visible patterns for this sponsor. minimum `1` |
+| `seed` | boolean | yes | The name is on the vendored seed list |
+
+Unknown fields are refused.
+
+### SponsorsResponse
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `sponsors` | array of [SponsorEntry](#sponsorentry) | yes | Sorted by name, case-insensitively. At most 2000. maximum items `2000` |
+
+Unknown fields are refused.
+
+### StatsResponse
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `added_per_day` | array of [DayCount](#daycount) | yes | The last 7 UTC days, oldest first, today last |
+| `by_category` | map of string to integer | yes | A missing category counts as sponsor |
+| `by_tier` | map of string to integer | yes | The sync feed's tiers; the show tier is not in the feed |
+| `contract_version` | string | yes | Client contract version |
+| `contributors` | integer | yes | Distinct submitters with at least one active pattern, show tier included; the seed import is not counted. One total, no per-submitter data. minimum `0` |
+| `latest_change` | [LatestChange](#latestchange) | yes |  |
+| `patterns` | integer | yes | Patterns a client can sync (active, not show tier). minimum `0` |
+| `shows` | integer | yes | Shows with at least one active show-tier pattern. minimum `0` |
+| `sponsors` | integer | yes | Distinct sponsors, as `GET /v1/sponsors` lists them, but not capped at its 2,000. minimum `0` |
+| `version` | string | yes | Server version |
 
 Unknown fields are refused.
 

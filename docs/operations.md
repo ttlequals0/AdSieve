@@ -6,6 +6,7 @@ The detail lives in [jobs/README.md](../jobs/README.md) and [migrations/README.m
 ## Contents
 
 - [Deploy](#deploy)
+- [Checking the server](#checking-the-server)
 - [Cron triggers](#cron-triggers)
 - [Jobs outside the Worker](#jobs-outside-the-worker)
 - [Secrets and variables](#secrets-and-variables)
@@ -154,6 +155,23 @@ One-time setup for the deploy job:
 
 To deploy by hand, run `uv run pywrangler d1 migrations apply adsieve --remote --force`,
 then `uv run pywrangler deploy`.
+
+## Checking the server
+
+`GET /health` and `GET /health/ready` answer whether the Worker and the database are up. `GET /v1/stats` is the quick look at what the server holds, with no token:
+
+```bash
+curl -sS "$ADSIEVE_URL/v1/stats" | jq '{patterns, sponsors, shows, contributors, latest_change, version}'
+```
+
+- `version` and `contract_version` confirm which build is live after a deploy.
+- `patterns`, `by_tier` and `by_category` are the totals clients can sync. A sudden drop can come from removals, a takedown or a ban with `purge`.
+- `contributors` is the number of distinct submitters with an active pattern, the seed import excluded. It falls when a ban with `purge` or a removal takes a submitter's last active pattern.
+- `added_per_day` shows the last 7 UTC days, oldest first. A run of zeros on a busy network can mean submissions are failing or refused.
+- `latest_change.seq` and `at` are the head of the change log, the cursor a full sync ends on.
+- The answer is cached for 300 s, so a change shows within five minutes.
+
+Measured CPU, once, on CPython with SQLite over a synthetic catalog of 2,000 patterns and 500 sponsors (median of 200 runs, native Python, not the Worker): `GET /v1/sponsors` 5.91 ms, `GET /v1/stats` 2.58 ms, `GET /v1/quota` 0.01 ms. The free tier allows 10 ms of CPU per request and Workers Python is slower than this run, so the numbers are a floor. The sponsor list is the heaviest, and its 300 s cache keeps most requests off the database. A caller can read its own daily allowance with `GET /v1/quota`; see [API > Quota](api.md#quota).
 
 ## Cron triggers
 

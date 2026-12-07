@@ -77,6 +77,12 @@ def _seed_index() -> tuple[dict[str, int], dict[str, int]]:
     return by_name, by_alias
 
 
+def seed_spelling(name: str) -> str | None:
+    """The seed list's spelling of a sponsor name, or None when it is not on the list."""
+    index = _seed_index()[0].get(name.strip().lower())
+    return None if index is None else seed_data.SPONSORS[index][0]
+
+
 def sponsor_name_problem(name: str, language: str) -> str | None:
     """Why a sponsor name is a common word, or None. A name on the seed list is always fine."""
     by_name, _ = _seed_index()
@@ -120,6 +126,69 @@ def classify_sponsor(name: str | None) -> SponsorMatch:
 
 def reason(code: ErrorCode, field: str, message: str) -> GateReason:
     return GateReason(code=code, field=field, message=message)
+
+
+def sponsor_category_reasons(
+    sponsor: str | None,
+    aliases: list[str],
+    category: Category,
+    tier: Tier,
+    text: str,
+    language: str,
+) -> list[GateReason]:
+    """The sponsor name and category rule gates for a sponsor, its aliases and a category."""
+    reasons: list[GateReason] = []
+    if sponsor is not None:
+        problem = rules.validate_sponsor_name(sponsor, "sponsor")
+        problem = problem or sponsor_name_problem(sponsor, language)
+        if problem:
+            reasons.append(reason(ErrorCode.sponsor_name, "sponsor", problem))
+    for alias in aliases:
+        problem = rules.validate_sponsor_name(alias, "sponsor alias")
+        if problem is None and sponsor is not None:
+            problem = alias_problem(alias, sponsor, language)
+        if problem:
+            reasons.append(reason(ErrorCode.sponsor_name, "sponsor_aliases", problem))
+
+    if category in SHOW_ONLY_CATEGORIES:
+        if sponsor is not None or aliases:
+            reasons.append(
+                reason(ErrorCode.category_rule, "sponsor", f"{category} carries no sponsor")
+            )
+        if tier != Tier.show:
+            reasons.append(
+                reason(ErrorCode.category_rule, "tier", f"{category} is for the show tier only")
+            )
+    elif sponsor is None:
+        reasons.append(
+            reason(ErrorCode.category_rule, "sponsor", f"{category} needs a sponsor name")
+        )
+    elif not rules.names_in_text([sponsor, *aliases], text):
+        reasons.append(
+            reason(
+                ErrorCode.category_rule,
+                "text_template",
+                "the sponsor name or an alias must appear in the text",
+            )
+        )
+    return reasons
+
+
+def sponsor_text_reasons(sponsor: str | None) -> list[GateReason]:
+    """The character and PII gates for a sponsor name alone, for a change outside a submission."""
+    if sponsor and (mixes_scripts(sponsor) or has_pii(sponsor)):
+        return [reason(ErrorCode.characters, "sponsor", "sponsor has unusable text")]
+    return []
+
+
+def sponsor_identity(sponsor: str | None, language: str) -> tuple[str, SponsorMatch]:
+    """The stored sponsor key and seed-list match of a sponsor name."""
+    return sponsor_key_of(sponsor, language), classify_sponsor(sponsor)
+
+
+def sponsor_key_of(sponsor: str | None, language: str) -> str:
+    """The stored sponsor key: canonical text of the name, empty without one."""
+    return rules.canonicalize_for_dedupe(sponsor, language) if sponsor else ""
 
 
 def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | None]:
@@ -182,41 +251,9 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
                 else:
                     kept[side].append(item)
 
-    # Sponsor name
-    if sub.sponsor is not None:
-        problem = rules.validate_sponsor_name(sub.sponsor, "sponsor")
-        problem = problem or sponsor_name_problem(sub.sponsor, language)
-        if problem:
-            reasons.append(reason(ErrorCode.sponsor_name, "sponsor", problem))
-    for alias in sub.sponsor_aliases:
-        problem = rules.validate_sponsor_name(alias, "sponsor alias")
-        if problem is None and sub.sponsor is not None:
-            problem = alias_problem(alias, sub.sponsor, language)
-        if problem:
-            reasons.append(reason(ErrorCode.sponsor_name, "sponsor_aliases", problem))
-
-    # Category rules
-    if category in SHOW_ONLY_CATEGORIES:
-        if sub.sponsor is not None or sub.sponsor_aliases:
-            reasons.append(
-                reason(ErrorCode.category_rule, "sponsor", f"{category} carries no sponsor")
-            )
-        if sub.tier != Tier.show:
-            reasons.append(
-                reason(ErrorCode.category_rule, "tier", f"{category} is for the show tier only")
-            )
-    elif sub.sponsor is None:
-        reasons.append(
-            reason(ErrorCode.category_rule, "sponsor", f"{category} needs a sponsor name")
-        )
-    elif not rules.names_in_text([sub.sponsor, *sub.sponsor_aliases], sub.text_template):
-        reasons.append(
-            reason(
-                ErrorCode.category_rule,
-                "text_template",
-                "the sponsor name or an alias must appear in the text",
-            )
-        )
+    reasons += sponsor_category_reasons(
+        sub.sponsor, sub.sponsor_aliases, category, sub.tier, sub.text_template, language
+    )
 
     # PII
     for field, value in (
@@ -234,14 +271,14 @@ def static_gates(sub: PatternSubmission) -> tuple[list[GateReason], Prepared | N
 
     if reasons:
         return reasons, None
-    sponsor_key = rules.canonicalize_for_dedupe(sub.sponsor, language) if sub.sponsor else ""
+    sponsor_key, sponsor_match = sponsor_identity(sub.sponsor, language)
     return [], Prepared(
         language=language,
         sponsor_key=sponsor_key,
         canonical_hash=rules.hash_canonical(canonical),
         canonical_text=canonical,
         other_hash=rules.hash_canonical(other_canonical),
-        sponsor_match=classify_sponsor(sub.sponsor),
+        sponsor_match=sponsor_match,
         intro_variants=kept[VariantSide.intro],
         outro_variants=kept[VariantSide.outro],
         dropped=sorted(dropped, key=lambda d: (d.side != VariantSide.intro, d.index)),

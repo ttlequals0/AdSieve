@@ -5,7 +5,6 @@ plus paging, the compaction floor, filtering and query plans.
 
 import json
 import re
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -14,75 +13,14 @@ from httpx import AsyncClient
 from app.core.database import SqliteDatabase
 from app.services import catalog
 from tests import seed_helpers as seed
+from tests.seed_helpers import FIXTURES, load
+from tests.seeders import SeedCtx, seed_fixture
 from tests.test_submit_route import TEXT, body, post
 from tests.write_helpers import INSTANCE_A, IP_A
 
-FIXTURES = Path(__file__).resolve().parent.parent / "contract" / "fixtures"
 INDEX = json.loads((FIXTURES / "index.json").read_text(encoding="ascii"))["fixtures"]
-READ_OPS = {"get_changes", "get_ad_scopes", "get_shows"}
+READ_OPS = {"get_changes", "get_ad_scopes", "get_shows", "get_sponsors", "get_stats"}
 READ = [e for e in INDEX if e["operation_id"] in READ_OPS and e["request_kind"] == "valid"]
-
-
-def load(name: str) -> dict[str, Any]:
-    data: dict[str, Any] = json.loads((FIXTURES / name).read_text(encoding="ascii"))
-    return data
-
-
-async def scopes_for(db: SqliteDatabase, patterns: list[dict[str, Any]]) -> None:
-    for i, p in enumerate(patterns):
-        if p["network_id"]:
-            entry = {
-                "id": p["network_id"],
-                "name": "Example Network",
-                "signatures": [],
-                "added_in": 1,
-                "retired": False,
-            }
-            await seed.put_scope(db, "network", entry, i)
-
-
-async def seed_changes(db: SqliteDatabase, body: dict[str, Any]) -> None:
-    await seed.set_setting(db, "ad_scopes_version", str(body["ad_scopes_version"]))
-    patterns = [c["pattern"] for c in body["changes"] if c["op"] == "upsert"]
-    await scopes_for(db, patterns)
-    template = {**load("get_changes/200_full_page.response.json")["body"]["changes"][0]["pattern"]}
-    for change in body["changes"]:
-        if change["op"] == "upsert":
-            await seed.put_pattern(db, change["pattern"])
-        else:
-            gone = {**template, "community_id": change["community_id"], "text_template": ""}
-            await seed.put_pattern(db, gone, status="removed", removal_reason=change["reason"])
-        await seed.put_change(db, change["seq"], change["op"], change["community_id"])
-    if body["has_more"]:
-        extra = {
-            **template,
-            "community_id": "ffffffff-0000-4000-8000-000000000001",
-            "tier": "all",
-            "network_id": None,
-        }
-        await seed.put_pattern(db, extra)
-        await seed.put_change(db, body["next"] + 1, "upsert", extra["community_id"])
-
-
-async def seed_for(
-    db: SqliteDatabase, entry: dict[str, Any], request: dict[str, Any], body: dict[str, Any]
-) -> None:
-    op = entry["operation_id"]
-    if op == "get_changes":
-        await seed_changes(db, body)
-    elif op == "get_shows":
-        for show in body["shows"]:
-            await seed.put_show(db, show["show_hash"])
-            for p in show["patterns"]:
-                await seed.put_pattern(db, p, show_hash=show["show_hash"])
-    else:
-        await seed.set_setting(db, "ad_scopes_version", str(body["ad_scopes_version"]))
-        await seed.set_setting(db, "ad_scopes_published_at", body["published_at"])
-        await db.execute("DELETE FROM ad_scope_platforms")
-        await db.execute("DELETE FROM ad_scope_networks")
-        for kind, key in (("ad_platform", "ad_platforms"), ("network", "networks")):
-            for i, item in enumerate(body[key]):
-                await seed.put_scope(db, kind, item, i)
 
 
 @pytest.mark.parametrize(
@@ -92,18 +30,14 @@ async def test_fixture_end_to_end(
     migrated_client: AsyncClient, migrated_db: SqliteDatabase, entry: dict[str, Any]
 ) -> None:
     request, expected = load(entry["request"]), load(entry["response"])
-    if entry["status"] == 410:
-        floor = expected["body"]["oldest_seq"]
-        await seed.set_setting(migrated_db, "changes_floor", str(floor))
-        await migrated_db.execute(
-            "INSERT INTO sqlite_sequence (name, seq) VALUES ('changes', ?)", [floor + 10]
-        )
-    elif entry["status"] == 200:
-        await seed_for(migrated_db, entry, request, expected["body"])
+    await seed_fixture(SeedCtx(migrated_db, entry, request, expected))
     path = entry["route"].format(**request["path_params"])
     response = await migrated_client.get(path, params=request["query"])
     assert response.status_code == entry["status"]
-    assert response.json() == expected["body"]
+    live = response.json()
+    for key in entry.get("volatile", ()):  # moves with every release
+        expected["body"][key] = live[key]
+    assert live == expected["body"]
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["content-type"] == "application/json"
     control = response.headers["cache-control"]

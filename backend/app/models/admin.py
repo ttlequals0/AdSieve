@@ -10,6 +10,7 @@ from pydantic import AwareDatetime, Field, model_validator
 from app.models.ad_scopes import AdScope, Signature
 from app.models.common import (
     MAX_SIGNATURES,
+    Category,
     CommunityId,
     ContractModel,
     PatternStatus,
@@ -21,7 +22,7 @@ from app.models.common import (
     VoteReason,
     VoteValue,
 )
-from app.models.patterns import PublicPattern
+from app.models.patterns import PublicPattern, SponsorText
 
 
 class AdminPattern(PublicPattern):
@@ -72,6 +73,23 @@ class LinkRequest(ContractModel):
     def _removal_kind(self) -> Self:
         if self.remove_duplicate and self.kind != LinkKind.duplicate:
             raise ValueError("remove_duplicate requires a duplicate link")
+        return self
+
+
+class CorrectRequest(ContractModel):
+    """The fields to change; one that is absent stays as it is. `sponsor: null` clears the sponsor."""
+
+    sponsor: SponsorText | None = Field(
+        default=None, description="The corrected sponsor name, under the submission rules."
+    )
+    category: Category | None = Field(default=None, description="The corrected category.")
+
+    @model_validator(mode="after")
+    def _something_to_change(self) -> Self:
+        if not self.model_fields_set & {"sponsor", "category"}:
+            raise ValueError("send a sponsor, a category or both")
+        if "category" in self.model_fields_set and self.category is None:
+            raise ValueError("category cannot be cleared")
         return self
 
 

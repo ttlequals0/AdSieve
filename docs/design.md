@@ -682,8 +682,11 @@ point and stay as the fallback for instances that do not sync.
   metadata, the role the built-in lists play today.
 - `retired` marks an entry that fell below the minimum. Existing patterns
   under it stay valid; it is not offered for new submissions.
-- Show counts and other statistics are not published. They stay in the job
-  output and the admin API.
+- Per-show figures are not published: no show names, hashes or per-show
+  counts. They stay in the job output and the admin API. Aggregate network
+  totals, including one count of shows with at least one active show-tier
+  pattern, are published through `GET /v1/stats` (see "Decision: network
+  stats").
 
 On the instance the lists live in `ad_scope_networks` and
 `ad_scope_platforms`, seeded from the built-in lists on first run, and the
@@ -1137,8 +1140,8 @@ votes and strikes section lists which operator actions send a vote.
 - Settings: `community_server_url`, `community_instance_id` (secret),
   `community_consent`, `community_sync_cursor`, sync frequency.
 - Contract check: the server reports `version` and `contract_version` on
-  `/health`. The client reads it at the start of each sync. On a major or
-  minor mismatch with its pinned contract, sync continues, submissions and
+  `/health`. The client reads it at the start of each sync. When the server's major differs from its pinned
+  major, or its minor is lower, sync continues, submissions and
   votes pause with their queue intact, and Settings and the system health row
   say why. A failed read, or an answer without `contract_version`, pauses
   nothing.
@@ -1214,7 +1217,7 @@ into work items in the companion document for the MinusPod app.
    review in Pattern Cleanup.
 3. **Server.** Starts with deploying the skeleton to measure CPU time on the
    free tier (the skeleton is deployed; the CPU measurement has not been made). An API contract with request and response fixtures comes next, and both
-   repositories test against it (built: `contract/`, client version 0.16.0, admin version 0.3.0). The server is then built as one piece, with
+   repositories test against it (built: `contract/`, client version 0.17.0, admin version 0.4.0). The server is then built as one piece, with
    moderation from the first day:
    - database and seed import, with language fixed offline (built)
    - sync, ad scopes and show lookup (built)
@@ -1332,9 +1335,18 @@ Worker bundle, and `pyproject.toml` must match; a test checks it. `/health`
 reports it. `CONTRACT_VERSION` is semver for the client contract alone and moves
 on any change to `openapi.json` or the client fixtures. `ADMIN_CONTRACT_VERSION`
 is semver for the admin contract and moves on any change to `admin-openapi.json`
-or the admin fixtures. Below 1.0 a client-breaking
-change bumps the contract minor, and every contract bump implies at least a
-server minor bump.
+or the admin fixtures. A contract minor bump is always additive, at every
+major including 0, and any breaking change bumps the major; the first breaking
+change to the client contract makes it 1.0.0. Every contract bump implies at
+least a server minor bump.
+
+A MinusPod client pauses submissions and votes when the server's contract major
+differs from its pinned major, or the server's minor is lower than its pinned
+minor. A same-major server with an equal or newer minor is compatible, and reads
+continue in every case. Reason: additive server changes should not stop
+contributors from writing, and a breaking change still pauses old clients
+through the major. Older MinusPod releases compare the minor exactly and pause
+on any minor bump until they update.
 
 `CHANGELOG.md` lists each release, and
 `scripts/publish_release.sh <version>` tags it from main.
@@ -1392,9 +1404,9 @@ The contract is two generated documents. `contract/openapi.json`
 holds the routes a MinusPod instance calls; `contract/admin-openapi.json` holds
 the routes the admin router guards. The fixture index is split the same way. Each has its own version.
 
-MinusPod pauses voting and submitting when the major or minor number of
-`contract_version` differs from the one it pinned, and it compares only that
-string. With one document, a new admin route was a minor bump and paused every
+MinusPod pauses voting and submitting when the major number of
+`contract_version` differs from the one it pinned, or the minor is lower, and it
+compares only that string (older releases compared the minor exactly). With one document, a new admin route was a minor bump and paused every
 client for a route none of them calls. Ten of the 17 routes were admin routes. Only the client version is reported by the health routes and checked by
 MinusPod. The admin version is for the operator's own tooling and moves freely.
 
@@ -1439,6 +1451,29 @@ pattern is for one show, one network, one ad platform, or every show.
   in D1, unread, so no data is lost and no migration runs.
 - Rejected: keeping the field as ignored input. A client would believe its
   tags were used.
+
+## Decision: sponsor list
+
+- `GET /v1/sponsors` lists a sponsor when one of its patterns passes the rule `/v1/changes` applies (`VISIBLE_SQL` in `catalog.py`: status `active` and not show tier). A removed, hidden or taken-down pattern does not count, and a shadowbanned writer's rows are stored hidden, so they do not either.
+- Only the `sponsor` category and patterns without a category count, since cross and self promo names are show or network names. Sponsors are grouped by `sponsor_key`.
+- The display name is the seed list's spelling when a spelling is on it, else the most used spelling, then the earliest, then the text. Each sponsor carries up to 20 sorted aliases, its pattern count and a `seed` flag. One answer holds at most 2,000 sponsors, taken in sponsor key order.
+- Reason: an instance can treat a sponsor another contributor got accepted as known, so the "new sponsor, check the spelling" prompt does not fire for it.
+- Cached 300 s, the lifetime of the other full reads. The design set no lifetime.
+- CPU: measured once on a synthetic catalog of 2,000 patterns and 500 sponsors in native Python, the route took 5.91 ms. At the 2,000-sponsor cap with 20 aliases each, the Python side took about 6 ms and the answer is about 775 KB. Native Python is a floor, since Workers Python is slower, and D1 query time is not billed as CPU. The 300 s edge cache keeps most requests off this path.
+
+## Decision: network stats
+
+- `GET /v1/stats` counts only what the feed exposes: patterns by tier and category, sponsors, patterns added per day over 7 UTC days, the change log head and the versions. It publishes no submitter ID, address, instance, shadowban, strike, removed or hidden figure.
+- It publishes one aggregate contributor total, `contributors`: distinct submitters with at least one active pattern, in the feed tiers or the show tier. The identity decision keeps only hashed IDs and does not forbid a count of them. It is acceptable because it is a single number with no per-submitter data: no ID and no per-submitter pattern count. The reserved seed submitter that owns the imported patterns is excluded, so the figure counts people who submitted, not the import. A submitter counts only through active patterns, so removed, hidden and taken-down patterns add nobody, and neither do a shadowbanned writer's rows, which are stored hidden.
+- Caveat: on a small network the total is small. It then reveals only how many instances contribute, which is the same level of detail as the patterns total, and it identifies no one.
+- Cached 300 s, as the other full reads. A network total needs no minute freshness, and the longer lifetime cuts the rows read per day about fivefold against 60 s. The design set no lifetime.
+- CPU: measured once on the same synthetic catalog in native Python, the route took 2.58 ms, one pass over the active patterns. The same caveats apply: native Python is a floor, Workers Python is slower, D1 query time is not billed as CPU, and the 300 s edge cache keeps most requests off this path.
+- The response includes `shows`, one count of shows with at least one active show-tier pattern. The ad scope rule bans only per-show data. Reason: a total helps operators and the health check and reveals nothing about any one show.
+
+## Decision: quota and pattern correction
+
+- `GET /v1/quota` reports the caps in "Decision: abuse limits" for the caller, read from the same counters and settings the write routes charge, so it agrees with enforcement. It identifies the caller as a write does (hashed instance ID and IP hash), creates no row and charges nothing, and a shadowbanned caller sees the same shape. It is never cached.
+- `POST /admin/patterns/{id}/correct` fixes a published pattern's sponsor or category under the submission gates, and logs an `upsert` for an active pattern outside the show tier. The submit path applies no seed-spelling rewrite, only a `sponsor_match` classification, so a correction does the same. A sponsor key change is refused for a linked pattern and for text another pattern already holds. A lock does not block it, as it does not block a remove.
 
 ## Open questions
 

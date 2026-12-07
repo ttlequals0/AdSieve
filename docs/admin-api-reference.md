@@ -1,6 +1,6 @@
 # Admin API reference
 
-Admin contract version: `0.3.0`. Operator routes for moderating the catalog. No MinusPod client calls them.
+Admin contract version: `0.4.0`. Operator routes for moderating the catalog. No MinusPod client calls them.
 
 Generated from [contract/admin-openapi.json](../contract/admin-openapi.json) by `scripts/generate_api_reference.py`. Do not edit by hand.
 
@@ -12,6 +12,7 @@ Generated from [contract/admin-openapi.json](../contract/admin-openapi.json) by 
 | [POST /admin/ad-scopes](#post-adminad-scopes) | Ad Scope Action |
 | [POST /admin/ip-hashes/{hash}/shadowban](#post-adminip-hasheshashshadowban) | Shadowban Ip Hash |
 | [GET /admin/patterns](#get-adminpatterns) | List Patterns |
+| [POST /admin/patterns/{community_id}/correct](#post-adminpatternscommunity_idcorrect) | Correct Pattern |
 | [POST /admin/patterns/{community_id}/link](#post-adminpatternscommunity_idlink) | Link Pattern |
 | [POST /admin/patterns/{community_id}/lock](#post-adminpatternscommunity_idlock) | Lock Pattern |
 | [DELETE /admin/patterns/{community_id}/lock](#delete-adminpatternscommunity_idlock) | Unlock Pattern |
@@ -100,6 +101,30 @@ List by status, submitter, sponsor match, or recent downvotes.
 |---|---|---|
 | 200 | Successful Response | `application/json`, [AdminPatternList](#adminpatternlist) |
 | 401 | Missing or wrong admin token. | `application/json`, [ErrorResponse](#errorresponse) |
+| 422 | Refused. `code` says why; `reasons` lists gate failures. | `application/json`, [ErrorResponse](#errorresponse) |
+
+### POST /admin/patterns/{community_id}/correct
+
+Correct Pattern (operation `admin_correct_pattern`).
+
+Correct the sponsor or category of a published pattern; clients get it as an upsert.
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `community_id` | path | string | yes | Server-assigned pattern ID (UUID, lowercase). pattern `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$` |
+
+**Request body** (required): `application/json`, [CorrectRequest](#correctrequest)
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| 200 | Successful Response | `application/json`, [PatternActionResponse](#patternactionresponse) |
+| 401 | Missing or wrong admin token. | `application/json`, [ErrorResponse](#errorresponse) |
+| 404 | No such pattern, submitter or entry. | `application/json`, [ErrorResponse](#errorresponse) |
+| 409 | The target is not in a state that allows this action. | `application/json`, [ErrorResponse](#errorresponse) |
 | 422 | Refused. `code` says why; `reasons` lists gate failures. | `application/json`, [ErrorResponse](#errorresponse) |
 
 ### POST /admin/patterns/{community_id}/link
@@ -399,6 +424,17 @@ Unknown fields are refused.
 MinusPod's SEGMENT_CATEGORIES.
 
 Type: one of `sponsor`, `cross_promo`, `self_promo`, `interaction`, `intro`, `outro`, `recap`.
+
+### CorrectRequest
+
+The fields to change; one that is absent stays as it is. `sponsor: null` clears the sponsor.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `category` | [Category](#category) or null | no | The corrected category |
+| `sponsor` | string or null | no | The corrected sponsor name, under the submission rules. maximum length `60` |
+
+Unknown fields are refused.
 
 ### ErrorCode
 

@@ -1,0 +1,19 @@
+{
+  "status": 422,
+  "body": {
+    "code": "rejected",
+    "message": "The pattern failed 2 gates.",
+    "reasons": [
+      {
+        "code": "category_rule",
+        "field": "sponsor",
+        "message": "intro carries no sponsor"
+      },
+      {
+        "code": "category_rule",
+        "field": "tier",
+        "message": "intro is for the show tier only"
+      }
+    ]
+  }
+}

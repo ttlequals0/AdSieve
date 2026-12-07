@@ -77,9 +77,9 @@ reports it. `CONTRACT_VERSION` is semver for the client contract alone and moves
 on any change to `openapi.json` or the client fixtures. `ADMIN_CONTRACT_VERSION`
 is semver for the admin contract and moves on any change to `admin-openapi.json`
 or the admin fixtures; only the client version is reported and checked, so an
-admin change never pauses a client. Below 1.0 a client-breaking
-change bumps the contract minor, and every contract bump implies at least a
-server minor bump. `CHANGELOG.md` lists each release, and
+admin change never pauses a client. A contract minor bump is always
+additive at every major and a breaking change bumps the major. Every contract
+bump implies at least a server minor bump. `CHANGELOG.md` lists each release, and
 `scripts/publish_release.sh <version>` tags it from main.
 
 [Back to the README](../README.md)

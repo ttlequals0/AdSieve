@@ -20,7 +20,19 @@ from app.api.admin_auth import require_admin
 from app.api.deps import get_settings
 from app.core.database import Database, SqliteDatabase, get_db
 from app.main import app
-from app.models import ad_scopes, admin, common, health, patterns, shows, sync, votes
+from app.models import (
+    ad_scopes,
+    admin,
+    common,
+    health,
+    patterns,
+    quota,
+    shows,
+    sponsors,
+    stats,
+    sync,
+    votes,
+)
 from app.models.common import ADMIN_CONTRACT_VERSION, CONTRACT_VERSION, ErrorCode, ErrorResponse
 from tests.script_loader import load_script
 from tests.write_helpers import SETTINGS
@@ -33,7 +45,19 @@ ADMIN_INDEX = json.loads((FIXTURES / "admin-index.json").read_text(encoding="asc
 ENTRIES: list[dict[str, Any]] = INDEX["fixtures"] + ADMIN_INDEX["fixtures"]
 MODELS = {
     name: obj
-    for module in (admin, ad_scopes, common, health, patterns, shows, sync, votes)
+    for module in (
+        admin,
+        ad_scopes,
+        common,
+        health,
+        patterns,
+        quota,
+        shows,
+        sponsors,
+        stats,
+        sync,
+        votes,
+    )
     for name, obj in vars(module).items()
     if isinstance(obj, type) and issubclass(obj, BaseModel)
 }
@@ -110,8 +134,9 @@ def test_contract_versions_agree() -> None:
 
 
 def test_every_route_is_in_exactly_one_document() -> None:
-    client, admin = operation_ids(read_document("openapi.json")), operation_ids(
-        read_document("admin-openapi.json")
+    client, admin = (
+        operation_ids(read_document("openapi.json")),
+        operation_ids(read_document("admin-openapi.json")),
     )
     assert client and admin
     assert not set(client) & set(admin)

@@ -12,7 +12,7 @@ its own version, so an admin change never moves the version a client pins.
 |---|---|
 | `openapi.json` | The client document: every route the admin router does not guard, generated from the app. Do not edit by hand |
 | `admin-openapi.json` | The admin document: every route the admin router guards, generated from the app. Do not edit by hand |
-| `fixtures/index.json` | One entry per client route, method and status, with the request and response file names |
+| `fixtures/index.json` | One entry per client route, method and status, with the request and response file names. An entry may add `clock_relative` (the body holds dates taken from the clock) and `volatile` (body fields that change with the release or environment); a replay reads both |
 | `fixtures/admin-index.json` | The same for the admin routes |
 | `fixtures/<operation_id>/` | The request and response files, for both documents |
 
@@ -61,9 +61,12 @@ fields it does not know.
 `GET /health` and `GET /health/ready` return `version` (the server version) and
 `contract_version`, the version of the client document. They report no admin version, and
 no client checks one. A client reads `/health` once at the start of a sync and
-compares `contract_version` with the one it pinned. When the major and minor
-numbers differ, it keeps reading but pauses submissions and votes and says
-why. A failed read, or an answer without `contract_version` (a server older
+compares `contract_version` with the one it pinned. It keeps reading but pauses
+submissions and votes, and says why, when the server's major differs from the
+pinned major or the server's minor is lower than the pinned minor. A server
+with the same major and an equal or newer minor is compatible. Older MinusPod
+releases compare the minor exactly, so they pause on any minor bump until they
+update. A failed read, or an answer without `contract_version` (a server older
 than 0.2.0), counts as unknown and pauses nothing.
 
 `/health/ready` answers 200 with `status: ready`, or 503 with the same body
@@ -72,7 +75,8 @@ shape and `status: not_ready` when the database does not answer.
 ## Conventions
 
 - Writes carry the private instance ID in the `X-Instance-ID` header, 64
-  lowercase hex characters. Reads carry none.
+  lowercase hex characters. Reads carry none, except `GET /v1/quota`, which
+  identifies the caller the way a write does and counts nothing.
 - A language tag is accepted in MinusPod's shape (`en`, `yue`, `pt-BR`). The
   server stores and returns the lowercased primary subtag.
 - A write also needs the `CF-Connecting-IP` header, which Cloudflare sets. The
@@ -106,6 +110,9 @@ For either document:
 - Major: a removed or renamed route or field, a new required request field, a
   changed meaning.
 
+Patch, minor and major mean what the list above says at every version, including below 1.0.0. A minor bump is always additive, and any breaking change bumps the major, so the first breaking change to the client contract makes it 1.0.0.
+
+Current versions: client contract 0.17.0 adds `GET /v1/sponsors`, `GET /v1/stats` and `GET /v1/quota`. Clients that accept newer minors keep writing. Older MinusPod releases pause submissions and votes until they update. Deploy the server only after a MinusPod release with the new rule is available. Admin contract 0.4.0 adds `POST /admin/patterns/{community_id}/correct`; no client checks it.
+
 Moving a route from one document to the other, with no change a client can see,
-is a patch of the client document. While a version is below 1.0.0 the minor
-number may carry breaking changes.
+is a patch of the client document.

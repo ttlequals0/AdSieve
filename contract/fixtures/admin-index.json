@@ -1,5 +1,5 @@
 {
-  "admin_contract_version": "0.3.0",
+  "admin_contract_version": "0.4.0",
   "fixtures": [
     {
       "operation_id": "admin_list_patterns",
@@ -570,6 +570,76 @@
       "request_kind": "valid",
       "request": "admin_link_pattern/200_duplicate_remove.request.json",
       "response": "admin_link_pattern/200_duplicate_remove.response.json"
+    },
+    {
+      "operation_id": "admin_correct_pattern",
+      "method": "POST",
+      "route": "/admin/patterns/{community_id}/correct",
+      "status": 200,
+      "name": "category",
+      "request": "admin_correct_pattern/200_category.request.json",
+      "response": "admin_correct_pattern/200_category.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "admin_correct_pattern",
+      "method": "POST",
+      "route": "/admin/patterns/{community_id}/correct",
+      "status": 200,
+      "name": "sponsor",
+      "request": "admin_correct_pattern/200_sponsor.request.json",
+      "response": "admin_correct_pattern/200_sponsor.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "admin_correct_pattern",
+      "method": "POST",
+      "route": "/admin/patterns/{community_id}/correct",
+      "status": 401,
+      "name": "no_token",
+      "request": "admin_correct_pattern/401_no_token.request.json",
+      "response": "admin_correct_pattern/401_no_token.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "admin_correct_pattern",
+      "method": "POST",
+      "route": "/admin/patterns/{community_id}/correct",
+      "status": 404,
+      "name": "unknown",
+      "request": "admin_correct_pattern/404_unknown.request.json",
+      "response": "admin_correct_pattern/404_unknown.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "admin_correct_pattern",
+      "method": "POST",
+      "route": "/admin/patterns/{community_id}/correct",
+      "status": 409,
+      "name": "holds_text",
+      "request": "admin_correct_pattern/409_holds_text.request.json",
+      "response": "admin_correct_pattern/409_holds_text.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "admin_correct_pattern",
+      "method": "POST",
+      "route": "/admin/patterns/{community_id}/correct",
+      "status": 422,
+      "name": "show_only_category",
+      "request": "admin_correct_pattern/422_show_only_category.request.json",
+      "response": "admin_correct_pattern/422_show_only_category.response.json",
+      "request_kind": "valid"
+    },
+    {
+      "operation_id": "admin_correct_pattern",
+      "method": "POST",
+      "route": "/admin/patterns/{community_id}/correct",
+      "status": 422,
+      "name": "nothing_to_change",
+      "request": "admin_correct_pattern/422_nothing_to_change.request.json",
+      "response": "admin_correct_pattern/422_nothing_to_change.response.json",
+      "request_kind": "invalid"
     }
   ]
 }

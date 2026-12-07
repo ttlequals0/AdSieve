@@ -5,9 +5,13 @@ per request, no pydantic model per row (see tests/test_read_routes.py for the pl
 
 import json
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any
 
 from app.core.database import Database, Row
+from app.models.common import Category, Tier
+from app.services import gates
+from app.utils.clock import iso
 
 # The public pattern fields in wire order; the JSON ones are stored as text.
 PATTERN_FIELDS = (
@@ -65,9 +69,18 @@ def _page_sql(condition: str) -> str:
     )
 
 
+# Active: not removed, hidden or taken down; a shadowbanned writer's rows are stored hidden.
+ACTIVE_SQL = "p.status = 'active'"
+# What a client can see in the feed: active and not show-tier, which is never logged.
+VISIBLE_SQL = f"{ACTIVE_SQL} AND p.tier <> 'show'"
+# A real sponsor row: a cross or self promo names a show or network.
+SPONSOR_ROW_SQL = (
+    "(p.category IS NULL OR p.category = 'sponsor') AND p.sponsor_key <> '' "
+    "AND TRIM(COALESCE(p.sponsor, '')) <> ''"
+)
+
 # since = 0 is a full sync: active patterns only, no tombstones.
-# Show-tier rows are never logged; the tier filter is a second guard.
-CHANGES_FULL_SQL = _page_sql("c.op = 'upsert' AND p.status = 'active' AND p.tier <> 'show'")
+CHANGES_FULL_SQL = _page_sql(f"c.op = 'upsert' AND {VISIBLE_SQL}")
 CHANGES_DELTA_SQL = _page_sql("p.tier <> 'show' AND (c.op = 'remove' OR p.status = 'active')")
 
 # Per show, so a flood in one show cannot push another out of the bucket. An honest show holds a
@@ -105,6 +118,26 @@ AD_SCOPES_SQL = (
     "SELECT 'network', id, name, signatures, added_in, retired, position "
     "FROM ad_scope_networks WHERE status = 'published' "
     "ORDER BY 1, 7, 2"
+)
+
+
+# Hard bounds on one sponsor answer. At the cap the Python side took about 6 ms (native, 2,000 sponsors with 20 aliases).
+SPONSORS_MAX = 2000
+SPONSOR_ALIASES_MAX = 20
+
+# One statement: a row per (sponsor key, spelling) with the key's sorted alias list, over the first
+# SPONSORS_MAX keys. The key is NOT NULL and '' when a pattern has no sponsor.
+SPONSORS_SQL = (
+    "WITH v AS MATERIALIZED (SELECT p.sponsor_key, p.sponsor, p.sponsor_aliases, p.created_at FROM patterns p "  # noqa: S608 - interpolates fixed constants only, never input
+    f"WHERE {VISIBLE_SQL} AND {SPONSOR_ROW_SQL}), "
+    "k AS MATERIALIZED (SELECT sponsor_key FROM v GROUP BY sponsor_key ORDER BY sponsor_key LIMIT ?1), "
+    "sp AS (SELECT sponsor_key, sponsor, COUNT(*) AS n, MIN(created_at) AS first FROM v "
+    "WHERE sponsor_key IN (SELECT sponsor_key FROM k) GROUP BY sponsor_key, sponsor), "
+    "al AS (SELECT sponsor_key, json_group_array(value) AS aliases FROM (SELECT DISTINCT v.sponsor_key, "
+    "j.value AS value FROM v, json_each(v.sponsor_aliases) j WHERE v.sponsor_key IN (SELECT sponsor_key FROM k) "
+    "AND j.type = 'text' ORDER BY 1, 2) GROUP BY sponsor_key) "
+    "SELECT sp.sponsor_key AS key, sp.sponsor AS name, sp.n AS n, sp.first AS first, "
+    "COALESCE(al.aliases, '[]') AS aliases FROM sp LEFT JOIN al USING (sponsor_key)"
 )
 
 
@@ -177,4 +210,83 @@ async def get_ad_scopes(db: Database) -> dict[str, Any]:
         "published_at": meta.get("ad_scopes_published_at", "1970-01-01T00:00:00Z"),
         "ad_platforms": lists["ad_platform"],
         "networks": lists["network"],
+    }
+
+
+async def get_sponsors(db: Database) -> dict[str, Any]:
+    """One statement: every sponsor with a visible pattern, by display name, case-insensitively."""
+    spellings: dict[str, list[tuple[int, str, str]]] = {}
+    aliases: dict[str, str] = {}
+    for row in await db.fetch_all(SPONSORS_SQL, [SPONSORS_MAX]):
+        spellings.setdefault(row["key"], []).append((row["n"], row["first"], row["name"]))
+        aliases[row["key"]] = row["aliases"]
+    sponsors: list[dict[str, Any]] = []
+    for key, found in spellings.items():
+        # Most patterns first, then the earliest, then the text, so the pick never depends on row order.
+        name = min(found, key=lambda s: (-s[0], s[1], s[2]))[2]
+        listed = next((seed for _, _, v in found if (seed := gates.seed_spelling(v))), None)
+        sponsors.append(
+            {
+                "name": listed or name,
+                "aliases": sorted(json.loads(aliases[key]))[:SPONSOR_ALIASES_MAX],
+                "patterns": sum(s[0] for s in found),
+                "seed": listed is not None,
+            }
+        )
+    folded = {s["name"]: s["name"].lower() for s in sponsors}
+    sponsors.sort(key=lambda s: (folded[s["name"]], s["name"]))
+    return {"sponsors": sponsors}
+
+
+STATS_DAYS = 7
+_FEED_TIERS = [t for t in Tier if t != Tier.show]
+_FEED = "p.tier <> 'show'"
+
+# ?1 to ?7 the seven UTC dates. One pass over the active patterns; each figure picks its rows in its aggregate.
+# The feed figures skip show-tier rows; shows and contributors cover every tier.
+# The seed id is read once, as an uncorrelated scalar subquery.
+_STATS_COLUMNS = [
+    f"COALESCE(SUM({_FEED}), 0) AS total",
+    *(f"COALESCE(SUM(p.tier = '{t}'), 0) AS tier_{t}" for t in _FEED_TIERS),
+    *(
+        f"COALESCE(SUM({_FEED} AND COALESCE(p.category, 'sponsor') = '{c}'), 0) AS category_{c}"
+        for c in Category
+    ),
+    f"COUNT(DISTINCT CASE WHEN {_FEED} AND {SPONSOR_ROW_SQL} THEN p.sponsor_key END) AS sponsors",
+    "COUNT(DISTINCT CASE WHEN p.tier = 'show' THEN p.show_hash END) AS shows",
+    "COUNT(DISTINCT CASE WHEN p.submitter_id <> COALESCE("
+    "(SELECT public_id FROM submitters WHERE role = 'seed'), '') THEN p.submitter_id END) AS contributors",
+    *(
+        f"COALESCE(SUM({_FEED} AND SUBSTR(p.created_at, 1, 10) = ?{n}), 0) AS day_{n}"
+        for n in range(1, STATS_DAYS + 1)
+    ),
+]
+STATS_SQL = f"SELECT {', '.join(_STATS_COLUMNS)} FROM patterns p WHERE {ACTIVE_SQL}"  # noqa: S608 - interpolates fixed constants only, never input
+# The head of the change log does not read patterns.
+STATS_HEAD_SQL = (
+    "SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'changes'), 0) AS head, "
+    "(SELECT changed_at FROM changes ORDER BY seq DESC LIMIT 1) AS head_at"
+)
+
+
+async def get_stats(
+    db: Database, now: datetime, version: str, contract_version: str
+) -> dict[str, Any]:
+    """Network totals, from two statements: the patterns (feed figures, shows, contributors) and the log head."""
+    days = [iso(now - timedelta(days=n))[:10] for n in range(STATS_DAYS - 1, -1, -1)]
+    totals = (await db.fetch_all(STATS_SQL, days))[0]
+    head = (await db.fetch_all(STATS_HEAD_SQL))[0]
+    return {
+        "patterns": int(totals["total"]),
+        "by_tier": {t.value: int(totals[f"tier_{t}"]) for t in _FEED_TIERS},
+        "by_category": {c.value: int(totals[f"category_{c}"]) for c in Category},
+        "sponsors": int(totals["sponsors"]),
+        "shows": int(totals["shows"]),
+        "contributors": int(totals["contributors"]),
+        "added_per_day": [
+            {"date": day, "patterns": int(totals[f"day_{n}"])} for n, day in enumerate(days, 1)
+        ],
+        "latest_change": {"seq": int(head["head"]), "at": head["head_at"]},
+        "version": version,
+        "contract_version": contract_version,
     }

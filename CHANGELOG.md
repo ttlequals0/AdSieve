@@ -4,6 +4,20 @@ All notable changes to the server are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The API contract
 has its own version, in `contract/README.md`.
 
+## [0.6.0] - Unreleased
+
+### Added
+
+- `GET /v1/sponsors` lists the sponsors that have a pattern a client can sync, so an instance can treat a sponsor another contributor already got accepted as known. Each entry has the display name (the seed list's spelling when the name is on it), up to 20 aliases, a pattern count and a `seed` flag. It returns at most 2,000 sponsors and is cached for 300 s.
+- `GET /v1/stats` returns network totals: patterns by tier and category, sponsors, shows with an active show-tier pattern, contributors, patterns added per day over the last 7 days, the change log head and the versions. Contributors are the distinct submitters with at least one active pattern, show tier included and the seed import excluded. It is cached for 300 s and carries no submitter ID, address or instance figure.
+- `GET /v1/quota` shows a caller how many submissions, votes and attempts it has left today, per submitter and per IP hash, and when the counters reset at UTC midnight. It counts nothing, stores nothing and is never cached.
+- `POST /admin/patterns/{community_id}/correct` fixes the sponsor or category of a published pattern under the submission rules. Syncing instances receive the change. It refuses a hidden or removed pattern, a sponsor change on a linked pattern, and a sponsor that makes the text a duplicate of another pattern. It does not rewrite the spelling to the seed list and a lock does not block it.
+
+### Changed
+
+- The client contract is 0.17.0 and the admin contract is 0.4.0. An instance on an older MinusPod release that compares the minor exactly keeps receiving patterns but pauses votes and submissions until it upgrades.
+- Contract versioning rule: a minor bump is always additive at every major, including below 1.0, and any breaking change bumps the major, so the first breaking change to the client contract makes it 1.0.0. A MinusPod client pauses writes only when the server's major differs or its minor is lower than the pinned one.
+
 ## [0.5.1] - 2026-12-06
 
 ### Fixed

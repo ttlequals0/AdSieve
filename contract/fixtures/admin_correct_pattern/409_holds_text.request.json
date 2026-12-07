@@ -1,0 +1,12 @@
+{
+  "headers": {
+    "Authorization": "Bearer example-admin-token-0123456789abcdef"
+  },
+  "path_params": {
+    "community_id": "4a91d2f6-0c58-4b7e-8e13-6f2a9c5d1b07"
+  },
+  "query": {},
+  "body": {
+    "sponsor": "Acme"
+  }
+}

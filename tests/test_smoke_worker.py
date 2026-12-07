@@ -14,18 +14,25 @@ from tests.script_loader import load_script
 smoke = load_script("smoke_worker")
 
 GOOD = {
-    "/health": (200, {"status": "healthy", "version": "1.2.3", "contract_version": "0.9.0"}),
-    "/health/ready": (200, {"status": "ready", "database": "connected"}),
-    "/v1/changes?since=0&limit=1": (200, {"changes": []}),
-    "/admin/submitters": (401, {"code": "unauthorized"}),
+    ("/health", False): (
+        200,
+        {"status": "healthy", "version": "1.2.3", "contract_version": "0.9.0"},
+    ),
+    ("/health/ready", False): (200, {"status": "ready", "database": "connected"}),
+    ("/v1/changes?since=0&limit=1", False): (200, {"changes": []}),
+    ("/v1/sponsors", False): (200, {"sponsors": []}),
+    ("/v1/stats", False): (200, {"version": "1.2.3", "contract_version": "0.9.0"}),
+    ("/v1/quota", False): (400, {"code": "invalid_instance_id"}),
+    ("/v1/quota", True): (200, {"limits": [{}] * 5}),
+    ("/admin/submitters", False): (401, {"code": "unauthorized"}),
 }
 
 
-def client(**changes: object):  # type: ignore[no-untyped-def]
-    answers = {**GOOD, **changes}
+def client(changes: dict[tuple[str, bool], object] | None = None):  # type: ignore[no-untyped-def]
+    answers = {**GOOD, **(changes or {})}
 
     def get(path: str, headers: dict[str, str]) -> tuple[int, object]:
-        answer = answers[path]
+        answer = answers[(path, "X-Instance-ID" in headers)]
         if isinstance(answer, Exception):
             raise answer
         return answer  # type: ignore[return-value]
@@ -39,9 +46,9 @@ def test_a_healthy_worker_passes() -> None:
 
 def test_the_incident_500_fails_every_route_and_names_the_status() -> None:
     broken = dict.fromkeys(GOOD, (500, None))
-    failures = smoke.check_routes(client(**broken), "1.2.3", "0.9.0")
+    failures = smoke.check_routes(client(broken), "1.2.3", "0.9.0")
     assert "GET /health: status 500, expected 200" in failures
-    assert len(failures) == 4
+    assert len(failures) == len(GOOD)
 
 
 def test_a_wrong_version_or_contract_version_fails() -> None:
@@ -49,20 +56,30 @@ def test_a_wrong_version_or_contract_version_fails() -> None:
     assert smoke.check_routes(client(), "1.2.3", "0.9.1")
 
 
+def test_quota_without_the_instance_header_must_name_the_error() -> None:
+    wrong = {("/v1/quota", False): (400, {"code": "unavailable"})}
+    assert smoke.check_routes(client(wrong), "1.2.3", "0.9.0")
+
+
+def test_stats_at_another_version_fails() -> None:
+    stale = {("/v1/stats", False): (200, {"version": "1.2.2", "contract_version": "0.9.0"})}
+    assert smoke.check_routes(client(stale), "1.2.3", "0.9.0")
+
+
 def test_an_unready_database_fails() -> None:
-    bad = {"/health/ready": (200, {"status": "ready", "database": "disconnected"})}
-    assert smoke.check_routes(client(**bad), "1.2.3", "0.9.0")
+    bad = {("/health/ready", False): (200, {"status": "ready", "database": "disconnected"})}
+    assert smoke.check_routes(client(bad), "1.2.3", "0.9.0")
 
 
 def test_an_admin_route_answering_200_without_a_token_fails() -> None:
-    open_admin = {"/admin/submitters": (200, {"submitters": []})}
-    failures = smoke.check_routes(client(**open_admin), "1.2.3", "0.9.0")
+    open_admin = {("/admin/submitters", False): (200, {"submitters": []})}
+    failures = smoke.check_routes(client(open_admin), "1.2.3", "0.9.0")
     assert failures == ["GET /admin/submitters: status 200, expected 401"]
 
 
 def test_a_connection_error_is_a_failure_not_a_crash() -> None:
-    down = {"/health": ConnectionResetError("reset")}
-    failures = smoke.check_routes(client(**down), "1.2.3", "0.9.0")
+    down = {("/health", False): ConnectionResetError("reset")}
+    failures = smoke.check_routes(client(down), "1.2.3", "0.9.0")
     assert failures == ["GET /health: ConnectionResetError: reset"]
 
 
