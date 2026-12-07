@@ -2,11 +2,15 @@
 GET /v1/stats: totals over the sync feed only, and nothing about people.
 """
 
+from typing import Any
+
+import pytest
 from httpx import AsyncClient
 
 from app.core.database import SqliteDatabase
+from app.models.admin import ShadowbanRequest
 from app.models.common import CONTRACT_VERSION
-from app.services import catalog
+from app.services import catalog, shadowban
 from app.version import __version__
 from tests import seed_helpers as seed
 from tests.seeders import seed_stats
@@ -21,7 +25,7 @@ async def test_an_empty_catalog_has_zero_totals(migrated_client: AsyncClient) ->
         response.status_code == 200 and response.headers["cache-control"] == "public, max-age=300"
     )
     assert body["patterns"] == 0 and body["sponsors"] == 0 and body["shows"] == 0
-    assert body["contributors"] == 0
+    assert body["contributors"] == 0 and body["active_users"] == 0
     assert body["latest_change"] == {"seq": 0, "at": None}
     assert [d["date"] for d in body["added_per_day"]][-1] == "2026-11-30"
     assert (body["version"], body["contract_version"]) == (__version__, CONTRACT_VERSION)
@@ -112,3 +116,99 @@ async def test_the_sponsor_total_equals_the_sponsor_list_below_its_cap(
     listed = (await migrated_client.get("/v1/sponsors")).json()["sponsors"]
     assert len(listed) < catalog.SPONSORS_MAX
     assert (await migrated_client.get("/v1/stats")).json()["sponsors"] == len(listed)
+
+
+async def _totals(client: AsyncClient) -> tuple[int, int]:
+    body = (await client.get("/v1/stats")).json()
+    return body["active_users"], body["contributors"]
+
+
+async def _vote(db: SqliteDatabase, target: int, submitter: str, **kwargs: Any) -> None:
+    await seed.put_vote(
+        db, seed.build_pattern(target)["community_id"], seed.sha(submitter), **kwargs
+    )
+
+
+# One submitter "x" with the given pattern statuses and vote kwargs, next to an unrelated active "a".
+SHAPES = [
+    ("submit only", ["active"], [], 2, 2),
+    ("vote only", [], [{}], 2, 1),
+    ("submit and vote, counted once", ["active", "active"], [{}, {"value": "down"}], 2, 2),
+    ("hidden pattern only", ["hidden"], [], 1, 1),
+    ("removed pattern only", ["removed"], [], 2, 1),
+    ("archived pattern only", ["archived"], [], 2, 1),
+    ("hidden vote only", [], [{"hidden": 1}], 1, 1),
+    ("void vote only", [], [{"void": 1, "value": "down"}], 2, 1),
+    ("hidden pattern and visible vote", ["hidden"], [{}], 2, 1),
+]
+
+
+@pytest.mark.parametrize(
+    ("statuses", "votes", "active", "contributors"),
+    [s[1:] for s in SHAPES],
+    ids=[s[0] for s in SHAPES],
+)
+async def test_active_users_and_contributors_by_shape(
+    migrated_client: AsyncClient,
+    migrated_db: SqliteDatabase,
+    statuses: list[str],
+    votes: list[dict[str, Any]],
+    active: int,
+    contributors: int,
+) -> None:
+    await _add(migrated_db, 1, "a")
+    await _add(migrated_db, 2, "a")
+    for n, status in enumerate(statuses, start=10):
+        await _add(migrated_db, n, "x", status=status)
+    for target, kwargs in enumerate(votes, start=1):  # one vote per (pattern, submitter)
+        await _vote(migrated_db, target, "x", **kwargs)
+    assert await _totals(migrated_client) == (active, contributors)
+
+
+async def test_the_seed_importer_is_not_an_active_user(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    await seed.put_pattern(migrated_db, seed.build_pattern(1))
+    await seed.put_vote(migrated_db, seed.build_pattern(1)["community_id"], seed.SEED_SUBMITTER)
+    assert await _totals(migrated_client) == (0, 0)
+
+
+async def test_a_shadowbanned_submitter_with_earlier_patterns_still_counts(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    await _add(migrated_db, 1, "a")
+    await migrated_db.execute("UPDATE submitters SET shadowbanned = 1")
+    assert await _totals(migrated_client) == (1, 1)
+
+
+async def _purge(db: SqliteDatabase, submitter: str) -> None:
+    request = ShadowbanRequest(banned=True, purge=True)
+    await shadowban.apply(db, "submitter_id", seed.sha(submitter), request, seed.NOW)
+
+
+async def test_a_ban_with_purge_lowers_the_totals_only_for_a_submitter_with_nothing_else(
+    migrated_client: AsyncClient, migrated_db: SqliteDatabase
+) -> None:
+    await _add(migrated_db, 1, "a")
+    await _add(migrated_db, 2, "only-active")
+    await _add(migrated_db, 3, "with-removed")
+    await _add(migrated_db, 4, "with-removed", status="removed")
+    await _add(migrated_db, 5, "with-vote")
+    await _vote(migrated_db, 1, "with-vote")
+    assert await _totals(migrated_client) == (4, 4)
+    for name in ("only-active", "with-removed", "with-vote"):
+        await _purge(migrated_db, name)
+    # "only-active" leaves both; the others keep active_users and leave contributors.
+    assert await _totals(migrated_client) == (3, 1)
+
+
+async def test_the_active_user_query_uses_the_visible_vote_index_and_scans_no_table(
+    migrated_db: SqliteDatabase,
+) -> None:
+    # Guards against a table scan in sqlite; it does not prove the plan D1 picks.
+    plan = [
+        r["detail"]
+        for r in await migrated_db.fetch_all("EXPLAIN QUERY PLAN " + catalog.STATS_HEAD_SQL)
+    ]
+    assert any("idx_votes_submitter_visible" in line for line in plan)
+    assert not [line for line in plan if line.startswith(("SCAN v", "SCAN p"))]

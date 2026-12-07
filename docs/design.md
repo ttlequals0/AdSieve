@@ -1014,10 +1014,11 @@ Migrations are plain SQL in `migrations/`, applied in name order:
 | `0007_seed_scopes_published_at.sql` | Replaces the epoch placeholder in `ad_scopes_published_at` with the seed publish date, 2026-12-02; an admin-set time stays |
 | `0008_pattern_variant_overflow.sql` | Adds `pattern_variant_overflow`, where the variant cap repair saves the original list before it caps a row |
 | `0009_submitters_shadowbanned_index.sql` | Adds an index on `submitters (shadowbanned, public_id)` so `GET /admin/submitters?shadowbanned=` reads only the matching rows |
+| `0010_votes_visible_submitter_index.sql` | Adds a partial index on `votes (submitter_id) WHERE hidden = 0` so the `active_users` count reads the vote probe from the index alone |
 
 `tests/schema_snapshot.json` pins the schema these files produce, for a fresh
 database and for one at 0003 holding the seed patterns, and a test fails when
-either differs. The deployed database is at 0008, and 0009 applies on the next deploy. Only databases using the discarded development
+either differs. Migration 0009 shipped with 0.4.0 and 0010 with 0.7.0, and a deploy applies any migration not yet applied. Only databases using the discarded development
 migrations need recreation; the current 0005 schema upgrades in place.
 
 ## Decision: pattern data, mirror and backup
@@ -1217,7 +1218,7 @@ into work items in the companion document for the MinusPod app.
    review in Pattern Cleanup.
 3. **Server.** Starts with deploying the skeleton to measure CPU time on the
    free tier (the skeleton is deployed; the CPU measurement has not been made). An API contract with request and response fixtures comes next, and both
-   repositories test against it (built: `contract/`, client version 0.17.0, admin version 0.4.0). The server is then built as one piece, with
+   repositories test against it (built: `contract/`, client version 0.18.0, admin version 0.4.0). The server is then built as one piece, with
    moderation from the first day:
    - database and seed import, with language fixed offline (built)
    - sync, ad scopes and show lookup (built)
@@ -1465,9 +1466,10 @@ pattern is for one show, one network, one ad platform, or every show.
 
 - `GET /v1/stats` counts only what the feed exposes: patterns by tier and category, sponsors, patterns added per day over 7 UTC days, the change log head and the versions. It publishes no submitter ID, address, instance, shadowban, strike, removed or hidden figure.
 - It publishes one aggregate contributor total, `contributors`: distinct submitters with at least one active pattern, in the feed tiers or the show tier. The identity decision keeps only hashed IDs and does not forbid a count of them. It is acceptable because it is a single number with no per-submitter data: no ID and no per-submitter pattern count. The reserved seed submitter that owns the imported patterns is excluded, so the figure counts people who submitted, not the import. A submitter counts only through active patterns, so removed, hidden and taken-down patterns add nobody, and neither do a shadowbanned writer's rows, which are stored hidden.
-- Caveat: on a small network the total is small. It then reveals only how many instances contribute, which is the same level of detail as the patterns total, and it identifies no one.
+- It also publishes `active_users`: distinct submitters that have taken part, counted once each. A submitter counts once it has a pattern in any status but `hidden` or a vote not stored hidden, ever. Removed and archived patterns count, because the instance did take part. The reserved seed submitter is excluded. The rule is acceptable on the same grounds as `contributors`: one aggregate, no per-submitter data, and the seed excluded. A shadowban alone leaves both totals unchanged, because the banned writer's later patterns and votes are stored hidden and never count, and the query never reads a submitter's standing. A ban with `purge` hides the submitter's active patterns, so `contributors` falls, and `active_users` falls too unless the submitter has a removed or archived pattern or an earlier vote. A fall in `active_users` is therefore a public trace that a purge happened, though it names no submitter. The query is not changed to hide that trace, because counting purged rows would count the banned writer. "Ever" has two limits: hidden rows are deleted after the retention period, and withdrawing a vote deletes it.
+- Caveat: on a small network the total is small. It then reveals only how many submitters contribute, which is the same level of detail as the patterns total, and it identifies no one.
 - Cached 300 s, as the other full reads. A network total needs no minute freshness, and the longer lifetime cuts the rows read per day about fivefold against 60 s. The design set no lifetime.
-- CPU: measured once on the same synthetic catalog in native Python, the route took 2.58 ms, one pass over the active patterns. The same caveats apply: native Python is a floor, Workers Python is slower, D1 query time is not billed as CPU, and the 300 s edge cache keeps most requests off this path.
+- CPU: measured once on the same synthetic catalog in native Python, the route took 2.58 ms, one pass over the active patterns. `active_users` adds one probe per submitter into the submitter and vote indexes. Migration 0010 adds the partial index `idx_votes_submitter_visible` on `votes (submitter_id) WHERE hidden = 0`, so the vote probe is a covering index search. Over 5,000 submitters, 20,000 patterns and 20,000 votes the statement took about 2.9 ms before the index and 2.0 ms after. The hidden-only worst case has 2,000 submitters with 5 hidden patterns and 20 hidden votes each, and one with 5,000 of each. There it took about 16 ms before and 1.1 ms after. What remains is the pattern probe, which reads every index entry of a submitter that holds only hidden patterns, a number the 90-day retention purge bounds. The index costs one more entry per visible vote, and none for a vote stored hidden. The whole route took about 34 ms on the first catalog, most of it the pass over the active patterns. These are native sqlite floor values, not Worker CPU. The same caveats apply. Native Python is a floor, Workers Python is slower, D1 query time is not billed as CPU, and the 300 s edge cache keeps most requests off this path.
 - The response includes `shows`, one count of shows with at least one active show-tier pattern. The ad scope rule bans only per-show data. Reason: a total helps operators and the health check and reveals nothing about any one show.
 
 ## Decision: quota and pattern correction

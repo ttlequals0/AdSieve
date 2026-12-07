@@ -161,12 +161,13 @@ then `uv run pywrangler deploy`.
 `GET /health` and `GET /health/ready` answer whether the Worker and the database are up. `GET /v1/stats` is the quick look at what the server holds, with no token:
 
 ```bash
-curl -sS "$ADSIEVE_URL/v1/stats" | jq '{patterns, sponsors, shows, contributors, latest_change, version}'
+curl -sS "$ADSIEVE_URL/v1/stats" | jq '{patterns, sponsors, shows, contributors, active_users, latest_change, version}'
 ```
 
 - `version` and `contract_version` confirm which build is live after a deploy.
 - `patterns`, `by_tier` and `by_category` are the totals clients can sync. A sudden drop can come from removals, a takedown or a ban with `purge`.
 - `contributors` is the number of distinct submitters with an active pattern, the seed import excluded. It falls when a ban with `purge` or a removal takes a submitter's last active pattern.
+- `active_users` is the number of distinct submitters that ever had a submission on record or cast a vote, the seed import excluded. Removals do not lower it. A hidden pattern or a vote stored hidden does not count. A ban with `purge` hides the submitter's active patterns, so `active_users` falls with `contributors`. It stays level when the submitter has a removed or archived pattern or an earlier vote. A fall is therefore a trace that a purge ran. Hidden rows are deleted after the retention period, and withdrawing a vote deletes it, so "ever" has those two limits.
 - `added_per_day` shows the last 7 UTC days, oldest first. A run of zeros on a busy network can mean submissions are failing or refused.
 - `latest_change.seq` and `at` are the head of the change log, the cursor a full sync ends on.
 - The answer is cached for 300 s, so a change shows within five minutes.

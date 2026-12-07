@@ -216,6 +216,15 @@
    "sql": "CREATE INDEX idx_votes_submitter ON votes (submitter_id, created_at)",
    "table": "votes",
    "unique": 0
+  },
+  "idx_votes_submitter_visible": {
+   "columns": [
+    "submitter_id"
+   ],
+   "partial": 1,
+   "sql": "CREATE INDEX idx_votes_submitter_visible ON votes (submitter_id) WHERE hidden = 0",
+   "table": "votes",
+   "unique": 0
   }
  },
  "settings": {

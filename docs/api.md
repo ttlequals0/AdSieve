@@ -13,7 +13,7 @@ The `/admin` routes are in [admin-api.md](admin-api.md). They are in a separate 
 | `GET /v1/shows/{prefix}` | Every show in a 4 character hash prefix with its patterns (200 per show, 2,000 per answer) |
 | `GET /v1/ad-scopes` | The published networks and ad platforms. Fetch again when `ad_scopes_version` moves |
 | `GET /v1/sponsors` | Sponsors with at least one pattern a client can sync, with aliases, a pattern count and whether the name is on the seed list. At most 2,000 sponsors, 20 aliases each. Public and cacheable (300 s), no instance ID |
-| `GET /v1/stats` | Network totals: patterns by tier and category, sponsors, shows, contributors, patterns added per day for 7 days, the change log head and the versions. Public and cacheable (300 s), no instance ID |
+| `GET /v1/stats` | Network totals: patterns by tier and category, sponsors, shows, contributors, active users, patterns added per day for 7 days, the change log head and the versions. Public and cacheable (300 s), no instance ID |
 | `GET /v1/quota` | This caller's daily caps, use and room left for submissions, votes and attempts, and the UTC reset time. Reads only, counts nothing, never cached. Carries the instance ID like a write |
 | `POST /v1/patterns` | Submit one pattern: 201 created or variant, 200 duplicate, 422 `rejected` with one reason per failed gate |
 | `POST /v1/patterns/{community_id}/vote` | Cast, change or undo a vote. The answer is the same whether or not a downvote counted |
@@ -49,13 +49,14 @@ Writes carry the private instance ID in the `X-Instance-ID` header. The conventi
 | `sponsors` | Distinct sponsors, counted as `GET /v1/sponsors` groups them, but without its 2,000 cap, so above 2,000 sponsors this total is larger than the list |
 | `shows` | One total: shows with at least one active show-tier pattern. No show name, hash or per-show count is published |
 | `contributors` | One total: distinct submitters with at least one active pattern, show tier included. The reserved seed submitter is not counted, and a submitter whose patterns are all removed or hidden is not either. No ID or per-submitter count is published |
+| `active_users` | One total: distinct submitters that have taken part, each counted once. A submitter counts once it has a pattern in any status but `hidden` (removed and archived ones count) or a vote not stored hidden, ever. The reserved seed submitter is not counted. A shadowbanned writer's later writes are stored hidden and add nobody, and a ban with purge can lower the total. No ID or per-submitter count is published |
 | `added_per_day` | The last 7 UTC days, oldest first and today last, each with `date` and the visible patterns created that day |
 | `latest_change` | `seq`, the head of the change log (the cursor a full sync ends on, 0 when empty), and `at`, when that change was logged (`null` when empty) |
 | `version`, `contract_version` | Server version and client contract version, as `/health` reports them |
 
 - Cached 300 s (`Cache-Control: public, max-age=300`). A write shows within that time.
 - `added_per_day` counts patterns still visible, so a pattern removed later no longer appears in the day it was created.
-- No submitter ID, instance, address, shadowban, strike, removed or hidden figure is returned; `contributors` is the one aggregate about submitters. See [privacy.md](privacy.md#what-the-public-read-routes-expose).
+- No submitter ID, instance, address, shadowban, strike, removed or hidden figure is returned; `contributors` and `active_users` are the only aggregates about submitters. See [privacy.md](privacy.md#what-the-public-read-routes-expose).
 
 ## Quota
 

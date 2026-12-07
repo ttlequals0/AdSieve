@@ -79,6 +79,12 @@ async def put_show(db: SqliteDatabase, show_hash: str) -> None:
     )
 
 
+async def _ensure_submitter(db: SqliteDatabase, public_id: str) -> None:
+    await db.execute(
+        "INSERT OR IGNORE INTO submitters (public_id, first_seen) VALUES (?, ?)", [public_id, NOW]
+    )
+
+
 async def put_pattern(
     db: SqliteDatabase,
     pattern: dict[str, Any],
@@ -89,9 +95,7 @@ async def put_pattern(
     submitter: str = SEED_SUBMITTER,
 ) -> None:
     """Insert one contract-shaped pattern (any scope row it needs must exist)."""
-    await db.execute(
-        "INSERT OR IGNORE INTO submitters (public_id, first_seen) VALUES (?, ?)", [submitter, NOW]
-    )
+    await _ensure_submitter(db, submitter)
     sponsor = pattern["sponsor"]
     await db.execute(
         "INSERT INTO patterns (community_id, text_template, intro_variants, outro_variants, "
@@ -124,6 +128,24 @@ async def put_pattern(
             pattern["upvotes"],
             sha("other:" + pattern["community_id"]),
         ],
+    )
+
+
+async def put_vote(
+    db: SqliteDatabase,
+    community_id: str,
+    submitter: str,
+    *,
+    value: str = "up",
+    hidden: int = 0,
+    void: int = 0,
+) -> None:
+    """Insert one vote, and its submitter row when it is new."""
+    await _ensure_submitter(db, submitter)
+    await db.execute(
+        "INSERT INTO votes (community_id, submitter_id, ip_hash, value, hidden, void, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [community_id, submitter, sha("ip:" + submitter), value, hidden, void, NOW],
     )
 
 

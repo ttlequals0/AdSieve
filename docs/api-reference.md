@@ -1,6 +1,6 @@
 # API reference
 
-Contract version: `0.17.0`. Community pattern server for MinusPod.
+Contract version: `0.18.0`. Community pattern server for MinusPod.
 
 Generated from [contract/openapi.json](../contract/openapi.json) by `scripts/generate_api_reference.py`. Do not edit by hand.
 
@@ -460,6 +460,7 @@ Unknown fields are refused.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `active_users` | integer | yes | Submitters that have taken part, each counted once: one with a pattern in any status but hidden or a vote not stored hidden, ever. The seed import is not counted. minimum `0` |
 | `added_per_day` | array of [DayCount](#daycount) | yes | The last 7 UTC days, oldest first, today last |
 | `by_category` | map of string to integer | yes | A missing category counts as sponsor |
 | `by_tier` | map of string to integer | yes | The sync feed's tiers; the show tier is not in the feed |

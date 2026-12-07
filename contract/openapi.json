@@ -1020,6 +1020,12 @@
       "StatsResponse": {
         "additionalProperties": false,
         "properties": {
+          "active_users": {
+            "description": "Submitters that have taken part, each counted once: one with a pattern in any status but hidden or a vote not stored hidden, ever. The seed import is not counted.",
+            "minimum": 0.0,
+            "title": "Active Users",
+            "type": "integer"
+          },
           "added_per_day": {
             "description": "The last 7 UTC days, oldest first, today last.",
             "items": {
@@ -1095,6 +1101,7 @@
           "sponsors",
           "shows",
           "contributors",
+          "active_users",
           "added_per_day",
           "latest_change",
           "version",
@@ -1297,7 +1304,7 @@
   "info": {
     "description": "Community pattern server for MinusPod",
     "title": "AdSieve",
-    "version": "0.17.0"
+    "version": "0.18.0"
   },
   "openapi": "3.1.0",
   "paths": {

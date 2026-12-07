@@ -118,6 +118,8 @@ async def seed_stats(db: SqliteDatabase) -> None:
             await seed.put_change(
                 db, n, "remove" if status == "removed" else "upsert", pattern["community_id"]
             )
+    # A vote-only participant, who is not a contributor but is an active user.
+    await seed.put_vote(db, seed.build_pattern(1)["community_id"], seed.sha("submitter-f"))
 
 
 async def seed_ad_scopes(db: SqliteDatabase, body: dict[str, Any]) -> None:
