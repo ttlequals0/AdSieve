@@ -31,8 +31,9 @@ replace `data`. A lease prevents overwriting a concurrent export.
 
 ## Backup token
 
-Only the backup workflow uses `CLOUDFLARE_API_TOKEN`. Give it a token that
-can reach D1 and nothing else, separate from the token used to deploy:
+The backup workflow and the backup step of the deploy job use
+`CLOUDFLARE_API_TOKEN`. Give it a token that can reach D1 and nothing else,
+separate from the token used to deploy:
 
 1. In the Cloudflare dashboard, open My Profile, then API Tokens, then Create
    Token, then Custom token.
@@ -43,7 +44,8 @@ can reach D1 and nothing else, separate from the token used to deploy:
    note the date.
 4. Store it with `gh secret set CLOUDFLARE_API_TOKEN` and paste it at the
    prompt. Run the Database backup workflow by hand to confirm it.
-5. Keep the deploy token only in the local environment file, not in Actions.
+5. Do not reuse the deploy token here. It is a separate secret,
+   `CLOUDFLARE_DEPLOY_TOKEN`, that only the deploy job reads.
 
 ## Backup and restore
 
