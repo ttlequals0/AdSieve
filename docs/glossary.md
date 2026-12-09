@@ -1,6 +1,6 @@
 # Glossary
 
-Terms in the AdSieve server docs, API and admin tooling, in plain words, each linked to the docs that cover it. Fields and routes are in `code`. If a word is missing here, open an issue.
+Terms in the server docs, API and admin tooling, each linked to the docs that cover it. Fields and routes are in `code`. If a term is missing, open an issue.
 
 ## Contents
 
@@ -28,6 +28,8 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 
 ## A
 
+**Active user** - A submitter with an accepted submission on record or a vote cast, ever. That means any pattern of theirs in a status other than `hidden`, or any vote not stored hidden. The seed importer is excluded. It is the `active_users` total in `GET /v1/stats`, and one submitter counts once however much it did. A removed or archived pattern still counts, a write stored hidden under a shadowban does not. A shadowban alone leaves the total unchanged, but a ban with purge can lower it, so a fall is a public trace that a purge happened. Hidden rows are deleted after the retention period and withdrawing a vote deletes it, so "ever" has those two limits. See [Submitter](#s) and [Contributor](#c). [API > Stats](api.md#stats) [Design > Network stats](design.md#decision-network-stats)
+
 **Ad platform** - An ad-insertion service such as Acast or Megaphone. A pattern at the `ad_platform` tier names one in `ad_platform_id` and applies only to feeds on that platform. The published list is `ad_platforms` in `GET /v1/ad-scopes`, seeded with 10 entries. [Design > Ad scopes](design.md#decision-ad-scopes)
 
 **Ad scope** - A published network or ad platform entry with `id`, `name`, `signatures`, `added_in` and `retired`. The `id` is permanent: lowercase letters, digits and underscores, never renamed or reused. Served by `GET /v1/ad-scopes`. [Design > Ad scopes](design.md#decision-ad-scopes)
@@ -52,13 +54,9 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 
 ## C
 
-**Active user** - A submitter with an accepted submission on record or a vote cast, ever. That means any pattern of theirs in a status other than `hidden`, or any vote not stored hidden. The seed importer is excluded. It is the `active_users` total in `GET /v1/stats`, and one submitter counts once however much it did. A removed or archived pattern still counts, a write stored hidden under a shadowban does not. A shadowban alone leaves the total unchanged, but a ban with purge can lower it, so a fall is a public trace that a purge happened. Hidden rows are deleted after the retention period and withdrawing a vote deletes it, so "ever" has those two limits. See [Submitter](#s) and [Contributor](#c). [API > Stats](api.md#stats) [Design > Network stats](design.md#decision-network-stats)
-
 **Canonical hash** - `canonical_hash`, the SHA-256 hex of a pattern's canonical text. With the language and the sponsor key it decides an exact duplicate. A client may send one, but the server recomputes it, and the answer's value is the authoritative one. [Design > Submission](design.md#decision-submission)
 
 **Canonicalization** - `canonicalize_for_dedupe`, the shared rule that turns text into a comparable form: Unicode NFKC, case folded, dates, years and punctuation dropped, letters and digits of every script kept. For English or an unstated language it also drops stopwords, weekday and month names and words like today. See [Stopword mode](#s). [Design > Languages](design.md#decision-languages)
-
-**Contributor** - A submitter with at least one active pattern now, in any tier, with the seed importer excluded. It is the `contributors` total in `GET /v1/stats`. A submitter whose patterns were all removed, archived or hidden is not a contributor, though they may be an [active user](#a). See [Submitter](#s). [API > Stats](api.md#stats) [Design > Network stats](design.md#decision-network-stats)
 
 **Catalog** - Every active pattern the server holds. `GET /v1/changes` pages through the all, network and ad platform tiers; `GET /v1/shows/{prefix}` serves the show tier. The public mirror publishes it as `catalog.json`. [Design > Sync](design.md#decision-sync)
 
@@ -70,13 +68,15 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 
 **Community ID** - `community_id`, the UUID the server gives each pattern. Clients never send one. Patterns imported from MinusPod's bundled set keep their original IDs. It names the pattern in the vote and admin routes. [Design > Submission](design.md#decision-submission)
 
-**Compaction floor** - `changes_floor`, a value in the `settings` table. A `since` below the floor, or past the end of the log, is answered 410 `cursor_expired` with the floor as `oldest_seq`, and the client pages again from `since=0`. The floor rises when the retention purge deletes a removal row. [Design > Sync](design.md#decision-sync)
+**Compaction floor** - `changes_floor`, a `settings` value. A `since` below the floor, or past the end of the log, is answered 410 `cursor_expired` with the floor as `oldest_seq`, and the client pages again from `since=0`. The floor rises when the retention purge deletes a removal row. [Design > Sync](design.md#decision-sync)
 
 **Confirm** - An upvote. A duplicate submission counts as one on the existing pattern. An upvote refreshes `last_confirmed_at` at most once every 24 hours per pattern, and upvotes count once per network. See [Vote](#v). [Design > Votes and strikes](design.md#decision-votes-and-strikes)
 
 **Contract** - Two generated documents plus request and response fixtures for every route: the client contract `contract/openapi.json` (the routes a MinusPod instance calls) and the admin contract `contract/admin-openapi.json` (the routes the admin router guards). MinusPod tests against the client contract; the admin contract is tested here. Both are regenerated, never edited by hand. The server refuses unknown request fields; clients ignore unknown response fields. [Contract](../contract/README.md)
 
 **Contract version** - `CONTRACT_VERSION` in `backend/app/models/common.py`, also `info.version` in `openapi.json`, returned as `contract_version` by `GET /health` and `GET /health/ready`. A client keeps reading but pauses submissions and votes when it sees a different major than it pinned, or a lower minor. The same major with an equal or newer minor is compatible. Older MinusPod releases compare the minor exactly. The admin contract has its own number, `ADMIN_CONTRACT_VERSION`, which no health route reports and no client checks. [Contract > Checking the contract version](../contract/README.md#checking-the-contract-version)
+
+**Contributor** - A submitter with at least one active pattern now, in any tier, with the seed importer excluded. It is the `contributors` total in `GET /v1/stats`. A submitter whose patterns were all removed, archived or hidden is not a contributor, though they may be an [active user](#a). See [Submitter](#s). [API > Stats](api.md#stats) [Design > Network stats](design.md#decision-network-stats)
 
 **Correction** - `POST /admin/patterns/{community_id}/correct`, which changes the `sponsor` or `category` of an active or archived pattern after it was published. The new values pass the submission gates, and the sponsor key and `sponsor_match` are recomputed. An active pattern outside the show tier gets an `upsert` change, so syncing instances receive it. A lock does not block it, and the spelling is not rewritten to the seed list. It answers 409 for a hidden or removed pattern, for a sponsor key change on a linked pattern, and when another active or archived pattern already holds the text for that sponsor. [Admin API](admin-api.md#post-adminpatternscommunity_idcorrect) [Moderation](moderation.md)
 
@@ -110,13 +110,13 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 
 ## E
 
-**Edge cache** - Cloudflare's cache in front of the public reads: 300 s for `since=0` pages, `GET /v1/shows/{prefix}` and `GET /v1/ad-scopes`, 60 s for delta pages and for a stale-cursor 410. A cursor ahead of the log is never cached. Writes and admin answers are `no-store`. Cloudflare documents the Cache API as working on custom domains only. `EDGE_CACHE=off` skips it. [Status > Server](status.md#server)
+**Edge cache** - The Workers Cache API in front of the public reads: 300 s for the `since=0` page of the changes feed, shows, ad scopes, sponsors and stats; 60 s for later pages, deltas and a stale-cursor 410. A cursor ahead of the log, the quota, writes and admin answers are never cached. It works on custom domains only. `EDGE_CACHE=off` skips it. [API > Cache and write limits](api.md#cache-and-write-limits)
 
 **Error body** - The one error shape: `code` and `message`, plus `reasons` on `rejected`, `kind`, `scope`, `limit`, `retry_at` and `retry_after` on `rate_limited`, and `oldest_seq` on `cursor_expired`. Non-gate codes: `invalid_request` (400, or 422 outside submission), `invalid_instance_id` (400), `unauthorized` (401), `not_found` (404), `invalid_state` (409), `cursor_expired` (410), `length_required` (411), `payload_too_large` (413), `rejected` (422), `rate_limited` (429), `internal_error` (500) and `unavailable` (503). [Contract > Conventions](../contract/README.md#conventions)
 
 ## F
 
-**Full sync** - A changes read from `since=0`: every active pattern as an upsert, paged, with no removals. A client runs one after 410 `cursor_expired` and then reconciles deletes itself. Edge cached for 300 s. [Design > Sync](design.md#decision-sync)
+**Full sync** - A changes read from `since=0`: every active pattern as an upsert, paged, with no removals. A client runs one after 410 `cursor_expired` and then reconciles deletes itself. Edge cached for 300 s on the first page. [Design > Sync](design.md#decision-sync)
 
 ## G
 
@@ -230,15 +230,15 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 
 **Sponsor aliases** - `sponsor_aliases`, up to 10 other names for the sponsor. Each follows the sponsor name rule, has at least 3 characters and is not only common words. The sponsor or one alias must appear in the text for the `sponsor`, `cross_promo` and `self_promo` categories. [Design > Sanitization](design.md#decision-sanitization)
 
-**Sponsor list** - `GET /v1/sponsors`: the sponsors with at least one pattern a client can sync, each with `name`, up to 20 `aliases`, a `patterns` count and a `seed` flag. At most 2,000 sponsors, cached 300 s. An instance uses it to treat a sponsor another contributor got accepted as known. [API > Sponsors](api.md#sponsors) [Design > Sponsor list](design.md#decision-sponsor-list)
-
 **Sponsor key** - `sponsor_key`, the sponsor name canonicalized in the pattern's language (empty without a sponsor). With `canonical_hash` and `source_language` it identifies an exact duplicate, and variant and duplicate links need the same key and language. It is stored but not returned. [Design > Data model](design.md#decision-data-model)
+
+**Sponsor list** - `GET /v1/sponsors`: the sponsors with at least one pattern a client can sync, each with `name`, up to 20 `aliases`, a `patterns` count and a `seed` flag. At most 2,000 sponsors, cached 300 s. An instance uses it to treat a sponsor another contributor got accepted as known. [API > Sponsors](api.md#sponsors) [Design > Sponsor list](design.md#decision-sponsor-list)
 
 **Sponsor match** - `sponsor_match` on an admin pattern: `exact`, `alias`, `fuzzy` or `unknown`, from comparing the sponsor with the seed list. `GET /admin/patterns` filters by it. `unknown` triggers the `Unknown Sponsor` notification. [Design > Submission](design.md#decision-submission)
 
 **Sponsor name rule** - Letters, marks and digits of any script, spaces and the punctuation `& . ' - + ! / , ( )`; at most 60 characters and 6 words; no more than 4 combining marks in a row; not made only of common words (stopwords, generic podcast words, also after a domain suffix such as ".com"). Gate code `sponsor_name`. [Design > Sanitization](design.md#decision-sanitization)
 
-**Stats** - `GET /v1/stats`: totals over the patterns the changes feed serves, namely `patterns`, `by_tier`, `by_category`, `sponsors`, `shows`, `contributors`, `active_users`, `added_per_day` (7 UTC days), `latest_change`, `version` and `contract_version`. `shows` is one total of shows with an active show-tier pattern; nothing per show is published. `contributors` is one total of distinct submitters with an active pattern, seed importer excluded, and `active_users` one total of submitters that ever took part, with no per-submitter data. Public and edge cached for 300 s, with no submitter ID, address or instance figure. [API > Stats](api.md#stats) [Design > Network stats](design.md#decision-network-stats)
+**Stats** - `GET /v1/stats`: totals over the patterns the changes feed serves: `patterns`, `by_tier`, `by_category`, `sponsors`, `shows`, `contributors`, `active_users`, `added_per_day` (7 UTC days), `latest_change`, `version` and `contract_version`. `shows` is one total of shows with an active show-tier pattern; nothing per show is published. Public and cached 300 s, with no submitter ID, address or instance figure. [API > Stats](api.md#stats) [Design > Network stats](design.md#decision-network-stats)
 
 **Stopword mode** - Whether the English stopword, weekday, month and relative-time filter is applied during canonicalization. A pattern is hashed in its own language's mode, and the hash under the other mode is stored as `other_hash` (not returned). Refusals and restores check both, so a changed language tag cannot dodge a removal or takedown. [Design > Data model](design.md#decision-data-model)
 
@@ -274,7 +274,7 @@ Terms in the AdSieve server docs, API and admin tooling, in plain words, each li
 
 **Variant (text)** - An alternate wording in `intro_variants` or `outro_variants`, for the start or end of an ad within one pattern. A variant needs at least 20 characters, 3 distinct words (6 distinct character chunks for unspaced scripts) and 30 percent of its distinct words in the text; otherwise it is dropped. See [Dropped variants](#d). [Design > Submission](design.md#decision-submission)
 
-**Variant cap** - At most 5 distinct variants per side, after exact copies collapse. More refuses a submission under gate code `variants`, and a raw list over 500 entries is `shape_invalid`. The contract sets `maxItems: 5`. The seed import and the repair keep the first 5 distinct. [Status > Server](status.md#server)
+**Variant cap** - At most 5 distinct variants per side, after exact copies collapse. More refuses a submission under gate code `variants`, and a raw list over 500 entries is `shape_invalid`. The seed import and the repair keep the first 5 distinct. [Status > Server](status.md#server)
 
 **Variant cap repair** - The Worker cron task at `47 */6 * * *`. It takes up to 5 stored patterns over the cap, saves the original lists in the overflow table and stores the capped lists, logging an upsert for patterns in the changes feed. It acts on every pattern that still holds text, never a taken-down one, and does nothing once the catalog is clean. [Status > Server](status.md#server)
 

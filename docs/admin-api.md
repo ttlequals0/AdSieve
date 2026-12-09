@@ -1,7 +1,7 @@
 # Admin API
 
-The `/admin` routes an operator uses to moderate the catalog and manage the ad scope lists, with a request and a response for each.
-The routes are generated into [contract/admin-openapi.json](../contract/admin-openapi.json), with their own version, and every route has request and response fixtures in `contract/fixtures/admin_*`. [admin-api-reference.md](admin-api-reference.md) renders that document as a readable page. [Moderation](moderation.md) explains when to use each action.
+The `/admin` routes an operator uses to moderate the catalog and manage the ad scope lists.
+The routes are generated into [contract/admin-openapi.json](../contract/admin-openapi.json), which has its own version. Every route has fixtures in `contract/fixtures/admin_*`. [admin-api-reference.md](admin-api-reference.md) renders the document as a page. [Moderation](moderation.md) says when to use each action.
 
 ## Contents
 
@@ -24,16 +24,16 @@ The routes are generated into [contract/admin-openapi.json](../contract/admin-op
 
 ## Authentication
 
-Every `/admin` route needs `Authorization: Bearer <token>`. The token is the Worker secret `ADMIN_TOKEN`, at least 32 characters. A missing or wrong token is 401 `unauthorized`, and so is a server whose secret is unset or too short. There is no web UI: the admin API is the only way to moderate. Every answer carries `Cache-Control: no-store`.
+Every `/admin` route needs `Authorization: Bearer <token>`. The token is the Worker secret `ADMIN_TOKEN`, at least 32 characters. A missing or wrong token is 401 `unauthorized`, and so is a server whose secret is unset or too short. There is no web UI. Every answer carries `Cache-Control: no-store`.
 
 ```bash
 export ADSIEVE_URL=https://your-adsieve-server
 export ADSIEVE_ADMIN_TOKEN=...   # from your secret store; never commit or paste it
 ```
 
-Run these from a shell whose history and logs you control. Never put the token in a URL, in a script in the repository, in an issue or in a CI log.
+Never put the token in a URL, a repository script, an issue or a CI log.
 
-Every curl below uses `"$ADSIEVE_URL/admin/..."` and the bearer header. The read examples are trimmed responses from the public server with identifiers and text replaced by placeholders. The write examples are the contract fixtures. The commands that page through results use [jq](https://jqlang.org/).
+The read examples are trimmed responses with identifiers and text replaced by placeholders. The write examples are the contract fixtures. The paging commands use [jq](https://jqlang.org/).
 
 A request with no token:
 
@@ -68,7 +68,7 @@ Lists the published ad platforms and networks and the candidates waiting for app
 curl -sS "$ADSIEVE_URL/admin/ad-scopes" -H "Authorization: Bearer $ADSIEVE_ADMIN_TOKEN"
 ```
 
-Response, `200`. Trimmed to 2 of the 10 ad platforms and 2 of the 16 networks:
+Response, `200`. Trimmed to two entries of each list:
 
 ```json
 {
@@ -125,7 +125,7 @@ Response, `200`. Trimmed to 2 of the 10 ad platforms and 2 of the 16 networks:
 }
 ```
 
-A candidate has the shape `{"kind", "id", "name", "signatures", "active_show_count"}`; the fixture `admin_get_ad_scopes/200_with_candidates` shows one.
+A candidate is `{"kind", "id", "name", "signatures", "active_show_count"}`; the fixture `admin_get_ad_scopes/200_with_candidates` has one.
 
 Errors:
 
@@ -361,18 +361,18 @@ Errors:
 
 ## POST /admin/patterns/{community_id}/correct
 
-Corrects the sponsor or category of a published pattern (status `active` or `archived`). Use it for a wrong spelling, a wrong category, or a sponsor that should not have been set, instead of removing the pattern and asking for a resubmission.
+Corrects the sponsor or category of a published pattern (status `active` or `archived`). Use it for a wrong spelling, category or sponsor instead of removing the pattern and asking for a resubmission.
 
-The corrected values pass the same checks as a submission: the sponsor name rule, the common-word check, the existing aliases, and the sponsor and alias text rules (no mixed scripts, no PII). The category rules apply too. A sponsor, cross promo or self promo needs a name that appears in the text, and intro, outro, recap and interaction carry none and are show tier only. The stored sponsor key and `sponsor_match` are recomputed from the new sponsor. An active pattern outside the show tier gets an `upsert` in the change log, so syncing instances receive the correction on their next sync. An archived pattern, and a show-tier pattern, is changed without a change log entry.
+The corrected values pass the same checks as a submission: the sponsor name rule, the common-word check, the existing aliases, and the sponsor and alias text rules (no mixed scripts, no PII). The category rules apply too: a sponsor, cross promo or self promo needs a name that appears in the text, and intro, outro, recap and interaction carry none and are show tier only. The sponsor key and `sponsor_match` are recomputed. An active pattern outside the show tier gets an `upsert` in the change log, so syncing instances receive the correction. An archived or show-tier pattern changes without a change log entry.
 
-The sponsor is stored as sent. Unlike the display name in `GET /v1/sponsors`, it is not rewritten to the seed list's spelling; `sponsor_match` only records how it compares with the list. Aliases are not changed, so the new sponsor or an existing alias must still appear in the text. A category that carries no sponsor needs `"sponsor": null` in the same request when the pattern has one.
+The sponsor is stored as sent, not rewritten to the seed list's spelling; `sponsor_match` records how it compares with the list. Aliases are not changed, so the new sponsor or an alias must still appear in the text. A category that carries no sponsor needs `"sponsor": null` in the same request when the pattern has one.
 
 | Field | Type | Notes |
 |---|---|---|
 | `sponsor` | string or null | Optional. `null` clears the sponsor, which only the show-only categories allow |
 | `category` | string | Optional. Sets or changes the category; it cannot be cleared |
 
-Send at least one field. Nothing changes, and no change log entry is written, when the values already match; the pattern is returned as it is.
+Send at least one field. When the values already match, nothing changes, no change log entry is written and the pattern is returned as it is.
 
 ```bash
 curl -sS -X POST "$ADSIEVE_URL/admin/patterns/0b6e5c1a-7d34-4f1e-9a52-3c8d1e6f7a40/correct" \
@@ -381,7 +381,7 @@ curl -sS -X POST "$ADSIEVE_URL/admin/patterns/0b6e5c1a-7d34-4f1e-9a52-3c8d1e6f7a
   -d '{"sponsor": "ACME"}'
 ```
 
-Response, `200`: `{"pattern": ...}` with the pattern as in the other pattern actions. Here `sponsor` is `ACME` and `sponsor_match` is `unknown`.
+Response, `200`: `{"pattern": ...}`, with `sponsor` `ACME` and `sponsor_match` `unknown`.
 
 | Status | `code` | When |
 |---|---|---|
@@ -395,7 +395,7 @@ A spelling that keeps the same sponsor key (a case change, for example) is allow
 
 ## POST /admin/patterns/{community_id}/link
 
-Marks a pattern as a duplicate or variant of another. The scheduled [dedupe job](../jobs/README.md#dedupe-and-refresh) uses it. Both patterns must share sponsor and language.
+Marks a pattern as a duplicate or variant of another. The scheduled [dedupe job](../jobs/README.md#dedupe-and-refresh) uses it. Both must share sponsor and language.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -512,7 +512,7 @@ Errors:
 
 ## POST and DELETE /admin/patterns/{community_id}/lock
 
-`POST` locks a pattern so strikes cannot remove it. `DELETE` removes the lock. Neither takes a body, and each answers with the pattern.
+`POST` locks a pattern so strikes cannot remove it. `DELETE` removes the lock. Neither takes a body.
 
 ```bash
 curl -sS -X POST "$ADSIEVE_URL/admin/patterns/0b6e5c1a-7d34-4f1e-9a52-3c8d1e6f7a40/lock" \
@@ -674,7 +674,7 @@ Errors:
 
 ## POST /admin/patterns/{community_id}/restore
 
-Republishes a removed pattern, voids its counted downvotes and locks it, so the same votes cannot remove it again. It takes no body. A restore never publishes text a new submission would be refused for.
+Republishes a removed pattern, voids its counted downvotes and locks it, so the same votes cannot remove it again. It takes no body. It never publishes text a new submission would be refused for.
 
 ```bash
 curl -sS -X POST "$ADSIEVE_URL/admin/patterns/0b6e5c1a-7d34-4f1e-9a52-3c8d1e6f7a40/restore" \
@@ -767,7 +767,7 @@ Errors:
 
 ## GET /admin/submitters
 
-Lists every submitter in `public_id` order, 50 by default, with how many patterns they have in each status and how many votes they hold. A submitter has a row from their first write, so one who has only voted is listed too. The reserved `seed` submitter that owns the imported patterns is listed like any other, with `role` set to `seed`. The list holds no network hash and no instance ID.
+Lists every submitter in `public_id` order, 50 by default, with their pattern counts by status and their vote count. A submitter has a row from their first write, so one who has only voted is listed too. The reserved `seed` submitter that owns the imported patterns has `role` `seed`. The list holds no network hash and no instance ID.
 
 | Query | Type | Notes |
 |---|---|---|
@@ -775,9 +775,7 @@ Lists every submitter in `public_id` order, 50 by default, with how many pattern
 | `after` | string | A public submitter ID: return submitters after it. Use the previous `next_after` |
 | `limit` | integer | 1 to 200, default 50 |
 
-Each submitter has `public_id`, `role`, `shadowbanned`, `shadowbanned_at` (null while not banned), `first_seen`, `submissions` and `votes_cast`. `submissions` counts their patterns that are `active`, `hidden`, `removed` and `archived`. `votes_cast` counts the votes they hold now; an undone vote is deleted. `next_after` is null on the last page. Pass a `public_id` to [GET /admin/submitters/{public_id}](#get-adminsubmitterspublic_id) for their patterns and votes.
-
-CPU cost: a page of 200 over 2,000 submitters, 20,000 patterns and 50,000 votes took about 1.2 ms unfiltered and about 1.5 ms with `shadowbanned=true`. That was measured on CPython with SQLite locally, not on the Worker, so the 10 ms free-tier fit is expected but not yet measured on the deployed runtime.
+`shadowbanned_at` is null while not banned. `votes_cast` counts the votes they hold now; an undone vote is deleted. `next_after` is null on the last page. [GET /admin/submitters/{public_id}](#get-adminsubmitterspublic_id) gives their patterns and votes.
 
 ```bash
 curl -sS -G "$ADSIEVE_URL/admin/submitters" -H "Authorization: Bearer $ADSIEVE_ADMIN_TOKEN" \
@@ -832,7 +830,7 @@ Shows one submitter: whether they are shadowbanned, their newest 200 submissions
 curl -sS "$ADSIEVE_URL/admin/submitters/0000000000000000000000000000000000000000000000000000000000000000" -H "Authorization: Bearer $ADSIEVE_ADMIN_TOKEN"
 ```
 
-Response, `200`. This is the reserved `seed` submitter. Trimmed to 2 of its 197 submissions:
+Response, `200`. This is the reserved `seed` submitter. Trimmed to two submissions:
 
 ```json
 {
@@ -918,7 +916,7 @@ Errors:
 
 ## Common tasks
 
-Replace the placeholders in angle brackets with values from the earlier answer.
+Replace the angle-bracket placeholders with values from the earlier answer.
 
 **Review patterns with unknown sponsors.** List them, then remove or lock each one after reading it.
 

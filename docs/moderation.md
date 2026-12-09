@@ -1,21 +1,19 @@
 # Moderation
 
-How moderation works for the operator of a server: what the votes do on their own, and the admin actions for the rest.
-[design.md](design.md), "Decision: moderation", holds the reasoning. Every action below is an [admin API](admin-api.md) route.
+What the votes do on their own, and the admin actions for the rest. [design.md](design.md), "Decision: moderation", holds the reasoning. Every action below is an [admin API](admin-api.md) route.
 
 No submission waits for approval. Bad patterns are removed afterwards.
 
 - Three counted downvotes remove a pattern. One instance counts once, and
   instances behind one network count once.
 - A submitter can withdraw their own pattern with a single downvote, and the
-  text can be submitted again. While other networks' strikes are one short of
-  removing it, the vote does not withdraw, and the pattern waits for removal
-  or the operator.
+  text can be submitted again. When other networks' strikes are one short of
+  removing it, the vote does not withdraw; the pattern waits for removal or
+  the operator.
 - A restored pattern is locked, so the same votes cannot remove it again until
-  the operator unlocks it. A restore never publishes text a new submission
-  would be refused for.
-- The operator of the server can remove, restore, lock and correct patterns, and can
-  shadowban an instance ID or an IP hash. A shadowban is reversible.
+  the operator unlocks it.
+- The operator can remove, restore, lock, correct and archive, and can shadowban
+  a submitter or an IP hash. A shadowban is reversible.
 
 ## Operator actions
 
