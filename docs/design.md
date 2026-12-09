@@ -984,7 +984,20 @@ blocks episode processing. This is a hard rule with a test behind it.
 Other limits:
 
 - One pattern per request.
-- 16 KB per request body, provisional. See the maintainer to-do. A request
+- 16 KB per request body, counted in wire bytes.
+  - Measured on 2026-12-09 on one live instance: 322 submission bodies that
+    pass readiness were 0.57 to 3.29 KB (median 1.27 KB, 95th percentile
+    2.12 KB, 99th percentile 2.82 KB). The largest local pattern with the
+    readiness gates skipped was 3.86 KB. An earlier bundle of 166 patterns gave
+    0.6 to 3.5 KB. The cap stays.
+  - MinusPod before 2.104.15 escaped each non-ASCII character as 6 bytes, so a
+    3,500-character text in a non-Latin script was about 21 KB and was
+    refused. From 2.104.15 it sends UTF-8, 2 to 3 bytes a character, about 7
+    to 10.5 KB for the same text.
+  - Validation allows 5 variants a side at 3,500 characters each, about 39 KB
+    in ASCII, so the byte cap is the size guard, and a pattern with several
+    long variants can still be refused.
+  - A request
   with a body needs a valid Content-Length, for every method. One over the
   limit is 413 and one without a length is 411, both before the route runs and before the attempt is counted.
   A write on a server without its secret is 503.
@@ -1438,13 +1451,7 @@ MinusPod. The admin version is for the operator's own tooling and moves freely.
 
 ## Maintainer to-do
 
-- First data point, from a bundle of 166 passing patterns: payloads are 0.6
-  to 3.5 KB, median 1.5 KB, 95th percentile 2.2 KB. Text in a script that
-  takes 3 bytes per character triples that, so 16 KB stays.
-- Measure real pattern sizes on the live instance before fixing the 16 KB
-  request cap. Take the largest serialized submission payload (text, variants,
-  aliases) across all local patterns, and the 95th percentile. Set the
-  cap from that with headroom.
+No open items. The 16 KB request cap is decided; see "Other limits" above.
 
 ## Decision: tags removed
 

@@ -12,6 +12,7 @@ has its own version, in `contract/README.md`.
 - CI now compares the shared rules module, its test vectors and the seed list with a current MinusPod checkout, and fails when the checkout is missing.
 - Error answers from the framework's defaults, such as 405, are JSON with `X-Content-Type-Options: nosniff`.
 - Documentation corrections: the edge cache lifetimes, the vote and sync rules, the release list and the status page.
+- The 16 KB request cap stays. On 2026-12-09, 322 submission bodies from one live instance were 0.57 to 3.29 KB (median 1.27 KB, 95th percentile 2.12 KB, 99th percentile 2.82 KB), and the largest local pattern was 3.86 KB.
 - CPU time is now measured on the deployed Worker and recorded in the status page: 10 to 159 ms a request against the 10 ms free-tier figure.
 - The 405 answer is now in both OpenAPI documents, declared once on the app, as `ErrorResponse` with an `Allow` header. The client contract is 0.19.0 and the admin contract is 0.5.0, both minor bumps for the added response. An instance on an older MinusPod release that compares the minor exactly pauses votes and submissions until it upgrades.
 
