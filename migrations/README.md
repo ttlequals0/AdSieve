@@ -7,10 +7,10 @@ Plain SQL files for D1, applied in name order: `0001_identity_and_scopes.sql`,
 `0008_pattern_variant_overflow.sql`, `0009_submitters_shadowbanned_index.sql` and
 `0010_votes_visible_submitter_index.sql`.
 
-Migration 0009 shipped with 0.4.0 and 0010 with 0.7.0, and a deploy applies any
-migration not yet applied. Databases created from the discarded development
-migrations, an earlier form of the files from 0004 on, must be recreated.
-A database using the current 0004 and 0005 files applies 0006 in place.
+Migration 0009 shipped with 0.4.0 and 0010 with 0.7.0; a deploy applies any
+migration not yet applied. Recreate databases built from the discarded
+development migrations (an earlier form of the files from 0004 on). A database
+using the current 0004 and 0005 files applies 0006 in place.
 Migration 0006 restricts duplicate uniqueness to active and archived rows, so
 a takedown can erase text that was withdrawn and resubmitted.
 Migration 0007 replaces the epoch placeholder in `ad_scopes_published_at`
@@ -22,12 +22,11 @@ Migration 0009 adds an index on `submitters (shadowbanned, public_id)`, so the
 `shadowbanned` filter of `GET /admin/submitters` reads only the matching rows. It changes no data.
 Migration 0010 adds a partial index on `votes (submitter_id) WHERE hidden = 0`, so the `active_users`
 count of `GET /v1/stats` reads its vote probe from the index alone. It changes no data.
-`tests/schema_snapshot.json` pins the schema they produce, for a fresh database and for one at 0003
-holding the seed patterns.
+`tests/schema_snapshot.json` pins the schema they produce, for a fresh database and for one at 0003 holding the seed patterns.
 
 D1 is SQLite, so the same files run against the in-memory database the tests
 use (`app.core.migrations.apply_migrations`). A push to main applies them to
-the remote database (see "Deploy order"). To apply them by hand:
+the remote database (see [Deploy order](#deploy-order)). To apply them by hand:
 
 ```bash
 uv run pywrangler d1 migrations apply adsieve --remote --force
@@ -57,11 +56,14 @@ model". Choices the design leaves open are marked `open:` in the SQL.
 the seeded rows with that file when a MinusPod checkout is present, and with
 a pinned copy otherwise.
 
-The 197 bundled community patterns are not a migration. Import them after
-the migrations, with the language stated on the command line:
+The 197 bundled community patterns are not a migration. MinusPod removed
+`patterns/community/`, so the import needs a MinusPod checkout at the older
+commit pinned in `.github/workflows/main.yml` (see
+[Jobs > Seed checks](../jobs/README.md#seed-checks-and-the-minuspod-pins)).
+Import after the migrations, with the language stated on the command line:
 
 ```bash
-uv run python scripts/import_seed_patterns.py /path/to/MinusPod --fill-language en --out seed.sql
+uv run python scripts/import_seed_patterns.py /path/to/older-MinusPod-checkout --fill-language en --out seed.sql
 uv run pywrangler d1 execute adsieve --file seed.sql
 ```
 
@@ -73,16 +75,16 @@ the local database unless `--remote` is added.
 ## Deploy order
 
 When the repository variable `ADSIEVE_DEPLOY_ENABLED` is `true`, a push to main
-deploys once CI passes. The `deploy` job in
-`.github/workflows/main.yml` runs these steps in order. A failed step stops the
-job, so a later step never runs.
+deploys once CI passes. The `deploy` job in `.github/workflows/main.yml` runs
+these steps in order. A failed step stops the job.
 
-1. Back up the database to B2 with `python -m jobs.backup`.
-2. Apply pending migrations: `uv run pywrangler d1 migrations apply adsieve --remote --force`.
-3. Deploy the Worker: `uv run pywrangler deploy`.
-4. Check `/health` with `scripts/check_deploy_health.py`. It retries for about two minutes and fails unless the status is `healthy` and `version` equals `__version__` in `backend/app/version.py`.
+1. Record the live Worker version for the rollback (`scripts/deploy_rollback.py record`; see [Operations](../docs/operations.md#rolling-back-a-failed-deploy)).
+2. Back up the database to B2 with `python -m jobs.backup`.
+3. Apply pending migrations: `uv run pywrangler d1 migrations apply adsieve --remote --force`.
+4. Deploy the Worker: `uv run pywrangler deploy`.
+5. Check `/health` with `scripts/check_deploy_health.py`. It retries for about two minutes and fails unless the status is `healthy` and `version` equals `__version__` in `backend/app/version.py`.
 
-Before step 2 the job writes the database ID from the repository variable `D1_DATABASE_ID` into `wrangler.toml`, which keeps a placeholder in git.
+Before step 3 the job writes the database ID from the repository variable `D1_DATABASE_ID` into `wrangler.toml`, which keeps a placeholder in git.
 
 Migrations run before the new Worker code, so the Worker version already
 running must work against the migrated schema. Keep each migration additive:
@@ -90,12 +92,11 @@ new tables, new nullable columns, new indexes. A destructive change, such as
 dropping or renaming a column or table, takes two releases. The first release
 stops using the old schema and the second one drops it.
 
-Migrations are not rolled back. If step 3 or 4 fails after step 2 succeeded,
-fix forward, or restore from the backup taken in step 1.
+Migrations are not rolled back. If step 4 or 5 fails after step 3 succeeded,
+the job rolls the Worker back when it can. The migration stays applied: fix
+forward, or restore from the backup taken in step 2.
 
-The seed import is not part of the deploy job. When a release needs it, run it by hand
-after the deploy:
-
-- Re-run the seed import, then execute its SQL with `uv run pywrangler d1 execute adsieve --remote --file seed.sql`. It is safe to repeat: it fills `canonical_text` and `other_hash` on rows that lack them and leaves every other column alone.
+The seed import is not part of the deploy job. When a release needs it, rerun
+the import after the deploy, then execute its SQL with `uv run pywrangler d1 execute adsieve --remote --file seed.sql`. It is safe to repeat: it fills `canonical_text` and `other_hash` on rows that lack them and leaves every other column alone.
 
 Until the seed import finishes, rows from before 0005 have no `other_hash`: the server never republishes such a row (restore answers 409 and a ban or unban skips it) and leaves it out of the similarity signal. Every new write stores both columns.

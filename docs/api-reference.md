@@ -1,6 +1,6 @@
 # API reference
 
-Contract version: `0.18.0`. Community pattern server for MinusPod.
+Contract version: `0.19.0`. Community pattern server for MinusPod.
 
 Generated from [contract/openapi.json](../contract/openapi.json) by `scripts/generate_api_reference.py`. Do not edit by hand.
 
@@ -32,6 +32,7 @@ Basic health check. Does not touch the database.
 | Status | Description | Body |
 |---|---|---|
 | 200 | Successful Response | `application/json`, [HealthResponse](#healthresponse) |
+| 405 | Wrong HTTP method for the route. Carries Allow. Header: `Allow`. | `application/json`, [ErrorResponse](#errorresponse) |
 
 ### GET /health/ready
 
@@ -44,6 +45,7 @@ Readiness check. Verifies the database answers a query; 503 when it does not.
 | Status | Description | Body |
 |---|---|---|
 | 200 | Successful Response | `application/json`, [ReadyResponse](#readyresponse) |
+| 405 | Wrong HTTP method for the route. Carries Allow. Header: `Allow`. | `application/json`, [ErrorResponse](#errorresponse) |
 | 503 | The database does not answer. | `application/json`, [ReadyResponse](#readyresponse) |
 
 ### GET /v1/ad-scopes
@@ -57,6 +59,7 @@ The published lists. Public and cacheable. Fetch when `ad_scopes_version` moves.
 | Status | Description | Body |
 |---|---|---|
 | 200 | Successful Response | `application/json`, [AdScopesResponse](#adscopesresponse) |
+| 405 | Wrong HTTP method for the route. Carries Allow. Header: `Allow`. | `application/json`, [ErrorResponse](#errorresponse) |
 
 ### GET /v1/changes
 
@@ -76,6 +79,7 @@ Changes after `since`, in sequence order. Public and cacheable; no instance ID.
 | Status | Description | Body |
 |---|---|---|
 | 200 | Successful Response | `application/json`, [ChangesResponse](#changesresponse) |
+| 405 | Wrong HTTP method for the route. Carries Allow. Header: `Allow`. | `application/json`, [ErrorResponse](#errorresponse) |
 | 410 | The cursor is older than the compaction floor or ahead of the log; run a full resync. | `application/json`, [ErrorResponse](#errorresponse) |
 | 422 | Refused. `code` says why; `reasons` lists gate failures. | `application/json`, [ErrorResponse](#errorresponse) |
 
@@ -100,6 +104,7 @@ Submit one pattern. 201 created or variant, 200 duplicate.
 | 200 | Exact duplicate. Not stored; counted as a confirm. | `application/json`, [SubmitResponse](#submitresponse) |
 | 201 | Successful Response | `application/json`, [SubmitResponse](#submitresponse) |
 | 400 | Missing or malformed instance ID. | `application/json`, [ErrorResponse](#errorresponse) |
+| 405 | Wrong HTTP method for the route. Carries Allow. Header: `Allow`. | `application/json`, [ErrorResponse](#errorresponse) |
 | 411 | A body without a valid Content-Length. Rejected before parsing. | `application/json`, [ErrorResponse](#errorresponse) |
 | 413 | Body over 16 KB. Rejected before parsing. | `application/json`, [ErrorResponse](#errorresponse) |
 | 422 | Refused. `code` says why; `reasons` lists gate failures. | `application/json`, [ErrorResponse](#errorresponse) |
@@ -128,6 +133,7 @@ Cast, change or undo a vote. The response is the same whether or not a downvote 
 | 200 | Successful Response | `application/json`, [VoteResponse](#voteresponse) |
 | 400 | Missing or malformed instance ID. | `application/json`, [ErrorResponse](#errorresponse) |
 | 404 | No such pattern, submitter or entry. | `application/json`, [ErrorResponse](#errorresponse) |
+| 405 | Wrong HTTP method for the route. Carries Allow. Header: `Allow`. | `application/json`, [ErrorResponse](#errorresponse) |
 | 411 | A body without a valid Content-Length. Rejected before parsing. | `application/json`, [ErrorResponse](#errorresponse) |
 | 413 | Body over 16 KB. Rejected before parsing. | `application/json`, [ErrorResponse](#errorresponse) |
 | 422 | Refused. `code` says why; `reasons` lists gate failures. | `application/json`, [ErrorResponse](#errorresponse) |
@@ -152,6 +158,7 @@ Caps, use and room left for this caller. Counts nothing and is never cached.
 |---|---|---|
 | 200 | Successful Response | `application/json`, [QuotaResponse](#quotaresponse) |
 | 400 | Missing or malformed instance ID, or no usable client address. | `application/json`, [ErrorResponse](#errorresponse) |
+| 405 | Wrong HTTP method for the route. Carries Allow. Header: `Allow`. | `application/json`, [ErrorResponse](#errorresponse) |
 | 503 | Writes are unavailable: the server is missing its secret. | `application/json`, [ErrorResponse](#errorresponse) |
 
 ### GET /v1/shows/{prefix}
@@ -171,6 +178,7 @@ Every show in the bucket with its patterns. Public and cacheable; no instance ID
 | Status | Description | Body |
 |---|---|---|
 | 200 | Successful Response | `application/json`, [ShowsResponse](#showsresponse) |
+| 405 | Wrong HTTP method for the route. Carries Allow. Header: `Allow`. | `application/json`, [ErrorResponse](#errorresponse) |
 | 422 | Refused. `code` says why; `reasons` lists gate failures. | `application/json`, [ErrorResponse](#errorresponse) |
 
 ### GET /v1/sponsors
@@ -184,6 +192,7 @@ Sponsors with an accepted pattern. Public and cacheable; no instance ID.
 | Status | Description | Body |
 |---|---|---|
 | 200 | Successful Response | `application/json`, [SponsorsResponse](#sponsorsresponse) |
+| 405 | Wrong HTTP method for the route. Carries Allow. Header: `Allow`. | `application/json`, [ErrorResponse](#errorresponse) |
 
 ### GET /v1/stats
 
@@ -196,6 +205,7 @@ Totals for a health check and a stats page. Public and cacheable; no instance ID
 | Status | Description | Body |
 |---|---|---|
 | 200 | Successful Response | `application/json`, [StatsResponse](#statsresponse) |
+| 405 | Wrong HTTP method for the route. Carries Allow. Header: `Allow`. | `application/json`, [ErrorResponse](#errorresponse) |
 
 ## Schemas
 

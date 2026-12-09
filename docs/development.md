@@ -1,13 +1,10 @@
 # Development
 
-How the code is laid out and how to run it locally. The commands to install, check and start the server are in the [README](../README.md#development).
-Deploying is in [operations.md](operations.md), and the version rules are at the end of this page.
+Code layout and local runs. Install, check and start commands are in the [README](../README.md#development); deploying is in [operations.md](operations.md).
 
 AdSieve is a Python [FastAPI](https://fastapi.tiangolo.com/) app that runs as
 a Cloudflare Worker with a D1 database, within the free tier. The server
-address is meant to be a setting in MinusPod, so anyone can run their own.
-
-The layout follows
+address is a setting in MinusPod, so anyone can run their own. The layout follows
 [python-webapp-template](https://github.com/ttlequals0/python-webapp-template):
 
 ```
@@ -38,8 +35,8 @@ the contract fixtures. It took 3 minutes 37 seconds on a developer machine, most
 `.dev.vars` or `.wrangler/state`, needs no Cloudflare credentials, and exits
 non-zero with the dev server log tail when a check fails. `pywrangler` resolves
 the Worker's packages from `pyproject.toml` for the Pyodide runtime, not from
-`uv.lock`, so run it after any dependency change. CI runs `uv run pywrangler sync --force`
-first and checks the resulting `pylock.toml` again in the `lock` job. To compare two locks by hand, run
+`uv.lock`, so run the test after any dependency change. CI runs `uv run pywrangler sync --force`
+first and checks the resulting `pylock.toml` in the `lock` job. To compare two locks by hand, run
 `uv run python scripts/compare_lock.py <tested-lock> <synced-lock>`.
 
 The app serves `/health`, `/health/ready`, the `/v1` routes and the `/admin`
@@ -75,11 +72,10 @@ contract change after 1.0. It lives in `backend/app/version.py`, inside the
 Worker bundle, and `pyproject.toml` must match; a test checks it. `/health`
 reports it. `CONTRACT_VERSION` is semver for the client contract alone and moves
 on any change to `openapi.json` or the client fixtures. `ADMIN_CONTRACT_VERSION`
-is semver for the admin contract and moves on any change to `admin-openapi.json`
-or the admin fixtures; only the client version is reported and checked, so an
-admin change never pauses a client. A contract minor bump is always
-additive at every major and a breaking change bumps the major. Every contract
-bump implies at least a server minor bump. `CHANGELOG.md` lists each release, and
+moves on any change to `admin-openapi.json` or the admin fixtures; only the
+client version is reported and checked, so an admin change never pauses a
+client. A contract minor bump is always additive and a breaking change bumps
+the major. Every contract bump implies at least a server minor bump. `CHANGELOG.md` lists each release, and
 `scripts/publish_release.sh <version>` tags it from main.
 
 [Back to the README](../README.md)

@@ -2,11 +2,13 @@
 The one error body, the exception routes raise, and helpers to document it.
 """
 
+from http import HTTPStatus
 from typing import Any
 
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.models.common import (
     INSTANCE_ID_HEADER,
@@ -21,6 +23,7 @@ _DESCRIPTIONS = {
     400: "Missing or malformed instance ID.",
     401: "Missing or wrong admin token.",
     404: "No such pattern, submitter or entry.",
+    405: "Wrong HTTP method for the route. Carries Allow.",
     409: "The target is not in a state that allows this action.",
     410: "The cursor is older than the compaction floor or ahead of the log; run a full resync.",
     411: "A body without a valid Content-Length. Rejected before parsing.",
@@ -28,6 +31,12 @@ _DESCRIPTIONS = {
     422: "Refused. `code` says why; `reasons` lists gate failures.",
     429: "Over a daily cap. Carries Retry-After.",
     503: "Writes are unavailable: the server is missing its secret.",
+}
+_ALLOW = {
+    "Allow": {
+        "description": "The methods the route accepts.",
+        "schema": {"type": "string"},
+    }
 }
 _RETRY_AFTER = {
     "Retry-After": {
@@ -44,6 +53,8 @@ def error_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
         entry: dict[str, Any] = {"model": ErrorResponse, "description": _DESCRIPTIONS[status]}
         if status == 429:
             entry["headers"] = _RETRY_AFTER
+        if status == 405:
+            entry["headers"] = _ALLOW
         out[status] = entry
     return out
 
@@ -74,6 +85,38 @@ class ApiError(Exception):
 async def api_error_handler(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, ApiError)
     return no_store(exc.error.model_dump(mode="json", exclude_none=True), exc.status, exc.headers)
+
+
+_CODE_BY_STATUS = {
+    404: ErrorCode.not_found,
+    401: ErrorCode.unauthorized,
+    403: ErrorCode.unauthorized,
+    409: ErrorCode.invalid_state,
+    411: ErrorCode.length_required,
+    413: ErrorCode.payload_too_large,
+    429: ErrorCode.rate_limited,
+    503: ErrorCode.unavailable,
+}
+
+
+def _phrase(status: int) -> str:
+    try:
+        return f"{HTTPStatus(status).phrase}."
+    except ValueError:
+        return "Request refused."
+
+
+async def http_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Starlette's own errors (404, 405) get the contract body, nosniff and no-store."""
+    assert isinstance(exc, StarletteHTTPException)  # the handler registry types exc as Exception
+    code = _CODE_BY_STATUS.get(exc.status_code) or (
+        ErrorCode.internal_error if exc.status_code >= 500 else ErrorCode.invalid_request
+    )
+    message = "Not found." if exc.status_code == 404 else _phrase(exc.status_code)
+    body = ErrorResponse(code=code, message=message)
+    return no_store(
+        body.model_dump(mode="json", exclude_none=True), exc.status_code, dict(exc.headers or {})
+    )
 
 
 def not_found(what: str = "pattern") -> ApiError:

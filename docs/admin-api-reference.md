@@ -1,6 +1,6 @@
 # Admin API reference
 
-Admin contract version: `0.4.0`. Operator routes for moderating the catalog. No MinusPod client calls them.
+Admin contract version: `0.5.0`. Operator routes for moderating the catalog. No MinusPod client calls them.
 
 Generated from [contract/admin-openapi.json](../contract/admin-openapi.json) by `scripts/generate_api_reference.py`. Do not edit by hand.
 
@@ -37,6 +37,7 @@ Published lists plus candidates with show counts.
 |---|---|---|
 | 200 | Successful Response | `application/json`, [AdminAdScopes](#adminadscopes) |
 | 401 | Missing or wrong admin token. | `application/json`, [ErrorResponse](#errorresponse) |
+| 405 | Wrong HTTP method for the route. Carries Allow. Header: `Allow`. | `application/json`, [ErrorResponse](#errorresponse) |
 
 ### POST /admin/ad-scopes
 
@@ -53,6 +54,7 @@ Add, approve or retire a network or ad platform.
 | 200 | Successful Response | `application/json`, [AdScopeActionResponse](#adscopeactionresponse) |
 | 401 | Missing or wrong admin token. | `application/json`, [ErrorResponse](#errorresponse) |
 | 404 | No such pattern, submitter or entry. | `application/json`, [ErrorResponse](#errorresponse) |
+| 405 | Wrong HTTP method for the route. Carries Allow. Header: `Allow`. | `application/json`, [ErrorResponse](#errorresponse) |
 | 409 | The target is not in a state that allows this action. | `application/json`, [ErrorResponse](#errorresponse) |
 | 422 | Refused. `code` says why; `reasons` lists gate failures. | `application/json`, [ErrorResponse](#errorresponse) |
 
@@ -76,6 +78,7 @@ Ban or unban every write from an IP hash (of the reduced network, an IPv6 /48).
 |---|---|---|
 | 200 | Successful Response | `application/json`, [ShadowbanResponse](#shadowbanresponse) |
 | 401 | Missing or wrong admin token. | `application/json`, [ErrorResponse](#errorresponse) |
+| 405 | Wrong HTTP method for the route. Carries Allow. Header: `Allow`. | `application/json`, [ErrorResponse](#errorresponse) |
 | 422 | Refused. `code` says why; `reasons` lists gate failures. | `application/json`, [ErrorResponse](#errorresponse) |
 
 ### GET /admin/patterns
@@ -101,6 +104,7 @@ List by status, submitter, sponsor match, or recent downvotes.
 |---|---|---|
 | 200 | Successful Response | `application/json`, [AdminPatternList](#adminpatternlist) |
 | 401 | Missing or wrong admin token. | `application/json`, [ErrorResponse](#errorresponse) |
+| 405 | Wrong HTTP method for the route. Carries Allow. Header: `Allow`. | `application/json`, [ErrorResponse](#errorresponse) |
 | 422 | Refused. `code` says why; `reasons` lists gate failures. | `application/json`, [ErrorResponse](#errorresponse) |
 
 ### POST /admin/patterns/{community_id}/correct
@@ -124,6 +128,7 @@ Correct the sponsor or category of a published pattern; clients get it as an ups
 | 200 | Successful Response | `application/json`, [PatternActionResponse](#patternactionresponse) |
 | 401 | Missing or wrong admin token. | `application/json`, [ErrorResponse](#errorresponse) |
 | 404 | No such pattern, submitter or entry. | `application/json`, [ErrorResponse](#errorresponse) |
+| 405 | Wrong HTTP method for the route. Carries Allow. Header: `Allow`. | `application/json`, [ErrorResponse](#errorresponse) |
 | 409 | The target is not in a state that allows this action. | `application/json`, [ErrorResponse](#errorresponse) |
 | 422 | Refused. `code` says why; `reasons` lists gate failures. | `application/json`, [ErrorResponse](#errorresponse) |
 
@@ -148,6 +153,7 @@ Mark a pattern as a duplicate or variant of another. Used by the scheduled dedup
 | 200 | Successful Response | `application/json`, [PatternActionResponse](#patternactionresponse) |
 | 401 | Missing or wrong admin token. | `application/json`, [ErrorResponse](#errorresponse) |
 | 404 | No such pattern, submitter or entry. | `application/json`, [ErrorResponse](#errorresponse) |
+| 405 | Wrong HTTP method for the route. Carries Allow. Header: `Allow`. | `application/json`, [ErrorResponse](#errorresponse) |
 | 409 | The target is not in a state that allows this action. | `application/json`, [ErrorResponse](#errorresponse) |
 | 422 | Refused. `code` says why; `reasons` lists gate failures. | `application/json`, [ErrorResponse](#errorresponse) |
 
@@ -170,6 +176,7 @@ Make the pattern immune to strikes.
 | 200 | Successful Response | `application/json`, [PatternActionResponse](#patternactionresponse) |
 | 401 | Missing or wrong admin token. | `application/json`, [ErrorResponse](#errorresponse) |
 | 404 | No such pattern, submitter or entry. | `application/json`, [ErrorResponse](#errorresponse) |
+| 405 | Wrong HTTP method for the route. Carries Allow. Header: `Allow`. | `application/json`, [ErrorResponse](#errorresponse) |
 | 422 | Refused. `code` says why; `reasons` lists gate failures. | `application/json`, [ErrorResponse](#errorresponse) |
 
 ### DELETE /admin/patterns/{community_id}/lock
@@ -191,6 +198,7 @@ Remove the lock.
 | 200 | Successful Response | `application/json`, [PatternActionResponse](#patternactionresponse) |
 | 401 | Missing or wrong admin token. | `application/json`, [ErrorResponse](#errorresponse) |
 | 404 | No such pattern, submitter or entry. | `application/json`, [ErrorResponse](#errorresponse) |
+| 405 | Wrong HTTP method for the route. Carries Allow. Header: `Allow`. | `application/json`, [ErrorResponse](#errorresponse) |
 | 422 | Refused. `code` says why; `reasons` lists gate failures. | `application/json`, [ErrorResponse](#errorresponse) |
 
 ### POST /admin/patterns/{community_id}/remove
@@ -214,6 +222,7 @@ Remove with a reason, including `takedown`, which deletes the text and keeps its
 | 200 | Successful Response | `application/json`, [PatternActionResponse](#patternactionresponse) |
 | 401 | Missing or wrong admin token. | `application/json`, [ErrorResponse](#errorresponse) |
 | 404 | No such pattern, submitter or entry. | `application/json`, [ErrorResponse](#errorresponse) |
+| 405 | Wrong HTTP method for the route. Carries Allow. Header: `Allow`. | `application/json`, [ErrorResponse](#errorresponse) |
 | 409 | The target is not in a state that allows this action. | `application/json`, [ErrorResponse](#errorresponse) |
 | 422 | Refused. `code` says why; `reasons` lists gate failures. | `application/json`, [ErrorResponse](#errorresponse) |
 
@@ -236,6 +245,7 @@ Republish a removed pattern, clear its counted strikes and lock it.
 | 200 | Successful Response | `application/json`, [PatternActionResponse](#patternactionresponse) |
 | 401 | Missing or wrong admin token. | `application/json`, [ErrorResponse](#errorresponse) |
 | 404 | No such pattern, submitter or entry. | `application/json`, [ErrorResponse](#errorresponse) |
+| 405 | Wrong HTTP method for the route. Carries Allow. Header: `Allow`. | `application/json`, [ErrorResponse](#errorresponse) |
 | 409 | The target is not in a state that allows this action. | `application/json`, [ErrorResponse](#errorresponse) |
 | 422 | Refused. `code` says why; `reasons` lists gate failures. | `application/json`, [ErrorResponse](#errorresponse) |
 
@@ -260,6 +270,7 @@ Archive a known show, or resume its eligible patterns when it returns.
 | 200 | Successful Response | `application/json`, [ShowArchiveResponse](#showarchiveresponse) |
 | 401 | Missing or wrong admin token. | `application/json`, [ErrorResponse](#errorresponse) |
 | 404 | No such pattern, submitter or entry. | `application/json`, [ErrorResponse](#errorresponse) |
+| 405 | Wrong HTTP method for the route. Carries Allow. Header: `Allow`. | `application/json`, [ErrorResponse](#errorresponse) |
 | 422 | Refused. `code` says why; `reasons` lists gate failures. | `application/json`, [ErrorResponse](#errorresponse) |
 
 ### GET /admin/submitters
@@ -282,6 +293,7 @@ List every submitter in `public_id` order, with counts of their patterns and vot
 |---|---|---|
 | 200 | Successful Response | `application/json`, [SubmitterList](#submitterlist) |
 | 401 | Missing or wrong admin token. | `application/json`, [ErrorResponse](#errorresponse) |
+| 405 | Wrong HTTP method for the route. Carries Allow. Header: `Allow`. | `application/json`, [ErrorResponse](#errorresponse) |
 | 422 | Refused. `code` says why; `reasons` lists gate failures. | `application/json`, [ErrorResponse](#errorresponse) |
 
 ### GET /admin/submitters/{public_id}
@@ -303,6 +315,7 @@ Submissions and votes for one submitter.
 | 200 | Successful Response | `application/json`, [SubmitterDetail](#submitterdetail) |
 | 401 | Missing or wrong admin token. | `application/json`, [ErrorResponse](#errorresponse) |
 | 404 | No such pattern, submitter or entry. | `application/json`, [ErrorResponse](#errorresponse) |
+| 405 | Wrong HTTP method for the route. Carries Allow. Header: `Allow`. | `application/json`, [ErrorResponse](#errorresponse) |
 | 422 | Refused. `code` says why; `reasons` lists gate failures. | `application/json`, [ErrorResponse](#errorresponse) |
 
 ### POST /admin/submitters/{public_id}/shadowban
@@ -326,6 +339,7 @@ Ban or unban a submitter.
 | 200 | Successful Response | `application/json`, [ShadowbanResponse](#shadowbanresponse) |
 | 401 | Missing or wrong admin token. | `application/json`, [ErrorResponse](#errorresponse) |
 | 404 | No such pattern, submitter or entry. | `application/json`, [ErrorResponse](#errorresponse) |
+| 405 | Wrong HTTP method for the route. Carries Allow. Header: `Allow`. | `application/json`, [ErrorResponse](#errorresponse) |
 | 422 | Refused. `code` says why; `reasons` lists gate failures. | `application/json`, [ErrorResponse](#errorresponse) |
 
 ## Schemas

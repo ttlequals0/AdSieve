@@ -3,8 +3,9 @@
 The contract is two generated OpenAPI documents plus request and response
 fixtures for every route. AdSieve and MinusPod both test against it. The
 client document holds the routes a MinusPod instance calls. The admin
-document holds the routes the admin router guards, which only the operator calls. Each has
-its own version, so an admin change never moves the version a client pins.
+document holds the routes the admin router guards, which only the operator
+calls. Each has its own version, so an admin change never moves the version a
+client pins. Current versions: client 0.19.0, admin 0.5.0.
 
 ## What is here
 
@@ -21,10 +22,10 @@ its own version, so an admin change never moves the version a client pins.
 `contract_version`. `info.version` in `admin-openapi.json` is
 `ADMIN_CONTRACT_VERSION` in the same file, and `admin-index.json` carries it
 as `admin_contract_version`. A route is in the admin document when the admin
-router guards it, whatever its path. The development-only `/openapi.json` serves both
-in one document and states both versions in `info.version`. Every route is in exactly one document, and a
-test fails when one is in neither or both. A schema both documents use is in
-both, with the same definition.
+router guards it, whatever its path. The development-only `/openapi.json` serves
+both in one document and states both versions in `info.version`. Every route is
+in exactly one document, and a test fails when one is in neither or both. A
+schema both documents use is in both, with the same definition.
 
 [docs/api-reference.md](../docs/api-reference.md) and
 [docs/admin-api-reference.md](../docs/admin-api-reference.md) render the two
@@ -39,15 +40,15 @@ uv run python scripts/generate_api_reference.py          # rewrite both referenc
 uv run python scripts/generate_api_reference.py --check  # exit 1 when either is out of date
 ```
 
-Change a model or route, regenerate, edit the fixtures, bump the version of
-the document the route is in. `tests/test_contract.py` fails when a checked-in
-file differs from what the app generates, when a route status has no fixture,
-or when a fixture does not match its model.
+After you change a model or route, regenerate, edit the fixtures and bump the
+version of the document the route is in. `tests/test_contract.py` fails when a
+checked-in file differs from what the app generates, when a route status has no
+fixture, or when a fixture does not match its model.
 
 ## How MinusPod uses it
 
 MinusPod keeps a copy of `openapi.json` and the client fixtures (`fixtures/index.json` and the
-directories it lists) in its own tree and records the contract version it copied. It ignores
+directories it lists) in its own tree, pinned to an AdSieve commit, and records the contract version it copied. It ignores
 `admin-openapi.json` and the admin fixtures. Its tests parse each response fixture
 with its client code and build each request from the request fixtures. When
 the server changes the contract, MinusPod copies the new files and bumps the
@@ -112,7 +113,7 @@ For either document:
 
 Patch, minor and major mean what the list above says at every version, including below 1.0.0. A minor bump is always additive, and any breaking change bumps the major, so the first breaking change to the client contract makes it 1.0.0.
 
-Current versions: client contract 0.18.0 adds `active_users` to `GET /v1/stats`; 0.17.0 added `GET /v1/sponsors`, `GET /v1/stats` and `GET /v1/quota`. Clients that accept newer minors keep writing. Older MinusPod releases pause submissions and votes until they update. Deploy the server only after a MinusPod release with the new rule is available. Admin contract 0.4.0 adds `POST /admin/patterns/{community_id}/correct`; no client checks it.
+Recent bumps: client 0.19.0 added the 405 answer (`ErrorResponse`, with an `Allow` header) to every route; 0.18.0 added `active_users` to `GET /v1/stats`; 0.17.0 added `GET /v1/sponsors`, `GET /v1/stats` and `GET /v1/quota`. Clients that accept newer minors keep writing. Older MinusPod releases pause submissions and votes until they update, so deploy a minor bump only after a MinusPod release with the new rule is available. Admin 0.5.0 added the same 405 answer; 0.4.0 added `POST /admin/patterns/{community_id}/correct`. No client checks the admin version.
 
 Moving a route from one document to the other, with no change a client can see,
 is a patch of the client document.

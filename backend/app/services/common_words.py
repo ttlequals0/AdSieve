@@ -39,7 +39,17 @@ STOPWORDS_BY_LANGUAGE = {
 _ENGLISH = rules._CANONICAL_STOPWORDS
 ALL_STOPWORDS = _ENGLISH.union(*STOPWORDS_BY_LANGUAGE.values())
 _WORD = re.compile(r"\w+")
-_TLD = re.compile(r"\.(?:com|org|net|co|io|fm|tv|ai)$", re.IGNORECASE)
+GENERIC_TLDS = frozenset(
+    "com org net info biz app dev io ai fm tv co me xyz online site store shop tech club live show"
+    " audio media news blog page link fun pro life world today studio network health care fit money"
+    " finance cloud design academy education edu gov".split()
+)
+_GENERIC = "|".join(sorted(GENERIC_TLDS))
+# Optional second-level label only before a two-letter country code (co.uk, com.au).
+_TLD = re.compile(
+    rf"(?:\.(?:co|com|org|net|ac|gov|edu)(?=\.[a-z]{{2}}$))?\.(?:[a-z]{{2}}|{_GENERIC})$",
+    re.IGNORECASE | re.ASCII,
+)
 
 
 def words(text: str) -> list[str]:

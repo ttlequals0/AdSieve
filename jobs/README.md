@@ -21,9 +21,9 @@ Set these repository variables and secrets before enabling the workflows:
 | `CLOUDFLARE_API_TOKEN` secret | A token limited to D1 for that account; see "Backup token" |
 | `B2_BUCKET_ID` variable | Private bucket with an expiry rule covering `adsieve/` |
 | `B2_APPLICATION_KEY_ID`, `B2_APPLICATION_KEY` secrets | Bucket-scoped key with `listBuckets`, `listFiles`, `writeFiles` and `deleteFiles`. With `readBucketRetentions` the job also checks that no default object lock blocks expiry. A key made in the B2 web UI lacks it, and the job then logs a warning and skips that check |
-| `SCOPE_MINIMUM` variable | Minimum active shows, chosen after reviewing the first report |
-| `NETWORK_GROUPING` variable | Optional `publisher`, `owner_email_domain`, `feed_domain` or `author` |
-| `REFRESH_APPLY` variable | Set to `true` after reviewing counts and setting `SCOPE_MINIMUM` |
+| `SCOPE_MINIMUM` variable | Minimum active shows, chosen after reviewing the first report. Unset |
+| `NETWORK_GROUPING` variable | Optional `publisher`, `owner_email_domain`, `feed_domain` or `author`. Unset |
+| `REFRESH_APPLY` variable | Set to `true` after reviewing counts and setting `SCOPE_MINIMUM`. Unset |
 
 The mirror uses the workflow token with `contents: write`. Other jobs keep
 read-only repository permissions. Branch rules must permit the workflow to
@@ -31,8 +31,9 @@ replace `data`. A lease prevents overwriting a concurrent export.
 
 ## Backup token
 
-Only the backup workflow uses `CLOUDFLARE_API_TOKEN`. Give it a token that
-can reach D1 and nothing else, separate from the token used to deploy:
+The backup workflow and the backup step of the deploy job use
+`CLOUDFLARE_API_TOKEN`. Give it a token that can reach D1 and nothing else,
+separate from the token used to deploy:
 
 1. In the Cloudflare dashboard, open My Profile, then API Tokens, then Create
    Token, then Custom token.
@@ -42,24 +43,25 @@ can reach D1 and nothing else, separate from the token used to deploy:
 3. Account Resources: include only the AdSieve account. Set an expiry and
    note the date.
 4. Store it with `gh secret set CLOUDFLARE_API_TOKEN` and paste it at the
-   prompt, then run the Database backup workflow by hand to confirm it.
-5. Keep the deploy token only in the local environment file, not in Actions.
+   prompt. Run the Database backup workflow by hand to confirm it.
+5. Do not reuse the deploy token here. It is a separate secret,
+   `CLOUDFLARE_DEPLOY_TOKEN`, that only the deploy job reads.
 
 ## Backup and restore
 
 The backup uses [Cloudflare's D1 export API](https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/export/) and streams the download to a
 temporary gzip file. It checks the upload checksum and never publishes the
-database as an Actions artifact. The bucket must be private and have no
-default object lock that prevents expiry.
+database as an Actions artifact. The bucket must be private with no default
+object lock that prevents expiry.
 
 Configure an upload-age lifecycle rule for `adsieve/`: hide after 29 days
 and delete 1 day after hiding. A rule that only deletes old versions is
-insufficient because each backup has a distinct filename. B2 processes
-lifecycle rules periodically; deletion is not instantaneous at the age
-boundary. The daily job also deletes expired versions explicitly.
+insufficient because each backup has a distinct filename. B2 applies lifecycle
+rules periodically, so deletion lags the age boundary; the daily job also
+deletes expired versions explicitly.
 
-Download a backup from the private bucket as `backup.sql.gz`, then restore
-to a new D1 database before changing the Worker's binding:
+To restore, download a backup from the private bucket as `backup.sql.gz` and
+load it into a new D1 database before changing the Worker's binding:
 
 ```bash
 gunzip -c backup.sql.gz > backup.sql
@@ -68,8 +70,8 @@ uv run pywrangler d1 execute adsieve-restore --remote --file backup.sql
 ```
 
 Check the restored data and migrations before pointing production at it.
-An interrupted or failed scheduled backup must be investigated; daily
-scheduling alone does not guarantee a recovery point.
+Investigate any interrupted or failed scheduled backup: daily scheduling alone
+does not guarantee a recovery point.
 
 ## Public mirror
 
@@ -81,9 +83,9 @@ are excluded. Failed pagination aborts publication.
 After a takedown, run the mirror by hand so the text leaves the public
 catalog before the next daily run: `gh workflow run mirror.yml --ref main`.
 
-A new root commit replaces the current `data` branch on each export. Old
-objects, caches, forks and downloaded copies can remain accessible.
-Replacing branch history does not guarantee their deletion; see
+A new root commit replaces the `data` branch on each export. Old objects,
+caches, forks and downloaded copies can remain accessible, so replacing history
+does not guarantee deletion; see
 [GitHub's deletion limits](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository).
 
 ## Dedupe and refresh
@@ -98,7 +100,8 @@ target's active status. Variants remain published.
 
 The first refresh writes a report and makes no changes. Reports include
 available source fields, ranked counts under each grouping, and unmatched
-shows. Source data comes only from
+shows. Choose `SCOPE_MINIMUM` and `NETWORK_GROUPING` from that report, then set
+`REFRESH_APPLY`. Source data comes only from
 [Podcast Index](https://github.com/Podcastindex-org/database). An unavailable
 download or incompatible schema fails the job before any writes.
 
@@ -123,9 +126,9 @@ Both commands read `ADSIEVE_URL` and `ADSIEVE_ADMIN_TOKEN` from the environment.
 
 A manual run of the Dedupe or Podcast Index refresh workflow is report-only
 unless its `apply` input is set; the input defaults to false. A scheduled run
-always has `apply` on. Refresh also needs the `REFRESH_APPLY` variable to be
-`true` before it applies anything. To inspect the current catalog, dispatch each with `apply` off, then download the
-report artifact:
+always has `apply` on, but refresh applies nothing unless `REFRESH_APPLY` is
+`true`. To inspect the current catalog, dispatch each with `apply` off, then
+download the report artifact:
 
 ```bash
 gh workflow run dedupe.yml --ref main -f apply=false
@@ -133,16 +136,16 @@ gh workflow run refresh-scopes.yml --ref main -f apply=false
 gh run download <run-id>
 ```
 
-Choose `SCOPE_MINIMUM` and `NETWORK_GROUPING` from the first refresh report,
-then set `REFRESH_APPLY`.
 
-## Seed checks and the MinusPod pin
+## Seed checks and the MinusPod pins
 
-CI checks out MinusPod at the commit pinned in `.github/workflows/main.yml`.
-The seed tests read its `patterns/community/` directory through `MINUSPOD_DIR`.
-MinusPod removes that directory when it cuts over to this server, so keep the
-pin on a commit that still has it. Move the pin only after the seed checks
-read the `data` branch mirror instead.
+`.github/workflows/main.yml` checks out MinusPod twice in the `checks` job:
+
+- An older pin, exposed as `MINUSPOD_DIR`, keeps `patterns/community/`, which MinusPod removed at cutover. The seed tests read it. Keep the pin on a commit that still has that directory, and move it only after the seed checks read the `data` branch mirror instead.
+- A current pin, exposed as `MINUSPOD_CURRENT_DIR`, supplies the shared rules module, its test vectors and the seed data that `tests/test_minuspod_parity.py` compares. The test fails in CI when the checkout is missing and skips locally.
+
+`scripts/import_seed_patterns.py` reads `patterns/community/` too, so rerunning
+it needs a MinusPod checkout at the older pinned commit.
 
 ## Worker cron tasks
 

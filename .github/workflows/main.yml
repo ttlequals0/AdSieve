@@ -18,6 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Older pin: keeps patterns/community, which MinusPod removed at cutover
       - uses: actions/checkout@v4
         with:
           repository: ttlequals0/MinusPod
@@ -28,6 +29,16 @@ jobs:
             src/utils
             src/seed_data
             patterns/community
+      - uses: actions/checkout@v4
+        with:
+          repository: ttlequals0/MinusPod
+          ref: 584888538138f249bb332bb732b84293503149c4
+          path: .minuspod-current
+          persist-credentials: false
+          sparse-checkout: |
+            src/utils
+            src/seed_data
+            tests/vectors/shared_rules
       - uses: astral-sh/setup-uv@v5
         with:
           version: ">=0.13.4"
@@ -35,6 +46,7 @@ jobs:
       - run: scripts/run_ci_checks.sh
         env:
           MINUSPOD_DIR: ${{ github.workspace }}/.minuspod
+          MINUSPOD_CURRENT_DIR: ${{ github.workspace }}/.minuspod-current
 
   smoke:
     name: Worker smoke test

@@ -228,11 +228,24 @@ def test_every_route_status_has_a_fixture() -> None:
     have = {(e["operation_id"], e["status"]) for e in ENTRIES}
     for op, info in OPS.items():
         for status in info["responses"]:
+            if status == 405:
+                continue  # shared answer, pinned by test_every_operation_documents_the_405_answer
             assert (op, status) in have, f"{op} {status} has no fixture"
     for e in ENTRIES:
         info = OPS[e["operation_id"]]
         assert e["status"] in info["responses"], f"{e['operation_id']} {e['status']}"
         assert (e["method"], e["route"]) == (info["method"], info["path"])
+
+
+def test_every_operation_documents_the_405_answer() -> None:
+    for name in ("openapi.json", "admin-openapi.json"):
+        for path, methods in read_document(name)["paths"].items():
+            for method, op in methods.items():
+                response = op["responses"]["405"]
+                where = f"{name} {method} {path}"
+                schema = response["content"]["application/json"]["schema"]
+                assert schema["$ref"] == "#/components/schemas/ErrorResponse", where
+                assert "Allow" in response["headers"], where
 
 
 def test_index_lists_every_file() -> None:

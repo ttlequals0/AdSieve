@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from httpx import AsyncClient
 
-from app.services import pii, variants
+from app.services import common_words, gates, pii, variants
 from app.services.gates import mixes_scripts
 from app.utils import shared_rules as rules
 from tests.test_submit_route import TEXT, body, codes, post
@@ -161,6 +161,22 @@ def test_pii_time_grows_linearly_with_the_input() -> None:
     assert pii.has_pii("x" * 5000 + " some.one@yahoo.com")
 
 
+@pytest.mark.parametrize(
+    ("number", "is_pii"),
+    [
+        ("0800 123 4567", False),
+        ("0808 123 4567", False),
+        ("1800 123 456", False),
+        ("+800 123 456 7890", False),
+        ("0207 123 4567", True),
+        ("+44 207 123 4567", True),
+        ("1300 123 456", True),
+    ],
+)
+def test_toll_free_numbers_outside_north_america_are_allowed(number: str, is_pii: bool) -> None:
+    assert pii.has_pii(f"Call {number} today.") is is_pii
+
+
 GENERIC = "Welcome back to the show everyone, let's get into today's episode."
 SHOW_INTRO = (
     "Welcome back to the weekly roundup where we talk about the news of the week with friends."
@@ -283,13 +299,41 @@ async def test_naming_the_sponsor_does_not_stand_in_for_overlap(
     assert got == [("intro", 0, "no_overlap")]
 
 
-@pytest.mark.parametrize("alias", ["show.com", "the.io", "Podcast.fm", "today.co"])
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "show.com",
+        "the.io",
+        "Podcast.fm",
+        "today.co",
+        "show.app",
+        "show.de",
+        "podcast.co.uk",
+        "today.com.au",
+        "the.show.dev",
+        "SHOW.APP",
+        "show.com",
+    ],
+)
 async def test_a_common_word_behind_a_domain_suffix_is_refused(
     migrated_client: AsyncClient, alias: str
 ) -> None:
     assert await sponsor_reasons(migrated_client, sponsor_aliases=[alias]) == [
         ("sponsor_name", "sponsor_aliases")
     ]
+
+
+@pytest.mark.parametrize("alias", ["acme.app", "Acme.app", "acme.co.uk", "acme.de", "the.acmecorp"])
+def test_a_real_name_behind_a_domain_suffix_is_kept(alias: str) -> None:
+    assert gates.alias_problem(alias, "Acme", "en") is None
+
+
+def test_forms_strip_one_or_two_part_suffixes_but_not_a_non_ascii_one() -> None:
+    assert common_words.forms("show.app") == ["show.app", "show"]
+    assert common_words.forms("show.co.uk") == ["show.co.uk", "show"]
+    assert common_words.forms("show.\u00e9\u00e9") == ["show.\u00e9\u00e9"]
+    assert common_words.forms("show") == ["show"]
+    assert common_words.forms("the.acmecorp") == ["the.acmecorp"]
 
 
 @pytest.mark.parametrize("language", ["es", "de", "fr", "pt", "ja", "xx"])

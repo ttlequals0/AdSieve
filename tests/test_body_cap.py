@@ -111,3 +111,20 @@ async def test_the_streamed_count_is_a_second_line_when_the_declared_length_lies
     scope = {"type": "http", "method": "POST", "headers": [(b"content-length", b"10")]}
     await BodyLimitMiddleware(app)(scope, receive, send)
     assert sent[0]["status"] == 413
+
+
+async def test_the_cap_counts_utf8_bytes_not_characters(migrated_client: AsyncClient) -> None:
+    def body(chars: int) -> bytes:
+        return json.dumps({"text": "\u5e7f" * chars}, ensure_ascii=False).encode("utf-8")
+
+    # 3,500 CJK characters are 10.5 KB as UTF-8 and 21 KB as \uXXXX escapes
+    inside = body(3500)
+    assert 3 * 3500 < len(inside) < 16384 < len(json.dumps({"text": "\u5e7f" * 3500}))
+    sent = {**headers(), "content-type": "application/json"}
+    passed = await migrated_client.post("/v1/patterns", content=inside, headers=sent)
+    assert passed.status_code not in (411, 413)
+    # 5,500 characters are under 16,384 as characters but over it as bytes
+    over = body(5500)
+    assert 5500 < 16384 < len(over)
+    refused = await migrated_client.post("/v1/patterns", content=over, headers=sent)
+    assert refused.status_code == 413

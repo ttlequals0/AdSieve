@@ -1,8 +1,7 @@
 # API
 
-The public routes a MinusPod instance calls, and the limits that apply to them. The routes, their fields and every error answer are in the generated contract, [contract/openapi.json](../contract/openapi.json), with request and response fixtures for each route; [contract/README.md](../contract/README.md) explains how it is kept and how clients check its version.
-[api-reference.md](api-reference.md) renders it as a readable page, one section per route and one per schema. It is generated, so it matches the contract.
-The `/admin` routes are in [admin-api.md](admin-api.md). They are in a separate document, [contract/admin-openapi.json](../contract/admin-openapi.json), with their own version, so no client reads them.
+The public routes a MinusPod instance calls, and their limits. Fields and error answers are in the generated contract, [contract/openapi.json](../contract/openapi.json), with fixtures per route. [contract/README.md](../contract/README.md) covers the version check, and [api-reference.md](api-reference.md) renders the contract as a page.
+The `/admin` routes are in [admin-api.md](admin-api.md) and a separate contract, [contract/admin-openapi.json](../contract/admin-openapi.json), with its own version. No client reads it.
 
 ## Routes
 
@@ -18,11 +17,11 @@ The `/admin` routes are in [admin-api.md](admin-api.md). They are in a separate 
 | `POST /v1/patterns` | Submit one pattern: 201 created or variant, 200 duplicate, 422 `rejected` with one reason per failed gate |
 | `POST /v1/patterns/{community_id}/vote` | Cast, change or undo a vote. The answer is the same whether or not a downvote counted |
 
-Writes carry the private instance ID in the `X-Instance-ID` header. The conventions, the error body and the status codes are in [contract/README.md > Conventions](../contract/README.md#conventions). The four [tiers](how-it-works.md#tiers) decide who a pattern reaches.
+Writes carry the private instance ID in the `X-Instance-ID` header. Conventions, the error body and status codes are in [contract/README.md > Conventions](../contract/README.md#conventions). The four [tiers](how-it-works.md#tiers) decide who a pattern reaches.
 
 ## Sponsors
 
-`GET /v1/sponsors` lists the sponsors an instance can treat as known: those with at least one pattern the changes feed would serve (active, not show tier). Removed, hidden, taken-down and shadowbanned patterns do not count. Only the `sponsor` category and patterns without a category count, because a cross or self promo names a show or network. Language and tier do not filter the list. It takes no parameters, needs no instance ID and is public.
+`GET /v1/sponsors` lists the sponsors an instance can treat as known: those with at least one pattern the changes feed would serve (active, not show tier). Removed, hidden, taken-down and shadowbanned patterns do not count. Only the `sponsor` category and patterns without a category count, because a cross or self promo names a show or network. Language and tier do not filter the list. It takes no parameters and needs no instance ID.
 
 | Field | Meaning |
 |---|---|
@@ -31,15 +30,13 @@ Writes carry the private instance ID in the `X-Instance-ID` header. The conventi
 | `sponsors[].patterns` | Visible patterns for the sponsor, whatever their spelling |
 | `sponsors[].seed` | The name is on the vendored seed list |
 
-- Sponsors are grouped by the stored sponsor key, so spellings that canonicalize the same count as one sponsor. The key is not returned.
-- The list is sorted by name, case-insensitively, and holds at most 2,000 sponsors. Past that the server keeps the first 2,000 sponsor keys in key order and leaves the rest out. The answer says nothing about the cut.
-- When a sponsor has more than 20 aliases, the first 20 in sorted order are returned.
-- Cached 300 s (`Cache-Control: public, max-age=300`), shared by every caller. A new or removed pattern shows within that time.
-- The route has no error of its own.
+- Sponsors are grouped by the stored sponsor key, so spellings that canonicalize the same count as one sponsor. The key is not returned. A sponsor with more than 20 aliases returns the first 20 in sorted order.
+- The list is sorted by name, case-insensitively, and holds at most 2,000 sponsors. Past that the server keeps the first 2,000 sponsor keys in key order and the answer does not flag the cut.
+- Cached 300 s (`Cache-Control: public, max-age=300`). A new or removed pattern shows within that time. The route has no error of its own.
 
 ## Stats
 
-`GET /v1/stats` returns totals over the same patterns the changes feed serves (active, not show tier), for a quick health or stats display. It takes no parameters, needs no instance ID and is public.
+`GET /v1/stats` returns totals over the same patterns the changes feed serves (active, not show tier). It takes no parameters and needs no instance ID.
 
 | Field | Meaning |
 |---|---|
@@ -54,13 +51,12 @@ Writes carry the private instance ID in the `X-Instance-ID` header. The conventi
 | `latest_change` | `seq`, the head of the change log (the cursor a full sync ends on, 0 when empty), and `at`, when that change was logged (`null` when empty) |
 | `version`, `contract_version` | Server version and client contract version, as `/health` reports them |
 
-- Cached 300 s (`Cache-Control: public, max-age=300`). A write shows within that time.
-- `added_per_day` counts patterns still visible, so a pattern removed later no longer appears in the day it was created.
-- No submitter ID, instance, address, shadowban, strike, removed or hidden figure is returned; `contributors` and `active_users` are the only aggregates about submitters. See [privacy.md](privacy.md#what-the-public-read-routes-expose).
+- Cached 300 s (`Cache-Control: public, max-age=300`), so a write shows within that time. `added_per_day` counts patterns still visible, so a pattern removed later no longer appears in the day it was created.
+- No submitter ID, instance, address, shadowban, strike, removed or hidden figure is returned. See [privacy.md](privacy.md#what-the-public-read-routes-expose).
 
 ## Quota
 
-`GET /v1/quota` tells a caller how much of its daily write allowance is left, so an instance can pace its queue instead of finding the cap by a 429. It needs the `X-Instance-ID` header and a client address, like a write.
+`GET /v1/quota` tells a caller how much of its daily write allowance is left, so an instance can pace its queue. It needs the `X-Instance-ID` header and a client address, like a write.
 
 | Field | Meaning |
 |---|---|
@@ -72,9 +68,9 @@ Writes carry the private instance ID in the `X-Instance-ID` header. The conventi
 | `limits[].resets_at` | The next UTC midnight, when the counters restart. The same for every entry |
 
 - Five entries, always in this order: submissions per submitter, submissions per IP hash, votes per submitter, votes per IP hash, attempts per IP hash. A write is refused when any entry that applies to it has no room, so read the smallest `remaining`. The attempts cap counts every write request from the network before the gates run, refused ones included.
-- The numbers come from the same counters and `settings` values the write routes use, so they agree with enforcement. A cap changed in `settings` shows at once.
+- The numbers come from the counters and `settings` values the write routes use. A cap changed in `settings` shows at once.
 - The call counts nothing, is not itself limited and creates no counter or submitter row. It identifies the caller the way a write does, by the hashed instance ID and IP hash. A shadowbanned caller gets the same shape.
-- `Cache-Control: no-store`. The answer is per caller and is never cached.
+- `Cache-Control: no-store`: the answer is per caller.
 
 | Status | `code` | When |
 |---|---|---|
@@ -84,10 +80,14 @@ Writes carry the private instance ID in the `X-Instance-ID` header. The conventi
 
 ## Cache and write limits
 
-The public read routes use the Workers Cache API through a runtime seam: 300 s for a full sync, shows, ad scopes, sponsors and stats, 60 s for a delta. `GET /v1/quota` is never cached.
-Cloudflare documents the Cache API as functional on custom domains only, so
-expect every read to reach D1 on `workers.dev`. Each network may make 1000
-write attempts a day, refused ones included, so one user behind a shared
-address can use up the attempts of everyone on it.
+The public read routes use the Workers Cache API.
+
+| Read | Cached |
+|---|---|
+| `GET /v1/changes?since=0` (first page of a full sync), shows, ad scopes, sponsors, stats | 300 s |
+| `GET /v1/changes` with `since` above 0 (later pages and deltas), a stale-cursor 410 | 60 s |
+| `GET /v1/quota`, a cursor ahead of the log, writes | never |
+
+The Cache API works on custom domains only, so a deployment on `workers.dev` reads D1 every time. `EDGE_CACHE=off` skips it. Each network may make 1000 write attempts a day, refused ones included, so one user behind a shared address can use up the attempts of everyone on it.
 
 [Back to the README](../README.md)

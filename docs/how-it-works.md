@@ -1,7 +1,6 @@
 # How it works
 
-The flow of a pattern from one MinusPod instance to the others, and the four tiers a pattern can be shared at.
-[design.md](design.md) holds the decisions behind it and the [glossary](glossary.md) defines the terms.
+How a pattern travels from one MinusPod instance to the others, and the four tiers it can be shared at. [design.md](design.md) has the decisions; the [glossary](glossary.md) defines the terms.
 
 1. An operator picks patterns in MinusPod, reviews each one, and confirms it.
    The instance cleans the text, checks it against the catalog for duplicates,
@@ -12,18 +11,15 @@ The flow of a pattern from one MinusPod instance to the others, and the four tie
    Matching happens on the instance, so the server never sees what an instance
    listens to.
 4. An operator can upvote or downvote a synced pattern. Three downvotes from
-   different instances on different networks remove it.
+   different networks remove it.
 
 The model follows [SponsorBlock](https://sponsor.ajay.app/), which MinusPod
 already uses for YouTube feeds. SponsorBlock stores timestamps for one video.
 AdSieve stores text that can match across many shows.
 
-AdSieve is an independent project. It is not affiliated with SponsorBlock and
-uses none of its code.
+AdSieve is independent of SponsorBlock and uses none of its code.
 
 ## Tiers
-
-A pattern is shared at one of four tiers.
 
 | Tier | Holds | Reaches |
 |---|---|---|
