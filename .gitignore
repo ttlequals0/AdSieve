@@ -38,3 +38,4 @@ superpowers/
 
 # Scratch files from scripts
 tmp*.sql
+.minuspod-current/

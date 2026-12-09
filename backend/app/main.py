@@ -7,11 +7,18 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.admin.router import admin_router
 from app.api.body_limit import BodyLimitMiddleware
 from app.api.docs import router as docs_router
-from app.api.errors import ApiError, api_error_handler, no_store, validation_error_handler
+from app.api.errors import (
+    ApiError,
+    api_error_handler,
+    http_error_handler,
+    no_store,
+    validation_error_handler,
+)
 from app.api.health import router as health_router
 from app.api.v1.router import api_router as v1_router
 from app.config import settings
@@ -31,17 +38,12 @@ app = FastAPI(
 
 app.add_exception_handler(RequestValidationError, validation_error_handler)
 app.add_exception_handler(ApiError, api_error_handler)
+app.add_exception_handler(StarletteHTTPException, http_error_handler)
 app.add_middleware(BodyLimitMiddleware)
 app.include_router(health_router, tags=["health"])
 app.include_router(docs_router)
 app.include_router(v1_router, prefix="/v1")
 app.include_router(admin_router, prefix="/admin")
-
-
-@app.exception_handler(404)
-async def not_found_handler(request: Request, exc: Exception) -> JSONResponse:
-    body = ErrorResponse(code=ErrorCode.not_found, message="Not found.")
-    return no_store(body.model_dump(mode="json", exclude_none=True), 404)
 
 
 @app.exception_handler(500)

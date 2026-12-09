@@ -6,12 +6,8 @@ import asyncio
 import hashlib
 import hmac
 import json
-import os
-import subprocess
-import sys
 from collections.abc import Awaitable
 from datetime import UTC, datetime
-from pathlib import Path
 
 from pydantic import SecretStr
 
@@ -28,8 +24,6 @@ from app.services.notifications import (
     notify_limited,
 )
 
-ROOT = Path(__file__).resolve().parent.parent
-MINUSPOD = Path(os.environ.get("MINUSPOD_DIR", "/nonexistent-set-MINUSPOD_DIR"))
 CLOCK = datetime(2026, 11, 30, 12, 0, 5, tzinfo=UTC)
 
 
@@ -194,17 +188,6 @@ def test_settings_read_a_worker_style_env_object() -> None:
     assert loaded.production and loaded.WEBHOOK_URL is None
     assert loaded.ADMIN_TOKEN is not None and loaded.ADMIN_TOKEN.get_secret_value() == "t" * 40
     assert Settings.from_env({"ENVIRONMENT": "production"}).production
-
-
-def test_vendored_seed_data_matches_minuspod() -> None:
-    if not (MINUSPOD / "src" / "seed_data").is_dir():
-        return
-    result = subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "vendor_seed_data.py"), str(MINUSPOD), "--check"],
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 0, result.stdout
 
 
 def test_vendored_seed_data_counts() -> None:

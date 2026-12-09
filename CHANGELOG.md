@@ -4,6 +4,17 @@ All notable changes to the server are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The API contract
 has its own version, in `contract/README.md`.
 
+## [0.7.1] - 2026-12-09
+
+### Changed
+
+- A sponsor name made only of common words is now refused behind any two-letter country suffix and a longer list of generic ones. Only eight suffixes were checked before.
+- CI now compares the shared rules module, its test vectors and the seed list with a current MinusPod checkout, and fails when the checkout is missing.
+- Error answers from the framework's defaults, such as 405, are JSON with `X-Content-Type-Options: nosniff`.
+- Documentation corrections: the edge cache lifetimes, the vote and sync rules, the release list and the status page.
+- CPU time is now measured on the deployed Worker and recorded in the status page: 10 to 159 ms a request against the 10 ms free-tier figure.
+- The client contract stays 0.18.0.
+
 ## [0.7.0] - 2026-12-07
 
 ### Added

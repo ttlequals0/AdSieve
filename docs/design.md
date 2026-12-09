@@ -3,7 +3,7 @@
 Terms used here are defined in the [glossary](glossary.md).
 
 Status: design agreed and built. The server is deployed. Its read, write and admin routes and its cleanup and repair tasks run.
-The backup, mirror export and dedupe jobs are enabled. Ad scope refresh reports only until the maintainer chooses thresholds.
+The backup, mirror export and dedupe jobs are enabled. Ad scope refresh completed its first report-only run on 2026-12-09 and changes nothing until the maintainer chooses thresholds.
 MinusPod 2.104.1 ships the client for sync, submission and votes.
 [Implementation status](status.md) has the table; this document holds decisions.
 The app-side work for build steps 1 and 2 is itemized in
@@ -77,7 +77,7 @@ https://developers.cloudflare.com/d1/platform/pricing/):
 
 | Limit | Free | Consequence |
 |---|---|---|
-| CPU per request | 10 ms | The expensive similarity comparison runs on the client. One pattern per submit request. Whether Python and FastAPI fit this limit is not yet measured |
+| CPU per request | 10 ms | The expensive similarity comparison runs on the client. One pattern per submit request. Python and FastAPI run over it on the deployed Worker; see "Decision: language and repository layout" |
 | D1 rows read | 5 million per day | Full-sync pages are cached at the edge. Delta syncs read only new change rows |
 | D1 rows written | 100,000 per day | Not a constraint |
 | D1 database size | 500 MB | Not a constraint at a few KB per pattern |
@@ -155,10 +155,9 @@ both.
 The app runs under `pywrangler dev` against a local D1 database and serves
 the health, `/v1` and `/admin` routes.
 
-CPU time per request on the deployed free tier has not been measured. Python starts
-slower than JavaScript, and the free tier allows 10 ms. The first server task
-is to deploy the skeleton and measure. If it does not fit, Workers Paid at $5
-a month is the fallback and nothing else in the design changes.
+CPU time on the deployed Worker was measured on 2026-12-09 with `pywrangler tail`, three requests to each read route at version 0.7.0. It was 10 to 159 ms a request, and `/health` took 56, 76 and 102 ms. On every route at least two of the three ran over the 10 ms free-tier figure, and every request answered 200. Cloudflare documents some tolerance for a Worker that runs over and gives no amount. Its pages do not say whether the tail figure includes loading the Python snapshot.
+If the tolerance ends, Workers Paid at $5 a month is the fallback and nothing
+else in the design changes.
 
 Both sides are Python, so the small rules that client and server must agree
 on are written once, in `backend/app/utils/shared_rules.py`. The module uses
@@ -216,7 +215,8 @@ classification. These things change:
 
 - The server assigns `community_id`. The client stops generating one.
 - A pattern is eligible only after the operator confirms it in the review
-  step. The `confirmation_count >= 1` gate is dropped. More false positives
+  step. The confirm is a step in the UI; the app's own API accepts a queued
+  pattern without it. The `confirmation_count >= 1` gate is dropped. More false positives
   than confirmations still rejects.
 - Disabled and retired patterns, and patterns not matched within Pattern
   Cleanup's "Retire after (days unused)" setting, are left out of the list.
@@ -237,7 +237,7 @@ written to D1:
 | Duration | `avg_duration` above 0 and at most 300 seconds when present |
 | Language | `source_language` present, in MinusPod's tag shape: two or three letters and optional subtags (`en`, `yue`, `pt-BR`). The server keeps the lowercased primary subtag and checks no code list |
 | Category | One of the seven segment categories, or absent |
-| Sponsor name | Passes the sponsor name rule in the sanitization section. A name or alias made only of common words is refused, also once a domain suffix is removed ("show.com"), unless it is on the seed list. An alias has at least 3 characters |
+| Sponsor name | Passes the sponsor name rule in the sanitization section. A name or alias made only of common words is refused, also once a domain suffix (a two-letter country suffix or a listed generic one) is removed ("show.com"), unless it is on the seed list. An alias has at least 3 characters |
 | Category rules | `sponsor`: sponsor required and named in the text. `cross_promo`, `self_promo`: a name required and named, not checked against the sponsor list. `intro`, `outro`, `recap`, `interaction`: no sponsor, show tier only |
 | PII | Consumer-domain email or non-toll-free phone number rejects the pattern |
 | Exact duplicate | Hash of the canonical text is not already published for that sponsor and language. Removed and taken-down text is refused on the hash alone, whatever the sponsor or language, under both stopword modes (`previously_removed`, `taken_down`). Withdrawn text is not refused |
@@ -266,7 +266,9 @@ repository from `src/seed_data/` by a script. Server CI fails when the
 vendored copy differs from the main repository's.
 
 A sponsor that is not in the seed list is accepted, as today, and marked
-`sponsor_match = unknown` for the admin listing.
+`sponsor_match = unknown` for the admin listing. The values are `exact`, `alias`,
+`fuzzy` and `unknown`. A non-seed name that contains a seed name, or sits inside
+one, is `fuzzy`. The Unknown Sponsor webhook fires for `unknown` only.
 
 Results:
 
@@ -364,7 +366,7 @@ Per destination:
 | Browsers | The API returns JSON only, with `nosniff` and a strict content type |
 | MinusPod UI | React escaping. A test pins that pattern fields are never rendered as raw HTML |
 | Webhook | Markdown and mentions are escaped |
-| GitHub export | File names come from a strict slug, never from raw sponsor text |
+| GitHub export | The mirror writes one `catalog.json`, so no file name comes from sponsor text. Show-tier rows carry their show hash |
 | Client regex | Sponsor names and aliases are escaped before use. A test feeds hostile input |
 | LLM prompts | See below |
 
@@ -570,7 +572,8 @@ matching uses RapidFuzz alignment (#766). What remains:
   episode. Fix the weights so synced patterns cannot move local scores, and
   add a test that pins a local pattern's score before and after a large sync.
 - [ ] Cap what the matcher loads: per sponsor, the best few synced patterns by
-  upvotes and last-confirmed date.
+  last-confirmed date, then creation date. Upvotes are left out: the app does
+  not store the server's count, and an upvote is cheap to cast.
 
 ## Decision: tiers
 
@@ -719,7 +722,8 @@ Podcast Index is the only source.
 
 Pruning:
 
-- A network or ad platform that falls below the minimum is marked retired.
+- An ad platform that falls below the minimum is marked retired. A network is
+  retired below the minimum only once a grouping key is chosen.
 - When a show goes dead, its show-tier patterns are archived on the server and
   leave the synced catalog. If the show publishes again they return. An
   instance working through a dead show's back catalog keeps the patterns it
@@ -732,8 +736,8 @@ Pruning:
   kept too, and its text can be submitted again.
 - A takedown deletes the text at once and keeps only the canonical-text hash,
   so the content is gone and the same text is still refused. Cached sync pages
-  can keep serving it for up to the cache lifetime: 300 s for a full sync, shows
-  and ad scopes, 60 s for a delta. An instance that already synced it keeps it
+  can keep serving it for up to the cache lifetime: 300 s for the first page of a full sync
+  (`since=0`), shows and ad scopes, 60 s for a delta or a later page of a full sync. An instance that already synced it keeps it
   until its next sync. The text leaves the current public mirror on the next
   export. The mirror runs daily; after a takedown run it by hand. Old GitHub objects and copies can remain accessible. Backup expiry
   runs daily and the bucket lifecycle remains active if the job stops.
@@ -808,7 +812,8 @@ How votes are cast on an instance:
 | Upvote or downvote button on a synced pattern | Sent as cast |
 | Per-ad confirm of a match made by a synced pattern | Upvote, sent automatically |
 | Per-ad false positive on a match made by a synced pattern | The UI offers a downvote. It is not sent unless accepted |
-| Episode thumbs-up, which confirms every cut in bulk | No vote |
+| Episode thumbs-up, which confirms every cut in bulk | Upvote, once per matched synced pattern. A thumbs-up confirms the cuts, so it confirms the patterns that made them |
+| Episode thumbs-down, or a rating with `confirm_markers: false` | No vote |
 
 A downvote also disables the pattern locally at once and keeps it disabled
 across syncs.
@@ -830,8 +835,9 @@ across syncs.
 ```
 
 `since=0` returns every active pattern as upserts, paged. A page holds at
-most 100 changes, and 100 is the default. Those pages are cached at the edge,
-so a full sync rarely reads from D1. The show tier is not in this log. The client stores
+most 100 changes, and 100 is the default. Only the `since=0` page is cached at
+the edge for 300 s. Later pages carry a cursor and get the 60 s delta lifetime.
+The show tier is not in this log. The client stores
 `next` as its cursor and asks for changes after it on later syncs.
 
 The change log keeps the latest change per pattern. The compaction floor
@@ -841,7 +847,8 @@ client's cursor is older than the compaction floor, or ahead of the log, the
 server answers 410 with `cursor_expired` and the floor as `oldest_seq`, and
 the client runs a full resync. Only the stale-cursor answer is cached. It pages from `since=0` and then
 reconciles deletes. The existing guard still applies: it refuses to delete
-more than half of the non-protected community rows.
+more than half of the non-protected community rows, and all of them when the
+incoming set is empty. A change of server URL lifts it.
 
 The client keeps the whole catalog and filters locally, as it does today:
 `protected_from_sync` and the per-category acceptance setting are unchanged, and a language filter is added. Every incoming
@@ -872,6 +879,7 @@ the maintainer uses curl or a small script in the server repository.
 |---|---|
 | `GET /admin/patterns` | List by status, submitter, sponsor match, or recent downvotes |
 | `POST /admin/patterns/{id}/remove` | Remove with a reason and an optional note, including `takedown`. A takedown empties the text and keeps the hash under both stopword modes. Removing a removed pattern is 409, except as a takedown |
+| `POST /admin/patterns/{id}/correct` | Fix the sponsor or category of a published pattern under the submission rules. See "Decision: quota and pattern correction" |
 | `POST /admin/patterns/{id}/restore` | Republish a removed pattern, clear its counted strikes and lock it, so the same votes cannot remove it until an admin unlocks. 409 for taken-down text, text removed under another pattern, text another pattern holds, or a row with no other-mode hash yet |
 | `POST /admin/patterns/{id}/lock` | Make the pattern immune to strikes. `DELETE` unlocks |
 | `GET/POST /admin/ad-scopes` | Read candidates; add, approve, retire or refresh a scope. Refresh updates counts and can reactivate a published scope |
@@ -957,7 +965,9 @@ Over a cap the server answers 429 with a `Retry-After` header and a JSON body:
 ```
 
 On the client a 429 uses the existing hold mechanism
-(`src/rate_limit_hold.py`). It stamps a hold-until time for the pattern
+(`src/rate_limit_hold.py`). The hold lives in `src/community_hold.py` with its
+own setting keys and reuses only the check from that module, so it cannot collide
+with a processing hold. It stamps a hold-until time for the pattern
 server, and queued submissions and votes stay in the outbox until it passes.
 The status bar shows it in the existing style ("Pattern server rate limit.
 Resumes 6:40 PM."). The banner can be dismissed. Dismissing hides the message
@@ -971,7 +981,7 @@ Other limits:
 - One pattern per request.
 - 16 KB per request body, provisional. See the maintainer to-do. A request
   with a body needs a valid Content-Length, for every method. One over the
-  limit is 413 and one without a length is 411, both before the body is read.
+  limit is 413 and one without a length is 411, both before the route runs and before the attempt is counted.
   A write on a server without its secret is 503.
 - 1000 attempts per network per day (`cap_attempts_per_ip_hash`), counted before any check, so refused
   requests count too. One user behind a shared address can use up the network's
@@ -979,7 +989,8 @@ Other limits:
 - A write without a well-formed 64-character hex ID is refused.
 - Unknown fields are refused, not ignored.
 - Read routes need no ID, are public, and are cacheable at the edge: 300 s for
-  a full sync, shows and ad scopes, 60 s for a delta.
+  the `since=0` page of a full sync, shows and ad scopes, 60 s for a delta or a
+  later page of a full sync.
 
 ## Decision: data model
 
@@ -1064,6 +1075,8 @@ on the next export. Old objects, caches, forks and copies can remain accessible.
 Replacing branch history does not guarantee their deletion; see
 [GitHub's deletion limits](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository).
 The mirror holds active patterns only and omits writer IDs and IP hashes.
+It is one `catalog.json`, so no file name comes from sponsor text, and show-tier
+rows carry their show hash.
 It runs daily, and a maintainer runs it by hand after a takedown.
 
 Private backup. A scheduled GitHub Actions job in the pattern repository
@@ -1097,8 +1110,9 @@ The prompt says:
 Closing the prompt without choosing counts as "neither". It is not shown
 again. Settings shows the current choice and lets the operator change it.
 
-An install that already has `community_sync_enabled` gets the same prompt,
-worded to say community patterns have moved to a new server. Its sync is
+An install with earlier community rows or an earlier sync time gets the same
+prompt, worded to say community patterns have moved to a new server. The test is
+the history because `community_sync_enabled` was forced off in 2.104.0. Its sync is
 paused until the operator answers; it keeps the patterns it has.
 
 Changing the choice later:
@@ -1132,21 +1146,22 @@ votes and strikes section lists which operator actions send a vote.
   community removal reason.
 - New API route to vote on a synced pattern. The pattern's data carries the
   current vote.
-- Status API: a pattern server block with:
+- Status API: a pattern server block, absent when consent is unset or neither, with:
   - reachability and when it was last checked
-  - mode: off, receive, or receive and contribute
+  - mode: receive, or receive and contribute
   - last successful sync and how many patterns changed
   - any active hold and when it resumes
   - the outbox count
 - Settings: `community_server_url`, `community_instance_id` (secret),
   `community_consent`, `community_sync_cursor`, sync frequency.
 - Contract check: the server reports `version` and `contract_version` on
-  `/health`. The client reads it at the start of each sync. When the server's major differs from its pinned
+  `/health`. The client reads it at most once an hour, from a sync or the outbox
+  drain. When the server's major differs from its pinned
   major, or its minor is lower, sync continues, submissions and
   votes pause with their queue intact, and Settings and the system health row
   say why. A failed read, or an answer without `contract_version`, pauses
   nothing.
-- Demo mode stubs every write.
+- Demo mode answers every write with 403.
 
 ## Decision: Pattern Cleanup in the review step
 
@@ -1217,7 +1232,7 @@ into work items in the companion document for the MinusPod app.
    network and platform lists in tables, the upstream show guid, sponsor-name
    review in Pattern Cleanup.
 3. **Server.** Starts with deploying the skeleton to measure CPU time on the
-   free tier (the skeleton is deployed; the CPU measurement has not been made). An API contract with request and response fixtures comes next, and both
+   free tier (the skeleton is deployed; CPU time was measured on 2026-12-09 and runs over the limit). An API contract with request and response fixtures comes next, and both
    repositories test against it (built: `contract/`, client version 0.18.0, admin version 0.4.0). The server is then built as one piece, with
    moderation from the first day:
    - database and seed import, with language fixed offline (built)
@@ -1269,8 +1284,8 @@ submission opens.
 
 ## Docs
 
-- A new MinusPod docs page, "Community patterns": how they work, the three
-  tiers, how to take part, votes and strikes, and the privacy and retention
+- A new MinusPod docs page, `docs/adsieve.md`, titled "AdSieve": how it works, the
+  four tiers (all, network, ad platform, show), how to take part, votes and strikes, and the privacy and retention
   section. It replaces `patterns/README.md` and `patterns/CONTRIBUTING.md`,
   which carry a short "submissions are closed, in-app submission is coming"
   notice from step 1 until then.
@@ -1430,8 +1445,8 @@ MinusPod. The admin version is for the operator's own tooling and moves freely.
 - First data point, from a bundle of 166 passing patterns: payloads are 0.6
   to 3.5 KB, median 1.5 KB, 95th percentile 2.2 KB. Text in a script that
   takes 3 bytes per character triples that, so 16 KB stays.
-- Deploy the skeleton and measure CPU time per request on the free tier
-  before building further.
+- Decide between Workers Paid and cutting CPU time. The deployed Worker measured 10 to 159 ms a request on
+  2026-12-09 against the 10 ms free-tier figure.
 - Measure real pattern sizes on the live instance before fixing the 16 KB
   request cap. Take the largest serialized submission payload (text, variants,
   aliases) across all local patterns, and the 95th percentile. Set the
@@ -1481,6 +1496,8 @@ pattern is for one show, one network, one ad platform, or every show.
 
 1. The minimum active-show count for ad scopes, set after the first refresh
    run.
-2. The grouping key for networks, chosen after the first refresh runs.
+2. The grouping key for networks, chosen after the first refresh runs. The
+   2026-12-09 report had no publisher tag or owner email in the Podcast Index
+   file, so feed URL domain and author name are the keys on offer.
 
 Python 3.14 is the minimum for the package, tooling and CI.

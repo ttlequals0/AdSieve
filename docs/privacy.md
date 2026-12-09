@@ -24,8 +24,9 @@ accounts, so this is what it keeps:
   its text can be submitted again.
 - A takedown deletes the text at once and keeps only a hash of it, so the same
   text is still refused. Cached sync pages can keep serving it for up to the
-  cache lifetime: 300 s for a full sync, shows, ad scopes, the sponsor list and stats, 60 s for a delta.
+  cache lifetime: 300 s for the first page of a full sync, shows, ad scopes, the sponsor list and stats, 60 s for a delta or a later page.
   An instance that already synced it keeps it until its next sync.
+- Submissions and votes from a shadowbanned submitter are stored hidden and deleted after 90 days. Rate counters from earlier days are deleted hourly.
 - Backups use a 30 day retention window, with daily expiry and a bucket
   lifecycle rule. B2 applies lifecycle deletion periodically; it is not
   instantaneous at the age boundary.

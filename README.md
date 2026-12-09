@@ -16,8 +16,10 @@ without asking an LLM again. AdSieve lets instances share those patterns. One
 person confirms an ad read, and every instance that opts in recognizes it.
 
 **Status: early, deployed.** The server runs on Cloudflare's free tier and
-MinusPod 2.104.1 ships the client. [docs/status.md](docs/status.md) lists what
+MinusPod has shipped the client since 2.104.1. [docs/status.md](docs/status.md) lists what
 is built and what is not, with the version each piece arrived in.
+
+The public read and write routes are in the [API](docs/api.md) doc. To run your own server, see [Development](docs/development.md) and [Operations](docs/operations.md). Votes and operator actions are in [Moderation](docs/moderation.md). To ask for a pattern to be removed, use the [takedown request form](https://github.com/ttlequals0/AdSieve/issues/new?template=takedown-request.yml) described in [Privacy and retention](docs/privacy.md).
 
 ## Documentation
 

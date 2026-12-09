@@ -144,6 +144,10 @@ MinusPod removes that directory when it cuts over to this server, so keep the
 pin on a commit that still has it. Move the pin only after the seed checks
 read the `data` branch mirror instead.
 
+`scripts/import_seed_patterns.py` reads `patterns/community/` too, which MinusPod
+removed at cutover. Rerunning it needs a MinusPod checkout at the pinned older
+commit.
+
 ## Worker cron tasks
 
 The Worker runs the bounded housekeeping deletes on cron triggers in
