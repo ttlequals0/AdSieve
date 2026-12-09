@@ -156,6 +156,8 @@ CPU time on the deployed Worker was measured on 2026-12-09 with `pywrangler tail
 If the tolerance ends, Workers Paid at $5 a month is the fallback and nothing
 else in the design changes.
 
+Decided 2026-12-09: the overrun is an accepted risk while AdSieve is in beta. Workers Paid or a CPU reduction is revisited before general release.
+
 Both sides are Python, so the small rules that client and server must agree
 on are written once, in `backend/app/utils/shared_rules.py`. The module uses
 the standard library only and exports:
@@ -1229,7 +1231,7 @@ into work items in the companion document for the MinusPod app.
    review in Pattern Cleanup.
 3. **Server.** Starts with deploying the skeleton to measure CPU time on the
    free tier (the skeleton is deployed; CPU time was measured on 2026-12-09 and runs over the limit). An API contract with request and response fixtures comes next, and both
-   repositories test against it (built: `contract/`, client version 0.18.0, admin version 0.4.0). The server is then built as one piece, with
+   repositories test against it (built: `contract/`, client version 0.19.0, admin version 0.5.0). The server is then built as one piece, with
    moderation from the first day:
    - database and seed import, with language fixed offline (built)
    - sync, ad scopes and show lookup (built)
@@ -1359,6 +1361,8 @@ on any minor bump until they update.
 `CHANGELOG.md` lists each release, and
 `scripts/publish_release.sh <version>` tags it from main.
 
+Version 0.7.0 gets no tag. Version 0.7.1 is tagged after its pull request merges.
+
 ## Decision: deploy safety
 
 A pull request and a push to main run the Worker locally before anything is
@@ -1437,8 +1441,6 @@ MinusPod. The admin version is for the operator's own tooling and moves freely.
 - First data point, from a bundle of 166 passing patterns: payloads are 0.6
   to 3.5 KB, median 1.5 KB, 95th percentile 2.2 KB. Text in a script that
   takes 3 bytes per character triples that, so 16 KB stays.
-- Decide between Workers Paid and cutting CPU time. The deployed Worker measured 10 to 159 ms a request on
-  2026-12-09 against the 10 ms free-tier figure.
 - Measure real pattern sizes on the live instance before fixing the 16 KB
   request cap. Take the largest serialized submission payload (text, variants,
   aliases) across all local patterns, and the 95th percentile. Set the
@@ -1476,7 +1478,7 @@ pattern is for one show, one network, one ad platform, or every show.
 - It also publishes `active_users`: distinct submitters that have taken part, counted once each. A submitter counts once it has a pattern in any status but `hidden` or a vote not stored hidden, ever. Removed and archived patterns count, because the instance did take part. The reserved seed submitter is excluded. The rule is acceptable on the same grounds as `contributors`: one aggregate, no per-submitter data, and the seed excluded. A shadowban alone leaves both totals unchanged, because the banned writer's later patterns and votes are stored hidden and never count, and the query never reads a submitter's standing. A ban with `purge` hides the submitter's active patterns, so `contributors` falls, and `active_users` falls too unless the submitter has a removed or archived pattern or an earlier vote. A fall in `active_users` is therefore a public trace that a purge happened, though it names no submitter. The query is not changed to hide that trace, because counting purged rows would count the banned writer. "Ever" has two limits: hidden rows are deleted after the retention period, and withdrawing a vote deletes it.
 - Caveat: on a small network the total is small. It then reveals only how many submitters contribute, which is the same level of detail as the patterns total, and it identifies no one.
 - Cached 300 s, as the other full reads. A network total needs no minute freshness, and the longer lifetime cuts the rows read per day about fivefold against 60 s.
-- CPU: measured once on the same synthetic catalog in native Python, the route took 2.58 ms, one pass over the active patterns. `active_users` adds one probe per submitter into the submitter and vote indexes. Migration 0010 adds the partial index `idx_votes_submitter_visible` on `votes (submitter_id) WHERE hidden = 0`, so the vote probe is a covering index search. Over 5,000 submitters, 20,000 patterns and 20,000 votes the statement took about 2.9 ms before the index and 2.0 ms after. The hidden-only worst case has 2,000 submitters with 5 hidden patterns and 20 hidden votes each, and one with 5,000 of each. There it took about 16 ms before and 1.1 ms after. What remains is the pattern probe, which reads every index entry of a submitter that holds only hidden patterns, a number the 90-day retention purge bounds. The index costs one more entry per visible vote, and none for a vote stored hidden. The whole route took about 34 ms on the first catalog, most of it the pass over the active patterns. These are native sqlite floor values, not Worker CPU, with the caveats of the sponsor list above.
+- CPU: measured once on the same synthetic catalog in native Python, the route took 2.58 ms, one pass over the active patterns. `active_users` adds one probe per submitter into the submitter and vote indexes. Migration 0010 adds the partial index `idx_votes_submitter_visible` on `votes (submitter_id) WHERE hidden = 0`, so the vote probe is a covering index search. Over 5,000 submitters, 20,000 patterns and 20,000 votes the statement took about 2.9 ms before the index and 2.0 ms after. The hidden-only worst case has 2,000 submitters with 5 hidden patterns and 20 hidden votes each, and one with 5,000 of each. There it took about 16 ms before and 1.1 ms after. What remains is the pattern probe, which reads every index entry of a submitter that holds only hidden patterns, a number the 90-day retention purge bounds. The index costs one more entry per visible vote, and none for a vote stored hidden. These are local native-CPython figures, not Worker CPU, with the caveats of the sponsor list above. The deployed Worker measured 10 to 159 ms a request on 2026-12-09 (see "Decision: language and repository layout").
 - The response includes `shows`, one count of shows with at least one active show-tier pattern. The ad scope rule bans only per-show data. Reason: a total helps operators and the health check and reveals nothing about any one show.
 
 ## Decision: quota and pattern correction
@@ -1491,5 +1493,7 @@ pattern is for one show, one network, one ad platform, or every show.
 2. The grouping key for networks, chosen after the first refresh runs. The
    2026-12-09 report had no publisher tag or owner email in the Podcast Index
    file, so feed URL domain and author name are the keys on offer.
+   The choice was deferred on 2026-12-09, so the job stays report-only and
+   `SCOPE_MINIMUM` and `NETWORK_GROUPING` stay unset.
 
 Python 3.14 is the minimum for the package, tooling and CI.

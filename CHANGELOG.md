@@ -13,7 +13,7 @@ has its own version, in `contract/README.md`.
 - Error answers from the framework's defaults, such as 405, are JSON with `X-Content-Type-Options: nosniff`.
 - Documentation corrections: the edge cache lifetimes, the vote and sync rules, the release list and the status page.
 - CPU time is now measured on the deployed Worker and recorded in the status page: 10 to 159 ms a request against the 10 ms free-tier figure.
-- The client contract stays 0.18.0.
+- The 405 answer is now in both OpenAPI documents, declared once on the app, as `ErrorResponse` with an `Allow` header. The client contract is 0.19.0 and the admin contract is 0.5.0, both minor bumps for the added response. An instance on an older MinusPod release that compares the minor exactly pauses votes and submissions until it upgrades.
 
 ## [0.7.0] - 2026-12-07
 

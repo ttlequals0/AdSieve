@@ -5,7 +5,7 @@ fixtures for every route. AdSieve and MinusPod both test against it. The
 client document holds the routes a MinusPod instance calls. The admin
 document holds the routes the admin router guards, which only the operator
 calls. Each has its own version, so an admin change never moves the version a
-client pins. Current versions: client 0.18.0, admin 0.4.0.
+client pins. Current versions: client 0.19.0, admin 0.5.0.
 
 ## What is here
 
@@ -113,7 +113,7 @@ For either document:
 
 Patch, minor and major mean what the list above says at every version, including below 1.0.0. A minor bump is always additive, and any breaking change bumps the major, so the first breaking change to the client contract makes it 1.0.0.
 
-Recent bumps: client 0.18.0 added `active_users` to `GET /v1/stats`; 0.17.0 added `GET /v1/sponsors`, `GET /v1/stats` and `GET /v1/quota`. Clients that accept newer minors keep writing. Older MinusPod releases pause submissions and votes until they update, so deploy a minor bump only after a MinusPod release with the new rule is available. Admin 0.4.0 added `POST /admin/patterns/{community_id}/correct`; no client checks it.
+Recent bumps: client 0.19.0 added the 405 answer (`ErrorResponse`, with an `Allow` header) to every route; 0.18.0 added `active_users` to `GET /v1/stats`; 0.17.0 added `GET /v1/sponsors`, `GET /v1/stats` and `GET /v1/quota`. Clients that accept newer minors keep writing. Older MinusPod releases pause submissions and votes until they update, so deploy a minor bump only after a MinusPod release with the new rule is available. Admin 0.5.0 added the same 405 answer; 0.4.0 added `POST /admin/patterns/{community_id}/correct`. No client checks the admin version.
 
 Moving a route from one document to the other, with no change a client can see,
 is a patch of the client document.

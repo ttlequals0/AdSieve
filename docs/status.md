@@ -1,9 +1,9 @@
 # Implementation status
 
-What is built, where it lives and what is still open, as of server version 0.7.1, client contract 0.18.0 and admin contract 0.4.0.
+What is built, where it lives and what is still open, as of server version 0.7.1, client contract 0.19.0 and admin contract 0.5.0.
 Decisions and their reasons are in [design.md](design.md); terms are in the [glossary](glossary.md).
 
-The server is deployed at `adsieve.minuspod.app` on the Cloudflare free tier (Worker, D1 database, custom domain; `workers.dev` and preview URLs are off). Releases are tagged from main: 0.1.0 (first deployed version), 0.2.0, 0.2.2, 0.3.0, 0.4.1, 0.4.2 and 0.6.0. Version 0.7.0 is deployed and not yet tagged; 0.7.1 is in an open pull request. See [CHANGELOG.md](../CHANGELOG.md).
+The server is deployed at `adsieve.minuspod.app` on the Cloudflare free tier (Worker, D1 database, custom domain; `workers.dev` and preview URLs are off). Releases are tagged from main: 0.1.0 (first deployed version), 0.2.0, 0.2.2, 0.3.0, 0.4.1, 0.4.2 and 0.6.0. Version 0.7.0 is deployed and gets no tag; 0.7.1 is in an open pull request and is tagged after it merges. See [CHANGELOG.md](../CHANGELOG.md).
 
 ## Server
 
@@ -22,7 +22,7 @@ The server is deployed at `adsieve.minuspod.app` on the Cloudflare free tier (Wo
 | Jobs outside the Worker | Daily database backup to a private B2 bucket, daily catalog mirror to the `data` branch, daily dedupe, weekly Podcast Index scope refresh. The workflows are enabled and the backup, mirror and dedupe have run | `jobs/`, `.github/workflows/` | 0.1.0 | The scope refresh failed on 2026-12-06 (fixed in 0.5.1) and completed its first report-only run on 2026-12-09. `SCOPE_MINIMUM`, `NETWORK_GROUPING` and `REFRESH_APPLY` are unset, so it changes nothing. The Podcast Index file had no publisher tag or owner email, so those groupings have no data |
 | Deploy | A push to main, after CI, a local Worker smoke test and a lock check, records the live Worker version, backs up the database, applies pending migrations, deploys the Worker and checks `/health` reports the new version. A failed check rolls the Worker back to the version recorded before the deploy. Enabled | `.github/workflows/main.yml`, `scripts/check_deploy_health.py`, `scripts/smoke_worker.py`, `scripts/compare_lock.py`, `scripts/deploy_rollback.py` | 0.2.0 | The rollback has not run against Cloudflare |
 | Observability | App log lines kept, per-request invocation logs off (no stored headers or client addresses), traces off | `wrangler.toml` | 0.2.2 | |
-| Contract | Two generated documents with request and response fixtures for every route: `contract/openapi.json` for the routes a client calls (tested in both repositories, version 0.18.0) and `contract/admin-openapi.json` for the `/admin` routes (version 0.4.0, tested here). Readable pages are generated from both | `contract/`, `docs/api-reference.md`, `docs/admin-api-reference.md`, `tests/test_contract.py` | 0.1.0 | |
+| Contract | Two generated documents with request and response fixtures for every route: `contract/openapi.json` for the routes a client calls (tested in both repositories, version 0.19.0) and `contract/admin-openapi.json` for the `/admin` routes (version 0.5.0, tested here). Readable pages are generated from both | `contract/`, `docs/api-reference.md`, `docs/admin-api-reference.md`, `tests/test_contract.py` | 0.1.0 | |
 | Repository rules | The default branch is protected by a ruleset: no deletion, no force push, a pull request is required and the check `Lint, types and tests` must pass | GitHub repository ruleset `default` | | |
 | Migrations | 0001 to 0010, additive, applied before the new Worker code | `migrations/` | 0.1.0 | |
 
@@ -39,7 +39,7 @@ Measured on CPython 3.14 with SQLite on a developer machine, not on the Worker:
 
 That is a page of 200 over 2,000 submitters, 20,000 patterns and 50,000 votes: the query and JSON encoding in `scripts/bench_submitters.py`. The public reads were measured once over a synthetic catalog of 2,000 patterns and 500 sponsors, native CPython again: `GET /v1/sponsors` 5.91 ms (58,574 bytes), `GET /v1/stats` 2.58 ms, `GET /v1/quota` 0.01 ms. Workers Python is slower, so these are a floor. The sponsor list is cached for 300 s.
 
-On the deployed Worker, CPU time was measured on 2026-12-09 with `pywrangler tail`: three requests to each read route at version 0.7.0. It was 10 to 159 ms a request, and `/health` took 56, 76 and 102 ms. On every route at least two of the three ran over the 10 ms free-tier figure, and every request answered 200. Cloudflare documents some tolerance for a Worker that runs over and gives no amount. Its pages do not say whether the tail figure includes loading the Python snapshot.
+The figures above are local benchmarks. On the deployed Worker, CPU time was measured on 2026-12-09 with `pywrangler tail`: three requests to each read route at version 0.7.0. It was 10 to 159 ms a request, and `/health` took 56, 76 and 102 ms. On every route at least two of the three ran over the 10 ms free-tier figure, and every request answered 200. Cloudflare documents some tolerance for a Worker that runs over and gives no amount. Its pages do not say whether the tail figure includes loading the Python snapshot. Decided 2026-12-09: the overrun is an accepted risk while AdSieve is in beta. Workers Paid or a CPU reduction is revisited before general release.
 
 ## MinusPod app
 

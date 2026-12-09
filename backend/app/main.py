@@ -15,6 +15,7 @@ from app.api.docs import router as docs_router
 from app.api.errors import (
     ApiError,
     api_error_handler,
+    error_responses,
     http_error_handler,
     no_store,
     validation_error_handler,
@@ -34,6 +35,7 @@ app = FastAPI(
     docs_url=None,
     redoc_url=None,
     openapi_url=None,
+    responses=error_responses(405),  # every route can answer a wrong method
 )
 
 app.add_exception_handler(RequestValidationError, validation_error_handler)

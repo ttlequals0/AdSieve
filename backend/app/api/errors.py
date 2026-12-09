@@ -23,6 +23,7 @@ _DESCRIPTIONS = {
     400: "Missing or malformed instance ID.",
     401: "Missing or wrong admin token.",
     404: "No such pattern, submitter or entry.",
+    405: "Wrong HTTP method for the route. Carries Allow.",
     409: "The target is not in a state that allows this action.",
     410: "The cursor is older than the compaction floor or ahead of the log; run a full resync.",
     411: "A body without a valid Content-Length. Rejected before parsing.",
@@ -30,6 +31,12 @@ _DESCRIPTIONS = {
     422: "Refused. `code` says why; `reasons` lists gate failures.",
     429: "Over a daily cap. Carries Retry-After.",
     503: "Writes are unavailable: the server is missing its secret.",
+}
+_ALLOW = {
+    "Allow": {
+        "description": "The methods the route accepts.",
+        "schema": {"type": "string"},
+    }
 }
 _RETRY_AFTER = {
     "Retry-After": {
@@ -46,6 +53,8 @@ def error_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
         entry: dict[str, Any] = {"model": ErrorResponse, "description": _DESCRIPTIONS[status]}
         if status == 429:
             entry["headers"] = _RETRY_AFTER
+        if status == 405:
+            entry["headers"] = _ALLOW
         out[status] = entry
     return out
 
