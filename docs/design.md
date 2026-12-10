@@ -406,7 +406,7 @@ so it has no language handling.
 
 ## Main app to-do
 
-Work in the main app that the pattern server depends on, each a bug or gap in the code released at the time. Ticked items are verified at MinusPod `HEAD`. Unticked items are not built there.
+Work in the main app that the pattern server depends on, each a bug or gap in the code released at the time. Ticked items are verified at MinusPod `HEAD`. Every item is built as of 2.104.16.
 
 ### Languages
 
@@ -419,11 +419,11 @@ Work in the main app that the pattern server depends on, each a bug or gap in th
   on both sides of a sponsor name. In Chinese or Japanese text the neighbors
   are always word characters, so the sponsor-named gate rejected valid
   patterns. Use substring matching for languages without word spacing.
-- [ ] The main text matcher builds its TF-IDF index with
+- [x] The main text matcher builds its TF-IDF index with
   `stop_words='english'` (`_ensure_initialized` in
   `src/text_pattern_matcher.py`), and so does the false-positive matcher
   (`matches_false_positive`). Apply the English list to English patterns only.
-  Not built: both calls still pass `stop_words='english'` at `HEAD`.
+  Built in MinusPod 2.104.16: only English patterns get the English list, and the false-positive check receives the feed language.
 - [x] All 197 published patterns had `source_language` null, so they were
   tried against podcasts in every language. They are all English; set `en` on
   import to the server (`--fill-language en`).
@@ -454,9 +454,9 @@ Work in the main app that the pattern server depends on, each a bug or gap in th
   served feed and parsed upstream tags for passthrough only. Store the
   upstream guid per podcast, declared or derived from the canonical source
   URL (`source_guid` in `src/api/feeds.py`, `src/utils/source_guid.py`).
-- [ ] Test that the served guid is never sent to the pattern server. Not
-  built at `HEAD`: `tests/unit/test_served_guid_never_sent.py` is in the open,
-  unmerged branch.
+- [x] Test that the served guid is never sent to the pattern server.
+  `tests/unit/test_served_guid_never_sent.py` checks the guid, its hash and its
+  prefix against outgoing requests.
 - [x] Community patterns were forced to `global` on export and on import.
   The tier is carried through (`src/community_import_scope.py`).
 - [x] `pattern_passes_scope` in `src/utils/pattern_scope.py` understood
@@ -563,21 +563,21 @@ transforms batched per bucket, one pattern read per run, and RapidFuzz alignment
   against the benchmark transcripts, measuring time per episode, load time
   and memory per worker. The full-catalog tier is not safe to ship until this
   has been run (`benchmarks/patterns/`, with results at all three sizes).
-- [ ] `_find_phrase_matches` loops over every applicable pattern and runs a
+- [x] `_find_phrase_matches` loops over every applicable pattern and runs a
   fuzzy search across the whole transcript for each intro and outro variant.
   Cost is patterns x variants x transcript length. Add a cheap gate: run the
   fuzzy search only for patterns whose sponsor name or alias appears in the
-  transcript. Not built: the open, unmerged branch has it.
+  transcript. Built in MinusPod 2.104.16: the search skips a sponsor pattern when the transcript never names the sponsor or an alias.
 - [x] Search each unique intro or outro phrase once. Many patterns share one
   (`src/text_pattern_matcher.py`, "runs each distinct phrase once").
-- [ ] `_load_patterns` refits the vectorizer on every pattern text, with
+- [x] `_load_patterns` refits the vectorizer on every pattern text, with
   trigrams, in each worker at start. Rebuild on sync or pattern change, and
-  persist it between starts. Not built: the open, unmerged branch has it.
-- [ ] TF-IDF weights are fitted on the pattern set itself, so adding synced
+  persist it between starts. Built in MinusPod 2.104.16: the fitted index is saved under the data directory, keyed on a catalog digest, and reused across starts.
+- [x] TF-IDF weights are fitted on the pattern set itself, so adding synced
   patterns changes the score of an existing local pattern against the same
   episode. Fix the weights so synced patterns cannot move local scores, and
   add a test that pins a local pattern's score before and after a large sync.
-  Not built: the open, unmerged branch has it.
+  Built in MinusPod 2.104.16: synced and local patterns are fitted separately.
 - [x] Cap what the matcher loads: per sponsor, the best few synced patterns by
   last-confirmed date, then creation date. Upvotes are left out: the app does
   not store the server's count, and an upvote is cheap to cast
@@ -1234,8 +1234,7 @@ a show or network stored as a sponsor, and one company under two sponsor rows.
 Each step is usable by itself. Steps 1 and 2 need no server and are broken
 into work items in the companion document for the MinusPod app.
 
-1. **App fixes that help today.** Shipped in 2.103.x, except the matching items
-   still open in the main app to-do. Remove the pull request submission path and
+1. **App fixes that help today.** Shipped in 2.103.x and 2.104.16. Remove the pull request submission path and
    replace it with the readiness view. Language handling, the readiness
    checks, sponsor names kept out of prompts, matching performance and its
    benchmark.
