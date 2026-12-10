@@ -1,8 +1,8 @@
 # MinusPod app work for AdSieve, steps 1 and 2
 
-Steps 1 and 2 shipped in MinusPod 2.103.x (through 2.103.5) and 2.104.0. Four items are still open: L3, P2, P5 and the persistence half of P4. See [status.md](status.md) for the summary and [design.md](design.md) for the decisions.
+Steps 1 and 2 shipped in MinusPod 2.103.x (through 2.103.5), 2.104.0 and 2.104.16. No items are open. See [status.md](status.md) for the summary and [design.md](design.md) for the decisions.
 
-Both steps changed the MinusPod app only. Paths refer to the [MinusPod repository](https://github.com/ttlequals0/MinusPod) at 2.104.14, and function names are the stable reference. `[x]` means built, with the code that does it.
+Both steps changed the MinusPod app only. Paths refer to the [MinusPod repository](https://github.com/ttlequals0/MinusPod) at 2.104.16, and function names are the stable reference. `[x]` means built, with the code that does it.
 
 ---
 
@@ -42,10 +42,10 @@ Both steps changed the MinusPod app only. Paths refer to the [MinusPod repositor
   - Done when: a Japanese pattern with the sponsor name inside a sentence passes the sponsor-named gate, and "cramped" does not match "Ramp".
   - Built: `word_boundary_re` in `src/utils/text.py:60` drops the lookaround on any edge written in an unspaced script. Tests: `tests/unit/test_utils_text.py:31` and `:40`; `tests/unit/test_community_export.py:64`.
 
-- [ ] **L3. English stop words in both text matchers.**
+- [x] **L3. English stop words in both text matchers.**
   - Problem: `_ensure_initialized` builds the main index with `TfidfVectorizer(ngram_range=(1, 3), stop_words='english')`, and `matches_false_positive` does the same.
   - Done when: English results are unchanged on the benchmark transcripts, and a non-English pattern is indexed without English stop words.
-  - Not built: `stop_words='english'` is still at `src/text_pattern_matcher.py:784` and `:2567`.
+  - Built in MinusPod 2.104.16: only English patterns get the English stop words, each language group has its own index, and the false-positive check receives the feed language. Tests: `tests/unit/test_text_matcher_index.py`, `tests/unit/test_false_positive_language.py`.
 
 - [x] **L4. Require a language for anything shared.**
   - Problem: `_strip_metadata` passed `source_language` through when null.
@@ -137,23 +137,23 @@ Already in place before these steps: scope, tag and language filtering before sc
   - Done when: the numbers are committed with the script, at 1,000, 10,000 and 50,000 patterns.
   - Built: `benchmarks/patterns/run_benchmark.py`, results in `benchmarks/patterns/results/results.md`. The synthetic catalog is built from an AdSieve mirror `catalog.json` (`benchmarks/patterns/catalog.py`).
 
-- [ ] **P2. Gate the fuzzy phrase search.**
+- [x] **P2. Gate the fuzzy phrase search.**
   - Problem: `_find_phrase_matches` runs a fuzzy alignment over the whole transcript for every intro and outro variant of every applicable pattern.
   - Done when: it runs only for patterns whose sponsor name or alias appears in the transcript.
-  - Not built: `_find_phrase_matches` (`src/text_pattern_matcher.py:1283`) has no sponsor-name check.
+  - Built in MinusPod 2.104.16: the search skips a sponsor pattern when the transcript never names the sponsor or an alias. Tests: `tests/unit/test_text_matcher_index.py`.
 
 - [x] **P3. Search each unique phrase once.**
   - Built: `_phrase_search` (`src/text_pattern_matcher.py:1273`) caches each distinct phrase per transcript. Test: `tests/unit/test_phrase_search_reuse.py`.
 
-- [ ] **P4. Stop refitting the index at every start.**
+- [x] **P4. Stop refitting the index at every start.**
   - Problem: `_load_patterns` fits the vectorizer on every pattern text, with trigrams, in each worker.
   - Done when: it rebuilds only when patterns change and a worker loads a persisted index.
-  - Half built: `_refresh_catalog` (`src/text_pattern_matcher.py:939`) rebuilds only when the catalog version or pattern snapshot changes. The fitted index is not persisted. Tests: `tests/unit/test_text_matcher_catalog.py`.
+  - Built: `_refresh_catalog` rebuilds only when the catalog version or pattern snapshot changes. Since MinusPod 2.104.16 the fitted index is also saved under the data directory, keyed on a catalog digest, and reused across starts. Tests: `tests/unit/test_text_matcher_catalog.py`, `tests/unit/test_text_matcher_index.py`.
 
-- [ ] **P5. Synced patterns must not move local scores.**
+- [x] **P5. Synced patterns must not move local scores.**
   - Problem: term weights are fitted on the pattern set, so synced patterns change how a local pattern scores.
   - Done when: a test records a local pattern's score, adds 10,000 synthetic patterns, and asserts the score is unchanged.
-  - Not built: the vectorizer is still fitted on the loaded set (`src/text_pattern_matcher.py:884`), and no such test exists.
+  - Built in MinusPod 2.104.16: synced and local patterns are fitted separately. Test: `tests/unit/test_text_matcher_index.py`.
 
 - [x] **P6. Cap what is loaded per sponsor.**
   - Problem: a full catalog loads every synced pattern.
