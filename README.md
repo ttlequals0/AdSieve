@@ -15,6 +15,8 @@ MinusPod learns text patterns for ads it has seen, so a repeat ad is caught
 without asking an LLM again. AdSieve lets instances share those patterns. One
 person confirms an ad read, and every instance that opts in recognizes it.
 
+AdSieve is a separate project with its own server and data. It is not affiliated with, endorsed by, or connected to SponsorBlock, and it does not use or contribute to SponsorBlock's database. MinusPod's own SponsorBlock support for YouTube feeds is a separate feature that talks to the SponsorBlock server directly.
+
 **Status: early, deployed.** The server runs on Cloudflare's free tier and MinusPod has shipped the client since 2.104.1. [docs/status.md](docs/status.md) lists what is built.
 
 - API: the public routes are in the [API](docs/api.md) doc.
