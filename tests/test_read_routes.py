@@ -180,6 +180,11 @@ PLANS = {
         ["a" * 64, "b" * 64],
         "SEARCH p USING INDEX idx_patterns_show (show_hash>? AND show_hash<?)",
     ),
+    "sponsors": (
+        catalog.SPONSORS_SQL,
+        [catalog.SPONSORS_MAX_ROWS],
+        "SCAN p USING INDEX idx_patterns_sponsor_list",
+    ),
     "ad_scopes": (
         catalog.AD_SCOPES_SQL,
         [],
@@ -195,7 +200,7 @@ async def test_query_plans_use_an_index(migrated_db: SqliteDatabase, name: str) 
     plan = " | ".join(r["detail"] for r in rows)
     print(name, "::", plan)
     assert expected in plan
-    scans = plan
+    scans = plan.replace(expected, "")  # the expected plan may itself be an ordered index scan
     for harmless in ("SCAN CONSTANT ROW", "SCAN page", "SCAN sqlite_sequence"):
         scans = scans.replace(harmless, "")
     scans = re.sub(
