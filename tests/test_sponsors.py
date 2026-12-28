@@ -154,11 +154,14 @@ async def test_names_sort_case_insensitively(migrated_db: SqliteDatabase) -> Non
 
 async def test_the_list_is_bounded(migrated_db: SqliteDatabase, monkeypatch: Any) -> None:
     monkeypatch.setattr(catalog, "SPONSORS_MAX", 3)
-    for n in range(1, 8):
-        await put(migrated_db, n, f"Sponsor {n}", aliases=["Shared Alias"])
+    for n in range(1, 9):
+        await put(
+            migrated_db, n, f"Sponsor {n % 5}", key=f"sponsor {n % 5}", aliases=["Shared Alias"]
+        )
     sponsors = await listed(migrated_db)
-    assert [s["name"] for s in sponsors] == ["Sponsor 1", "Sponsor 2", "Sponsor 3"]
+    assert [s["name"] for s in sponsors] == ["Sponsor 0", "Sponsor 1", "Sponsor 2"]
     assert all(s["aliases"] == ["Shared Alias"] for s in sponsors)
+    assert sponsors == (await old_get_sponsors(migrated_db))["sponsors"]
 
 
 async def test_the_route_serves_the_list(
@@ -174,7 +177,7 @@ async def test_the_route_serves_the_list(
     ).content == response.content
 
 
-# The grouping statement and Python before the flat read, kept as the reference for equivalence.
+# Reference grouping query for the equivalence test.
 OLD_SPONSORS_SQL = (
     "WITH v AS MATERIALIZED (SELECT p.sponsor_key, p.sponsor, p.sponsor_aliases, p.created_at FROM patterns p "  # noqa: S608 - interpolates fixed constants only, never input
     f"WHERE {catalog.VISIBLE_SQL} AND {catalog.SPONSOR_ROW_SQL}), "
@@ -258,17 +261,6 @@ async def test_the_flat_read_matches_the_grouping_statement(migrated_db: SqliteD
     assert await catalog.get_sponsors(db) == expected
 
 
-async def test_the_flat_read_matches_the_grouping_statement_at_a_small_cap(
-    migrated_db: SqliteDatabase, monkeypatch: Any
-) -> None:
-    monkeypatch.setattr(catalog, "SPONSORS_MAX", 3)
-    for n in range(1, 9):
-        await put(
-            migrated_db, n, f"Sponsor {n % 5}", key=f"sponsor {n % 5}", aliases=[f"a{n}", "shared"]
-        )
-    assert await catalog.get_sponsors(migrated_db) == await old_get_sponsors(migrated_db)
-
-
 async def test_malformed_aliases_add_none_and_do_not_raise(migrated_db: SqliteDatabase) -> None:
     ids = [await put(migrated_db, n, "Acme", aliases=["Good"]) for n in range(1, 5)]
     # Raw writes bypass the pattern schema; D1 stores whatever text arrives.
@@ -286,16 +278,44 @@ async def test_the_row_cap_bounds_the_read(migrated_db: SqliteDatabase, monkeypa
     monkeypatch.setattr(catalog, "SPONSORS_MAX_ROWS", 2)
     for n in range(1, 5):
         await put(migrated_db, n, f"Sponsor {n}")
-    assert [s["name"] for s in await listed(migrated_db)] == ["Sponsor 1", "Sponsor 2"]
+    assert [s["name"] for s in await listed(migrated_db)] == ["Sponsor 1"]
 
 
-async def test_the_sponsor_read_uses_the_sponsor_list_index(migrated_db: SqliteDatabase) -> None:
-    # Guards the partial index match in sqlite; it does not prove the plan D1 picks.
-    plan = [
-        r["detail"]
-        for r in await migrated_db.fetch_all(
-            "EXPLAIN QUERY PLAN " + catalog.SPONSORS_SQL, [catalog.SPONSORS_MAX_ROWS]
-        )
+async def test_the_sponsor_read_needs_no_sort(migrated_db: SqliteDatabase) -> None:
+    # The index order is the key order; the plan itself is pinned in test_read_routes.
+    rows = await migrated_db.fetch_all(
+        "EXPLAIN QUERY PLAN " + catalog.SPONSORS_SQL, [catalog.SPONSORS_MAX_ROWS]
+    )
+    assert not [r for r in rows if "TEMP B-TREE" in r["detail"]]
+
+
+async def test_a_sponsor_cut_by_the_row_cap_is_left_out(
+    migrated_db: SqliteDatabase, monkeypatch: Any
+) -> None:
+    monkeypatch.setattr(catalog, "SPONSORS_MAX_ROWS", 5)
+    for n, key in enumerate(["a", "a", "b", "b", "c", "c", "c"], start=1):
+        await put(migrated_db, n, key.upper(), key=key, aliases=[f"alias {n}"])
+    assert [(s["name"], s["patterns"]) for s in await listed(migrated_db)] == [("A", 2), ("B", 2)]
+
+
+async def test_the_last_sponsor_is_kept_when_the_rows_fit_under_the_cap(
+    migrated_db: SqliteDatabase, monkeypatch: Any
+) -> None:
+    monkeypatch.setattr(catalog, "SPONSORS_MAX_ROWS", 6)
+    for n, key in enumerate(["a", "a", "b", "b", "c"], start=1):
+        await put(migrated_db, n, key.upper(), key=key)
+    assert [(s["name"], s["patterns"]) for s in await listed(migrated_db)] == [
+        ("A", 2),
+        ("B", 2),
+        ("C", 1),
     ]
-    assert any("idx_patterns_sponsor_list" in line for line in plan)
-    assert not [line for line in plan if "TEMP B-TREE" in line]
+
+
+async def test_the_sponsor_cap_and_the_row_cap_together(
+    migrated_db: SqliteDatabase, monkeypatch: Any
+) -> None:
+    monkeypatch.setattr(catalog, "SPONSORS_MAX", 2)
+    monkeypatch.setattr(catalog, "SPONSORS_MAX_ROWS", 5)
+    for n, key in enumerate(["a", "a", "b", "c", "c"], start=1):
+        await put(migrated_db, n, key.upper(), key=key)
+    assert [(s["name"], s["patterns"]) for s in await listed(migrated_db)] == [("A", 2), ("B", 1)]

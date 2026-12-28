@@ -21,7 +21,9 @@ BODY = "Acme makes office supplies simple: order online, get free delivery in tw
 RUNS = 200
 
 
-def synthetic(n: int, chars: int) -> list[tuple[object, ...]]:
+def synthetic(
+    n: int, chars: int, sponsors: int = 500, aliases: int | None = None
+) -> list[tuple[object, ...]]:
     rows = []
     for i in range(n):
         text = (BODY * (chars // len(BODY) + 1))[:chars]
@@ -34,9 +36,13 @@ def synthetic(n: int, chars: int) -> list[tuple[object, ...]]:
                 json.dumps([text[-90:]]),
                 30.0,
                 "sponsor",
-                f"Sponsor {i % 500}",
-                f"sponsor {i % 500}",
-                json.dumps(["acme.example"]),
+                f"Sponsor {i % sponsors}",
+                f"sponsor {i % sponsors}",
+                json.dumps(
+                    ["acme.example"]
+                    if aliases is None
+                    else [f"alias {a} of {i % sponsors}" for a in range(aliases)]
+                ),
                 "en",
                 "all",
                 f"{i:064x}",
@@ -48,14 +54,16 @@ def synthetic(n: int, chars: int) -> list[tuple[object, ...]]:
     return rows
 
 
-async def build(n: int, chars: int) -> SqliteDatabase:
+async def build(
+    n: int, chars: int, sponsors: int = 500, aliases: int | None = None
+) -> SqliteDatabase:
     db = SqliteDatabase()
     await apply_migrations(db)
     db.execute_many(
         "INSERT INTO patterns (community_id, text_template, intro_variants, outro_variants, avg_duration, "
         "category, sponsor, sponsor_key, sponsor_aliases, source_language, tier, canonical_hash, "
         "submitter_id, created_at, last_confirmed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        synthetic(n, chars),
+        synthetic(n, chars, sponsors, aliases),
     )
     db.execute_many(
         "INSERT INTO changes (op, community_id, changed_at) VALUES ('upsert', ?, '2026-06-19T02:23:13Z')",
@@ -80,33 +88,7 @@ async def measure(db: SqliteDatabase, since: int, limit: int) -> tuple[float, fl
 
 
 async def build_sponsors(patterns: int, sponsors: int, aliases: int) -> SqliteDatabase:
-    db = await build(0, 1)
-    db.execute_many(
-        "INSERT INTO patterns (community_id, text_template, intro_variants, outro_variants, avg_duration, "
-        "category, sponsor, sponsor_key, sponsor_aliases, source_language, tier, canonical_hash, "
-        "submitter_id, created_at, last_confirmed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        [
-            (
-                f"{i:08x}-0000-4000-8000-{i:012x}",
-                BODY,
-                "[]",
-                "[]",
-                30.0,
-                "sponsor",
-                f"Sponsor {i % sponsors}",
-                f"sponsor {i % sponsors}",
-                json.dumps([f"alias {a} of {i % sponsors}" for a in range(aliases)]),
-                "en",
-                "all",
-                f"{i:064x}",
-                SEED,
-                "2026-06-19T02:23:13Z",
-                "2026-06-19T02:23:13Z",
-            )
-            for i in range(patterns)
-        ],
-    )
-    return db
+    return await build(patterns, len(BODY), sponsors, aliases)
 
 
 async def measure_sponsors(db: SqliteDatabase) -> tuple[float, int]:

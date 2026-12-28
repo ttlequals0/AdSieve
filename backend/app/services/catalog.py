@@ -126,13 +126,13 @@ AD_SCOPES_SQL = (
 )
 
 
-# Hard bounds on one sponsor answer; the grouping runs in Python over the flat rows.
+# Hard bounds on one sponsor answer.
 SPONSORS_MAX = 2000
 SPONSOR_ALIASES_MAX = 20
-# Safety bound on the rows one request reads; a cut drops the highest sponsor keys.
+# Row cap per request; a sponsor whose rows are cut is left out.
 SPONSORS_MAX_ROWS = 20000
 
-# One flat read of the visible sponsor rows by key, so D1 reads each row once (no CTE, no GROUP BY).
+# Flat read of visible sponsor rows in key order, from idx_patterns_sponsor_list.
 SPONSORS_SQL = (
     "SELECT p.sponsor_key, p.sponsor, p.sponsor_aliases, p.created_at "  # noqa: S608 - interpolates fixed constants only, never input
     f"FROM patterns p INDEXED BY idx_patterns_sponsor_list WHERE {VISIBLE_SQL} AND {SPONSOR_ROW_SQL} "
@@ -214,6 +214,8 @@ async def get_ad_scopes(db: Database) -> dict[str, Any]:
 
 def _text_aliases(raw: str) -> list[str]:
     """The string items of a stored alias list; anything else adds none."""
+    if raw == "[]":
+        return []
     try:
         items = json.loads(raw)
     except ValueError:
@@ -222,14 +224,18 @@ def _text_aliases(raw: str) -> list[str]:
 
 
 async def get_sponsors(db: Database) -> dict[str, Any]:
-    """One statement: every sponsor with a visible pattern, by display name, case-insensitively."""
+    """One statement: each sponsor with a visible pattern, sorted case-insensitively, up to SPONSORS_MAX."""
     counts: dict[str, dict[str, tuple[int, str]]] = {}
     aliases: dict[str, set[str]] = {}
-    for row in await db.fetch_all(SPONSORS_SQL, [SPONSORS_MAX_ROWS]):
+    rows = await db.fetch_all(SPONSORS_SQL, [SPONSORS_MAX_ROWS])
+    cut_key = rows[-1]["sponsor_key"] if len(rows) == SPONSORS_MAX_ROWS else None
+    for row in rows:
         key = row["sponsor_key"]
+        if key == cut_key:
+            break
         if key not in counts:
             if len(counts) == SPONSORS_MAX:
-                continue
+                break
             counts[key], aliases[key] = {}, set()
         n, first = counts[key].get(row["sponsor"], (0, row["created_at"]))
         counts[key][row["sponsor"]] = (n + 1, min(first, row["created_at"]))
