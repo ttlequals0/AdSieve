@@ -150,7 +150,7 @@ Terms in the server docs, API and admin tooling, each linked to the docs that co
 
 ## M
 
-**Migration** - A plain SQL file in `migrations/`, applied in name order (0001 to 0010). Migrations are additive and run before the new Worker code on deploy; a destructive change takes two releases, and nothing is rolled back. [Migrations > Deploy order](../migrations/README.md#deploy-order)
+**Migration** - A plain SQL file in `migrations/`, applied in name order (0001 to 0011). Migrations are additive and run before the new Worker code on deploy; a destructive change takes two releases, and nothing is rolled back. [Migrations > Deploy order](../migrations/README.md#deploy-order)
 
 **Mirror** - A public copy of the catalog on the `data` branch of the server repository, as `catalog.json` (`format_version`, `generated_at`, `patterns`). It runs daily at 06:23 UTC and replaces the branch with one root commit. It holds active patterns only, with no writer IDs, IP hashes or moderation details. After a takedown, run it by hand. [Jobs > Public mirror](../jobs/README.md#public-mirror)
 

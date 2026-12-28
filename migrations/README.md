@@ -4,8 +4,8 @@ Plain SQL files for D1, applied in name order: `0001_identity_and_scopes.sql`,
 `0002_patterns_and_changes.sql`, `0003_votes_and_rate_limits.sql`,
 `0004_seed_ad_scopes.sql`, `0005_writer_columns_and_indexes.sql`,
 `0006_published_duplicate_index.sql`, `0007_seed_scopes_published_at.sql`,
-`0008_pattern_variant_overflow.sql`, `0009_submitters_shadowbanned_index.sql` and
-`0010_votes_visible_submitter_index.sql`.
+`0008_pattern_variant_overflow.sql`, `0009_submitters_shadowbanned_index.sql`,
+`0010_votes_visible_submitter_index.sql` and `0011_sponsor_list_index.sql`.
 
 Migration 0009 shipped with 0.4.0 and 0010 with 0.7.0; a deploy applies any
 migration not yet applied. Recreate databases built from the discarded
@@ -22,6 +22,7 @@ Migration 0009 adds an index on `submitters (shadowbanned, public_id)`, so the
 `shadowbanned` filter of `GET /admin/submitters` reads only the matching rows. It changes no data.
 Migration 0010 adds a partial index on `votes (submitter_id) WHERE hidden = 0`, so the `active_users`
 count of `GET /v1/stats` reads its vote probe from the index alone. It changes no data.
+Migration 0011 adds a partial index on `patterns (sponsor_key)` for active, non-show rows with a sponsor key, so `GET /v1/sponsors` reads its rows in key order from the index. It changes no data.
 `tests/schema_snapshot.json` pins the schema they produce, for a fresh database and for one at 0003 holding the seed patterns.
 
 D1 is SQLite, so the same files run against the in-memory database the tests

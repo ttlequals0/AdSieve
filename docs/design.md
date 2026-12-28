@@ -1045,6 +1045,7 @@ Migrations are plain SQL in `migrations/`, applied in name order:
 | `0008_pattern_variant_overflow.sql` | Adds `pattern_variant_overflow`, where the variant cap repair saves the original list before it caps a row |
 | `0009_submitters_shadowbanned_index.sql` | Adds an index on `submitters (shadowbanned, public_id)` so `GET /admin/submitters?shadowbanned=` reads only the matching rows |
 | `0010_votes_visible_submitter_index.sql` | Adds a partial index on `votes (submitter_id) WHERE hidden = 0` so the `active_users` count reads the vote probe from the index alone |
+| `0011_sponsor_list_index.sql` | Adds a partial index on `patterns (sponsor_key)` for active, non-show rows with a sponsor key so `GET /v1/sponsors` reads its rows in key order from the index |
 
 `tests/schema_snapshot.json` pins the schema these files produce, for a fresh
 database and for one at 0003 holding the seed patterns, and a test fails when
@@ -1471,11 +1472,11 @@ pattern is for one show, one network, one ad platform, or every show.
 ## Decision: sponsor list
 
 - `GET /v1/sponsors` lists a sponsor when one of its patterns passes the rule `/v1/changes` applies (`VISIBLE_SQL` in `catalog.py`: status `active` and not show tier). A removed, hidden or taken-down pattern does not count, and a shadowbanned writer's rows are stored hidden, so they do not either.
-- Only the `sponsor` category and patterns without a category count, since cross and self promo names are show or network names. Sponsors are grouped by `sponsor_key`.
+- Only the `sponsor` category and patterns without a category count, since cross and self promo names are show or network names. The Worker reads the visible sponsor rows in one flat statement in sponsor key order and groups them by `sponsor_key`. Migration 0011 adds the partial index `idx_patterns_sponsor_list` on `patterns (sponsor_key)`, so that statement reads the rows in key order from the index. It reads at most 20,000 rows (`SPONSORS_MAX_ROWS`), a safety bound on a public route that drops the highest keys first.
 - The display name is the seed list's spelling when a spelling is on it, else the most used spelling, then the earliest, then the text. Each sponsor carries up to 20 sorted aliases, its pattern count and a `seed` flag. One answer holds at most 2,000 sponsors, taken in sponsor key order.
 - Reason: an instance can treat a sponsor another contributor got accepted as known, so the "new sponsor, check the spelling" prompt does not fire for it.
 - Cached 300 s, the lifetime of the other full reads.
-- CPU: measured once on a synthetic catalog of 2,000 patterns and 500 sponsors in native Python, the route took 5.91 ms. At the 2,000-sponsor cap with 20 aliases each, the Python side took about 6 ms and the answer is about 775 KB. Native Python is a floor, since Workers Python is slower, and D1 query time is not billed as CPU. The 300 s edge cache keeps most requests off this path.
+- CPU: measured once on a synthetic catalog of 2,000 patterns and 500 sponsors in native Python (`scripts/bench_changes.py`), the route took 4.73 ms. At the 2,000-sponsor cap with 20 aliases each, it took 17.7 ms and the answer is about 895 KB. Native Python is a floor, since Workers Python is slower, and D1 query time is not billed as CPU. The 300 s edge cache keeps most requests off this path.
 
 ## Decision: network stats
 

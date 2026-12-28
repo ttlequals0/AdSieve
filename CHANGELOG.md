@@ -4,6 +4,12 @@ All notable changes to the server are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The API contract
 has its own version, in `contract/README.md`.
 
+## [0.7.2] - 2026-12-28
+
+### Changed
+
+- The sponsor list is now read in one pass through a dedicated index and grouped in the Worker. This reduces the database rows read per uncached request to roughly the number of listed sponsor patterns.
+
 ## [0.7.1] - 2026-12-09
 
 ### Changed
