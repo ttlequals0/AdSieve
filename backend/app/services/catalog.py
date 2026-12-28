@@ -126,23 +126,17 @@ AD_SCOPES_SQL = (
 )
 
 
-# Hard bounds on one sponsor answer. At the cap the Python side took about 6 ms (native, 2,000 sponsors with 20 aliases).
+# Hard bounds on one sponsor answer; the grouping runs in Python over the flat rows.
 SPONSORS_MAX = 2000
 SPONSOR_ALIASES_MAX = 20
+# Safety bound on the rows one request reads; a cut drops the highest sponsor keys.
+SPONSORS_MAX_ROWS = 20000
 
-# One statement: a row per (sponsor key, spelling) with the key's sorted alias list, over the first
-# SPONSORS_MAX keys. The key is NOT NULL and '' when a pattern has no sponsor.
+# One flat read of the visible sponsor rows by key, so D1 reads each row once (no CTE, no GROUP BY).
 SPONSORS_SQL = (
-    "WITH v AS MATERIALIZED (SELECT p.sponsor_key, p.sponsor, p.sponsor_aliases, p.created_at FROM patterns p "  # noqa: S608 - interpolates fixed constants only, never input
-    f"WHERE {VISIBLE_SQL} AND {SPONSOR_ROW_SQL}), "
-    "k AS MATERIALIZED (SELECT sponsor_key FROM v GROUP BY sponsor_key ORDER BY sponsor_key LIMIT ?1), "
-    "sp AS (SELECT sponsor_key, sponsor, COUNT(*) AS n, MIN(created_at) AS first FROM v "
-    "WHERE sponsor_key IN (SELECT sponsor_key FROM k) GROUP BY sponsor_key, sponsor), "
-    "al AS (SELECT sponsor_key, json_group_array(value) AS aliases FROM (SELECT DISTINCT v.sponsor_key, "
-    "j.value AS value FROM v, json_each(v.sponsor_aliases) j WHERE v.sponsor_key IN (SELECT sponsor_key FROM k) "
-    "AND j.type = 'text' ORDER BY 1, 2) GROUP BY sponsor_key) "
-    "SELECT sp.sponsor_key AS key, sp.sponsor AS name, sp.n AS n, sp.first AS first, "
-    "COALESCE(al.aliases, '[]') AS aliases FROM sp LEFT JOIN al USING (sponsor_key)"
+    "SELECT p.sponsor_key, p.sponsor, p.sponsor_aliases, p.created_at "  # noqa: S608 - interpolates fixed constants only, never input
+    f"FROM patterns p INDEXED BY idx_patterns_sponsor_list WHERE {VISIBLE_SQL} AND {SPONSOR_ROW_SQL} "
+    "ORDER BY p.sponsor_key LIMIT ?1"
 )
 
 
@@ -218,22 +212,38 @@ async def get_ad_scopes(db: Database) -> dict[str, Any]:
     }
 
 
+def _text_aliases(raw: str) -> list[str]:
+    """The string items of a stored alias list; anything else adds none."""
+    try:
+        items = json.loads(raw)
+    except ValueError:
+        return []
+    return [a for a in items if isinstance(a, str)] if isinstance(items, list) else []
+
+
 async def get_sponsors(db: Database) -> dict[str, Any]:
     """One statement: every sponsor with a visible pattern, by display name, case-insensitively."""
-    spellings: dict[str, list[tuple[int, str, str]]] = {}
-    aliases: dict[str, str] = {}
-    for row in await db.fetch_all(SPONSORS_SQL, [SPONSORS_MAX]):
-        spellings.setdefault(row["key"], []).append((row["n"], row["first"], row["name"]))
-        aliases[row["key"]] = row["aliases"]
+    counts: dict[str, dict[str, tuple[int, str]]] = {}
+    aliases: dict[str, set[str]] = {}
+    for row in await db.fetch_all(SPONSORS_SQL, [SPONSORS_MAX_ROWS]):
+        key = row["sponsor_key"]
+        if key not in counts:
+            if len(counts) == SPONSORS_MAX:
+                continue
+            counts[key], aliases[key] = {}, set()
+        n, first = counts[key].get(row["sponsor"], (0, row["created_at"]))
+        counts[key][row["sponsor"]] = (n + 1, min(first, row["created_at"]))
+        aliases[key].update(_text_aliases(row["sponsor_aliases"]))
     sponsors: list[dict[str, Any]] = []
-    for key, found in spellings.items():
+    for key, by_spelling in counts.items():
+        found = [(n, first, v) for v, (n, first) in by_spelling.items()]
         # Most patterns first, then the earliest, then the text, so the pick never depends on row order.
         name = min(found, key=lambda s: (-s[0], s[1], s[2]))[2]
         listed = next((seed for _, _, v in found if (seed := gates.seed_spelling(v))), None)
         sponsors.append(
             {
                 "name": listed or name,
-                "aliases": sorted(json.loads(aliases[key]))[:SPONSOR_ALIASES_MAX],
+                "aliases": sorted(aliases[key])[:SPONSOR_ALIASES_MAX],
                 "patterns": sum(s[0] for s in found),
                 "seed": listed is not None,
             }

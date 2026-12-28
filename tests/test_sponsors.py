@@ -2,6 +2,7 @@
 GET /v1/sponsors: which patterns count, how sponsors are grouped and named, and the bounds.
 """
 
+import json
 from typing import Any
 
 from httpx import AsyncClient
@@ -9,7 +10,7 @@ from httpx import AsyncClient
 from app import seed_data
 from app.core.database import SqliteDatabase
 from app.models.admin import ShadowbanRequest
-from app.services import catalog, shadowban
+from app.services import catalog, gates, shadowban
 from tests import seed_helpers as seed
 
 SEED_NAME = seed_data.SPONSORS[0][0]
@@ -171,3 +172,130 @@ async def test_the_route_serves_the_list(
     assert (
         await migrated_client.get("/v1/sponsors", params={"x": "1"})
     ).content == response.content
+
+
+# The grouping statement and Python before the flat read, kept as the reference for equivalence.
+OLD_SPONSORS_SQL = (
+    "WITH v AS MATERIALIZED (SELECT p.sponsor_key, p.sponsor, p.sponsor_aliases, p.created_at FROM patterns p "  # noqa: S608 - interpolates fixed constants only, never input
+    f"WHERE {catalog.VISIBLE_SQL} AND {catalog.SPONSOR_ROW_SQL}), "
+    "k AS MATERIALIZED (SELECT sponsor_key FROM v GROUP BY sponsor_key ORDER BY sponsor_key LIMIT ?1), "
+    "sp AS (SELECT sponsor_key, sponsor, COUNT(*) AS n, MIN(created_at) AS first FROM v "
+    "WHERE sponsor_key IN (SELECT sponsor_key FROM k) GROUP BY sponsor_key, sponsor), "
+    "al AS (SELECT sponsor_key, json_group_array(value) AS aliases FROM (SELECT DISTINCT v.sponsor_key, "
+    "j.value AS value FROM v, json_each(v.sponsor_aliases) j WHERE v.sponsor_key IN (SELECT sponsor_key FROM k) "
+    "AND j.type = 'text' ORDER BY 1, 2) GROUP BY sponsor_key) "
+    "SELECT sp.sponsor_key AS key, sp.sponsor AS name, sp.n AS n, sp.first AS first, "
+    "COALESCE(al.aliases, '[]') AS aliases FROM sp LEFT JOIN al USING (sponsor_key)"
+)
+
+
+async def old_get_sponsors(db: SqliteDatabase) -> dict[str, Any]:
+    spellings: dict[str, list[tuple[int, str, str]]] = {}
+    aliases: dict[str, str] = {}
+    for row in await db.fetch_all(OLD_SPONSORS_SQL, [catalog.SPONSORS_MAX]):
+        spellings.setdefault(row["key"], []).append((row["n"], row["first"], row["name"]))
+        aliases[row["key"]] = row["aliases"]
+    sponsors: list[dict[str, Any]] = []
+    for key, found in spellings.items():
+        name = min(found, key=lambda s: (-s[0], s[1], s[2]))[2]
+        listed = next((seed for _, _, v in found if (seed := gates.seed_spelling(v))), None)
+        sponsors.append(
+            {
+                "name": listed or name,
+                "aliases": sorted(json.loads(aliases[key]))[: catalog.SPONSOR_ALIASES_MAX],
+                "patterns": sum(s[0] for s in found),
+                "seed": listed is not None,
+            }
+        )
+    folded = {s["name"]: s["name"].lower() for s in sponsors}
+    sponsors.sort(key=lambda s: (folded[s["name"]], s["name"]))
+    return {"sponsors": sponsors}
+
+
+async def test_the_flat_read_matches_the_grouping_statement(migrated_db: SqliteDatabase) -> None:
+    db = migrated_db
+    await put(
+        db,
+        1,
+        "Acme Corp",
+        key="acme corp",
+        aliases=["Acme Inc", "Zeta"],
+        created="2026-10-03T00:00:00Z",
+    )
+    await put(
+        db,
+        2,
+        "ACME Corp",
+        key="acme corp",
+        aliases=["Zeta", "acme two"],
+        created="2026-10-01T00:00:00Z",
+    )
+    await put(db, 3, "Acme Corp", key="acme corp", aliases=[], created="2026-10-04T00:00:00Z")
+    await put(
+        db, 4, "Beta", key="beta", aliases=[f"Many {c}{d}" for c in "abcdefghij" for d in "123"]
+    )
+    await put(db, 5, "Beta", key="beta", aliases=["Many a1", "Beta Two"])
+    await put(db, 6, SEED_NAME.upper(), key=SEED_NAME.lower(), aliases=["seed alias"])
+    await put(db, 7, SEED_NAME, key=SEED_NAME.lower())
+    await put(db, 8, "Solo", aliases=[])
+    await put(db, 9, "Gamma", key="gamma", category=None, aliases=["g"])
+    await put(db, 10, "Not A Sponsor", category="cross_promo", aliases=["x"])
+    await put(db, 11, "Hidden Co", status="hidden", aliases=["hidden"])
+    await put(
+        db,
+        12,
+        "Acme Corp",
+        key="acme corp",
+        status="removed",
+        removal_reason="strikes",
+        aliases=["gone"],
+    )
+    await put(db, 13, "No Key", key="", aliases=["nk"])
+    await seed.put_show(db, seed.sha("show"))
+    await put(db, 14, "Show Tier Co", tier="show", show_hash=seed.sha("show"), aliases=["st"])
+    expected = await old_get_sponsors(db)
+    assert len(expected["sponsors"]) == 5
+    assert await catalog.get_sponsors(db) == expected
+
+
+async def test_the_flat_read_matches_the_grouping_statement_at_a_small_cap(
+    migrated_db: SqliteDatabase, monkeypatch: Any
+) -> None:
+    monkeypatch.setattr(catalog, "SPONSORS_MAX", 3)
+    for n in range(1, 9):
+        await put(
+            migrated_db, n, f"Sponsor {n % 5}", key=f"sponsor {n % 5}", aliases=[f"a{n}", "shared"]
+        )
+    assert await catalog.get_sponsors(migrated_db) == await old_get_sponsors(migrated_db)
+
+
+async def test_malformed_aliases_add_none_and_do_not_raise(migrated_db: SqliteDatabase) -> None:
+    ids = [await put(migrated_db, n, "Acme", aliases=["Good"]) for n in range(1, 5)]
+    # Raw writes bypass the pattern schema; D1 stores whatever text arrives.
+    for cid, raw in zip(
+        ids[1:], ["not json", '{"a": "b"}', '[1, null, ["x"], "Kept"]'], strict=True
+    ):
+        await migrated_db.execute(
+            "UPDATE patterns SET sponsor_aliases = ? WHERE community_id = ?", [raw, cid]
+        )
+    [acme] = await listed(migrated_db)
+    assert acme["aliases"] == ["Good", "Kept"] and acme["patterns"] == 4
+
+
+async def test_the_row_cap_bounds_the_read(migrated_db: SqliteDatabase, monkeypatch: Any) -> None:
+    monkeypatch.setattr(catalog, "SPONSORS_MAX_ROWS", 2)
+    for n in range(1, 5):
+        await put(migrated_db, n, f"Sponsor {n}")
+    assert [s["name"] for s in await listed(migrated_db)] == ["Sponsor 1", "Sponsor 2"]
+
+
+async def test_the_sponsor_read_uses_the_sponsor_list_index(migrated_db: SqliteDatabase) -> None:
+    # Guards the partial index match in sqlite; it does not prove the plan D1 picks.
+    plan = [
+        r["detail"]
+        for r in await migrated_db.fetch_all(
+            "EXPLAIN QUERY PLAN " + catalog.SPONSORS_SQL, [catalog.SPONSORS_MAX_ROWS]
+        )
+    ]
+    assert any("idx_patterns_sponsor_list" in line for line in plan)
+    assert not [line for line in plan if "TEMP B-TREE" in line]

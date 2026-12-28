@@ -109,6 +109,15 @@
    "table": "patterns",
    "unique": 0
   },
+  "idx_patterns_sponsor_list": {
+   "columns": [
+    "sponsor_key"
+   ],
+   "partial": 1,
+   "sql": "CREATE INDEX idx_patterns_sponsor_list ON patterns (sponsor_key) WHERE status = 'active' AND tier <> 'show' AND sponsor_key <> ''",
+   "table": "patterns",
+   "unique": 0
+  },
   "idx_patterns_sponsor_match": {
    "columns": [
     "sponsor_match",
