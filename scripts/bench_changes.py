@@ -1,5 +1,5 @@
 """
-Time GET /v1/changes on native Python over synthetic catalogs: `uv run python scripts/bench_changes.py`.
+Time GET /v1/changes and GET /v1/sponsors on native Python over synthetic catalogs: `uv run python scripts/bench_changes.py`.
 Workers Python is slower, so treat the numbers as a floor.
 """
 
@@ -79,6 +79,46 @@ async def measure(db: SqliteDatabase, since: int, limit: int) -> tuple[float, fl
     return statistics.median(query) * 1000, statistics.median(shape) * 1000, size
 
 
+async def build_sponsors(patterns: int, sponsors: int, aliases: int) -> SqliteDatabase:
+    db = await build(0, 1)
+    db.execute_many(
+        "INSERT INTO patterns (community_id, text_template, intro_variants, outro_variants, avg_duration, "
+        "category, sponsor, sponsor_key, sponsor_aliases, source_language, tier, canonical_hash, "
+        "submitter_id, created_at, last_confirmed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        [
+            (
+                f"{i:08x}-0000-4000-8000-{i:012x}",
+                BODY,
+                "[]",
+                "[]",
+                30.0,
+                "sponsor",
+                f"Sponsor {i % sponsors}",
+                f"sponsor {i % sponsors}",
+                json.dumps([f"alias {a} of {i % sponsors}" for a in range(aliases)]),
+                "en",
+                "all",
+                f"{i:064x}",
+                SEED,
+                "2026-06-19T02:23:13Z",
+                "2026-06-19T02:23:13Z",
+            )
+            for i in range(patterns)
+        ],
+    )
+    return db
+
+
+async def measure_sponsors(db: SqliteDatabase) -> tuple[float, int]:
+    times, size = [], 0
+    for _ in range(RUNS):
+        t0 = time.perf_counter()
+        body = json.dumps(await catalog.get_sponsors(db))
+        times.append(time.perf_counter() - t0)
+        size = len(body)
+    return statistics.median(times) * 1000, size
+
+
 async def main() -> None:
     print("patterns | text chars | limit | since | query ms | shape+json ms | total ms | bytes")
     for n, chars in ((197, 1500), (20_000, 1500), (20_000, 3500)):
@@ -89,6 +129,12 @@ async def main() -> None:
                 print(
                     f"{n:>8} | {chars:>5} | {limit:>4} | {since:>6} | {q:7.2f} | {s:7.2f} | {q + s:7.2f} | {size}"
                 )
+        db.close()
+    print("sponsor list: patterns | sponsors | aliases each | ms | bytes")
+    for n, sponsors, aliases in ((2_000, 500, 1), (2_000, 2_000, 20)):
+        db = await build_sponsors(n, sponsors, aliases)
+        ms, size = await measure_sponsors(db)
+        print(f"{n:>8} | {sponsors:>5} | {aliases:>3} | {ms:7.2f} | {size}")
         db.close()
 
 
