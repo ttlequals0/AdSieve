@@ -160,7 +160,7 @@ curl -sS "$ADSIEVE_URL/v1/stats" | jq '{patterns, sponsors, shows, contributors,
 - `latest_change.seq` and `at` are the head of the change log, the cursor a full sync ends on.
 - The response is cached for 300 s, so a change appears within five minutes.
 
-Measured CPU, once, on CPython with SQLite over a synthetic catalog of 2,000 patterns and 500 sponsors (median of 200 runs, native Python, not the Worker): `GET /v1/sponsors` 5.91 ms, `GET /v1/stats` 2.58 ms, `GET /v1/quota` 0.01 ms. The free tier allows 10 ms of CPU per request and Workers Python is slower, so these are a floor. On the deployed Worker at 0.7.0, `pywrangler tail` showed 10 to 159 ms per request on 2026-12-09, and every request returned 200; see [Status > CPU time](status.md#cpu-time). The sponsor list is the heaviest, and its 300 s cache keeps most requests off the database. A caller can read its own daily allowance with `GET /v1/quota`; see [API > Quota](api.md#quota).
+Measured CPU, once, on CPython with SQLite over a synthetic catalog of 2,000 patterns and 500 sponsors (median of 200 runs, native Python, not the Worker): `GET /v1/sponsors` 4.74 ms, `GET /v1/stats` 2.58 ms, `GET /v1/quota` 0.01 ms. The free tier allows 10 ms of CPU per request and Workers Python is slower, so these are a floor. On the deployed Worker at 0.7.0, `pywrangler tail` showed 10 to 159 ms per request on 2026-12-09, and every request returned 200; see [Status > CPU time](status.md#cpu-time). The sponsor list is the heaviest, and its 300 s cache keeps most requests off the database. A caller can read its own daily allowance with `GET /v1/quota`; see [API > Quota](api.md#quota).
 
 ## Cron triggers
 

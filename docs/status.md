@@ -37,7 +37,7 @@ Measured on CPython 3.14 with SQLite on a developer machine, not on the Worker:
 | `GET /admin/submitters`, unfiltered | about 1.2 ms |
 | `GET /admin/submitters` with `shadowbanned=true` | about 1.5 ms |
 
-That is a page of 200 over 2,000 submitters, 20,000 patterns, and 50,000 votes: the query and JSON encoding in `scripts/bench_submitters.py`. The public reads were measured once over a synthetic catalog of 2,000 patterns and 500 sponsors, native CPython again: `GET /v1/sponsors` 4.73 ms (42,794 bytes), `GET /v1/stats` 2.58 ms, `GET /v1/quota` 0.01 ms. Workers Python is slower, so these are a floor. The sponsor list is cached for 300 s.
+That is a page of 200 over 2,000 submitters, 20,000 patterns, and 50,000 votes: the query and JSON encoding in `scripts/bench_submitters.py`. The public reads were measured once over a synthetic catalog of 2,000 patterns and 500 sponsors, native CPython again: `GET /v1/sponsors` 4.74 ms (42,794 bytes), `GET /v1/stats` 2.58 ms, `GET /v1/quota` 0.01 ms. Workers Python is slower, so these are a floor. The sponsor list is cached for 300 s.
 
 The figures above are local benchmarks. On the deployed Worker, CPU time was measured on 2026-12-09 with `pywrangler tail`: three requests to each read route at version 0.7.0. It was 10 to 159 ms per request, and `/health` took 56, 76, and 102 ms. On every route at least two of the three ran over the 10 ms free-tier figure, and every request returned 200. Cloudflare documents some tolerance for a Worker that runs over and gives no amount. Its pages do not say whether the tail figure includes loading the Python snapshot. Decided 2026-12-09: the overrun is an accepted risk while AdSieve is in beta. Workers Paid or a CPU reduction is revisited before general release.
 
