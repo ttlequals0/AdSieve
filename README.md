@@ -17,38 +17,38 @@ person confirms an ad read, and every instance that opts in recognizes it.
 
 AdSieve is a separate project with its own server and data. It is not affiliated with, endorsed by, or connected to SponsorBlock, and it does not use or contribute to SponsorBlock's database. MinusPod's own SponsorBlock support for YouTube feeds is a separate feature that talks to the SponsorBlock server directly.
 
-**Status: early, deployed.** The server runs on Cloudflare's free tier and MinusPod has shipped the client since 2.104.1. [docs/status.md](docs/status.md) lists what is built.
+**Status: early, deployed.** The server runs on Cloudflare's free tier, and MinusPod has shipped the client since 2.104.1. [docs/status.md](docs/status.md) lists what is built.
 
-- API: the public routes are in the [API](docs/api.md) doc.
+- API: the public routes are described in the [API](docs/api.md) doc.
 - Self-hosting: see [Development](docs/development.md) and [Operations](docs/operations.md).
-- Moderation: votes and operator actions are in [Moderation](docs/moderation.md).
+- Moderation: votes and operator actions are described in [Moderation](docs/moderation.md).
 - Takedown: to ask for a pattern to be removed, use the [takedown request form](https://github.com/ttlequals0/AdSieve/issues/new?template=takedown-request.yml), described in [Privacy and retention](docs/privacy.md).
 
 ## Documentation
 
 | Doc | What it covers |
 |---|---|
-| [How it works](docs/how-it-works.md) | Submit, publish, sync and vote flow; the four tiers |
-| [API](docs/api.md) | Public routes, cache lifetimes, write limits |
+| [How it works](docs/how-it-works.md) | Submit, publish, sync, and vote flow; the four tiers |
+| [API](docs/api.md) | Public routes, cache lifetimes, and write limits |
 | [API reference](docs/api-reference.md) | Every public route and schema, generated |
 | [Admin API](docs/admin-api.md) | The `/admin` routes with curl examples |
 | [Admin API reference](docs/admin-api-reference.md) | Every `/admin` route and schema, generated |
 | [Moderation](docs/moderation.md) | What votes do and what an operator can do |
 | [Privacy and retention](docs/privacy.md) | What the server stores, for how long; takedowns |
-| [Development](docs/development.md) | Layout, local settings, versioning |
-| [Operations](docs/operations.md) | Deploy, cron triggers, jobs, secret names |
+| [Development](docs/development.md) | Layout, local settings, and versioning |
+| [Operations](docs/operations.md) | Deploy, cron triggers, jobs, and secret names |
 | [Implementation status](docs/status.md) | What is built, since which version |
-| [Design](docs/design.md) | Every decision and its reason, the data model, the build order |
-| [Glossary](docs/glossary.md) | Terms used in the docs, API and admin tooling |
-| [Contract](contract/README.md) | Client and admin OpenAPI documents, shared fixtures, version check |
-| [Scheduled jobs](jobs/README.md) | Backup, mirror, dedupe, scope refresh, Worker cron tasks |
-| [Migrations](migrations/README.md) | D1 schema files, seed data, deploy order |
+| [Design](docs/design.md) | Every decision and its reason, the data model, and the build order |
+| [Glossary](docs/glossary.md) | Terms used in the docs, API, and admin tooling |
+| [Contract](contract/README.md) | Client and admin OpenAPI documents, shared fixtures, and version check |
+| [Scheduled jobs](jobs/README.md) | Backup, mirror, dedupe, scope refresh, and Worker cron tasks |
+| [Migrations](migrations/README.md) | D1 schema files, seed data, and deploy order |
 | [MinusPod app work, steps 1 and 2](docs/minuspod-app-steps-1-2.md) | App-side work that comes before the server |
 | [Changelog](CHANGELOG.md) | Each release |
 
 ## Development
 
-Requirements: Python 3.14 or newer, [uv](https://docs.astral.sh/uv/) 0.13.4 or newer, and Node.js for Wrangler. Layout and versioning are in [docs/development.md](docs/development.md).
+Requirements: Python 3.14 or newer, [uv](https://docs.astral.sh/uv/) 0.13.4 or newer, and Node.js for Wrangler. Layout and versioning are described in [docs/development.md](docs/development.md).
 
 ```bash
 uv sync                      # install dependencies

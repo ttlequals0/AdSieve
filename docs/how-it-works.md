@@ -1,11 +1,11 @@
 # How it works
 
-How a pattern travels from one MinusPod instance to the others, and the four tiers it can be shared at. [design.md](design.md) has the decisions; the [glossary](glossary.md) defines the terms.
+How a pattern travels from one MinusPod instance to the others, and the four tiers it can be shared at. [design.md](design.md) contains the decisions; the [glossary](glossary.md) defines the terms.
 
-1. An operator picks patterns in MinusPod, reviews each one, and confirms it.
+1. An operator selects patterns in MinusPod, reviews each one, and confirms it.
    The instance cleans the text, checks it against the catalog for duplicates,
-   and sends it. This needs no account and no git.
-2. The server validates the submission and publishes it at once if it passes.
+   and sends it. This requires no account and no git.
+2. The server validates the submission and publishes it immediately if it passes.
    There is no approval queue.
 3. Other instances pull changes since their last sync, daily or weekly.
    Matching happens on the instance, so the server never sees what an instance
@@ -14,7 +14,7 @@ How a pattern travels from one MinusPod instance to the others, and the four tie
    different networks remove it.
 
 The model follows [SponsorBlock](https://sponsor.ajay.app/), which MinusPod
-already uses for YouTube feeds. SponsorBlock stores timestamps for one video.
+already uses for YouTube feeds. SponsorBlock stores timestamps for a single video.
 AdSieve stores text that can match across many shows.
 
 AdSieve is independent of SponsorBlock and uses none of its code.
@@ -26,6 +26,6 @@ AdSieve is independent of SponsorBlock and uses none of its code.
 | All | Sponsor reads that air on any show | Every instance, filtered locally by language |
 | Network | Patterns for one publisher's shows | Every instance, applied only to matching feeds |
 | Ad platform | Patterns for one ad-insertion service | Every instance, applied only to feeds on that platform |
-| Show | Intros, outros, recaps and host reads for one show | Instances that have that show, fetched by hash prefix |
+| Show | Intros, outros, recaps, and host reads for one show | Instances that have that show, fetched by hash prefix |
 
 [Back to the README](../README.md)

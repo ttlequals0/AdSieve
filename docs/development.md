@@ -1,6 +1,6 @@
 # Development
 
-Code layout and local runs. Install, check and start commands are in the [README](../README.md#development); deploying is in [operations.md](operations.md).
+Code layout and local runs. Install, check, and start commands are listed in the [README](../README.md#development); deploying is covered in [operations.md](operations.md).
 
 AdSieve is a Python [FastAPI](https://fastapi.tiangolo.com/) app that runs as
 a Cloudflare Worker with a D1 database, within the free tier. The server
@@ -20,41 +20,41 @@ docs/
 
 If the dev server cannot bind `localhost`, add `--ip 127.0.0.1`. With the
 server running, `uv run python scripts/replay_fixtures.py http://127.0.0.1:8787`
-sends every contract fixture to it and compares the answers, and
+sends every contract fixture to it and compares the responses, and
 `scripts/replay_races.py` fires concurrent writes and checks the database
-afterwards. Both write to the local D1 only. Set `EDGE_CACHE=off` in `.dev.vars` for
+afterwards. Both write only to the local D1. Set `EDGE_CACHE=off` in `.dev.vars` for
 the replay, or cached reads hide the state each fixture sets up.
 
 ## Worker smoke test
 
 `uv run python scripts/smoke_worker.py` runs the Worker bundle under
 `pywrangler dev` on a free local port, with a temporary local D1 database and
-generated throwaway secrets (prefixed `smoke-` and masked in the log tail). It checks the health, read and admin routes, then replays
+generated throwaway secrets (prefixed `smoke-` and masked in the log tail). It checks the health, read, and admin routes, then replays
 the contract fixtures. It took 3 minutes 37 seconds on a developer machine, most of it the replay;
 `--no-replay` skips the replay and took 15 seconds with the packages already resolved. It does not touch your
-`.dev.vars` or `.wrangler/state`, needs no Cloudflare credentials, and exits
+`.dev.vars` or `.wrangler/state`, requires no Cloudflare credentials, and exits
 non-zero with the dev server log tail when a check fails. `pywrangler` resolves
 the Worker's packages from `pyproject.toml` for the Pyodide runtime, not from
 `uv.lock`, so run the test after any dependency change. CI runs `uv run pywrangler sync --force`
 first and checks the resulting `pylock.toml` in the `lock` job. To compare two locks by hand, run
 `uv run python scripts/compare_lock.py <tested-lock> <synced-lock>`.
 
-The app serves `/health`, `/health/ready`, the `/v1` routes and the `/admin`
+The app serves `/health`, `/health/ready`, the `/v1` routes, and the `/admin`
 routes. Secrets for local runs go in `.dev.vars`: `IP_HASH_SECRET` and
 `ADMIN_TOKEN` (32 characters or more), and optionally `WEBHOOK_URL` and
-`WEBHOOK_SECRET`. A write needs the `CF-Connecting-IP` header, which Cloudflare
+`WEBHOOK_SECRET`. A write requires the `CF-Connecting-IP` header, which Cloudflare
 sets; add it by hand when you call a local server with curl.
 
 On a Worker, variables and secrets arrive on the `env` object, not in
 `os.environ`, so the app reads its settings from there. When `ENVIRONMENT` is
-`production`, or a Worker has none set, `/docs`, `/redoc` and `/openapi.json`
-answer 404.
+`production`, or a Worker has none set, `/docs`, `/redoc`, and `/openapi.json`
+return 404.
 
 ## Contract and reference pages
 
 The contract documents and the readable reference pages are generated, never
 edited by hand. After you change a route or a model, regenerate, then edit the
-fixtures and bump the version of the document the route is in:
+fixtures and bump the version of the document that contains the route:
 
 ```bash
 uv run python scripts/generate_openapi.py          # contract/openapi.json and contract/admin-openapi.json
@@ -70,7 +70,7 @@ The server version is semver for the deployed Worker and jobs. A patch is a
 fix, a minor is new behavior or a contract change, and a major is a breaking
 contract change after 1.0. It lives in `backend/app/version.py`, inside the
 Worker bundle, and `pyproject.toml` must match; a test checks it. `/health`
-reports it. `CONTRACT_VERSION` is semver for the client contract alone and moves
+returns it. `CONTRACT_VERSION` is semver for the client contract alone and moves
 on any change to `openapi.json` or the client fixtures. `ADMIN_CONTRACT_VERSION`
 moves on any change to `admin-openapi.json` or the admin fixtures; only the
 client version is reported and checked, so an admin change never pauses a
