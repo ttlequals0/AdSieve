@@ -67,7 +67,7 @@ Not in these steps: setting `en` on the 197 published patterns, done offline bef
   - Built: sponsor rows have an `origin`; `prompt_sponsor_name` (`src/sponsor_service.py:80`) drops sync-only names. Test: `tests/unit/test_synced_sponsor_prompt.py`.
 
 - [x] **S3. Character rules on import and sync.**
-  - Problem: imported and synced text was not checked for markup, control or invisible characters.
+  - Problem: imported and synced text was not checked for markup, control, or invisible characters.
   - Done when: a pattern containing any of these is refused on import and sync with a logged reason.
   - Built: `validate_pattern` in `src/community_text_rules.py:110` runs inside `import_community_pattern` (`src/pattern_service.py:1018`), which the sync path calls (`src/community_sync.py:123`). `clean` strips on the way out. Tests: `tests/unit/test_community_text_rules.py`.
 
@@ -158,7 +158,7 @@ Already in place before these steps: scope, tag, and language filtering before s
 - [x] **P6. Cap what is loaded per sponsor.**
   - Problem: a full catalog loads every synced pattern.
   - Done when: synced patterns load at most a fixed number per sponsor, and local patterns are never capped.
-  - Built: `cap_synced_patterns` (`src/text_pattern_matcher.py:68`) retains `SYNCED_PATTERNS_PER_SPONSOR = 10` per sponsor and language, ranked by last-confirmed date, then creation date, then ID. Upvotes are left out, as in design.md. Test: `tests/unit/test_text_matcher_sponsor_cap.py`.
+  - Built: `cap_synced_patterns` (`src/text_pattern_matcher.py:68`) retains `SYNCED_PATTERNS_PER_SPONSOR = 10` per sponsor and language, ranked by last-confirmed date, then creation date, then ID. Upvotes are excluded, as in design.md. Test: `tests/unit/test_text_matcher_sponsor_cap.py`.
 
 ---
 
@@ -191,7 +191,7 @@ Already in place before these steps: scope, tag, and language filtering before s
 - [x] **T6. Pattern Cleanup reviews sponsor names.**
   - Problem: learned sponsor names contain transcription errors, shows and networks are stored as sponsors, and a single company ends up under two rows.
   - Done when: rename, merge-as-alias, and not-a-sponsor can each be approved and undone, and an approved merge stops G6's uncovered case from rejecting.
-  - Built: `src/sponsor_cleanup.py` (rename, merge and not-a-sponsor proposal kinds); suggestions at `GET /api/v1/patterns/cleanup/sponsor-suggestions`. Tests: `tests/unit/test_sponsor_cleanup.py:97`.
+  - Built: `src/sponsor_cleanup.py` (rename, merge, and not-a-sponsor proposal kinds); suggestions at `GET /api/v1/patterns/cleanup/sponsor-suggestions`. Tests: `tests/unit/test_sponsor_cleanup.py:97`.
 
 ---
 

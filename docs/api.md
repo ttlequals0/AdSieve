@@ -1,6 +1,6 @@
 # API
 
-The public routes a MinusPod instance calls, and their limits. Fields and error responses are defined in the generated contract, [contract/openapi.json](../contract/openapi.json), with fixtures per route. [contract/README.md](../contract/README.md) covers the version check, and [api-reference.md](api-reference.md) renders the contract as a page.
+This page covers the public routes a MinusPod instance calls and their limits. Fields and error responses are defined in the generated contract, [contract/openapi.json](../contract/openapi.json), with fixtures per route. [contract/README.md](../contract/README.md) covers the version check, and [api-reference.md](api-reference.md) renders the contract as a page.
 The `/admin` routes are documented in [admin-api.md](admin-api.md) and a separate contract, [contract/admin-openapi.json](../contract/admin-openapi.json), with its own version. No client reads it.
 
 ## Routes
@@ -21,7 +21,7 @@ Writes include the private instance ID in the `X-Instance-ID` header. Convention
 
 ## Sponsors
 
-`GET /v1/sponsors` lists the sponsors an instance can treat as known: those with at least one pattern the changes feed would serve (active, not show tier). Removed, hidden, taken-down, and shadowbanned patterns do not count. Only the `sponsor` category and patterns without a category count, because a cross or self promo names a show or network. Language and tier do not filter the list. It takes no parameters and requires no instance ID.
+`GET /v1/sponsors` lists the sponsors an instance can treat as known: those with at least one pattern the changes feed would serve (active, not show tier). Removed, hidden, taken-down, and shadowbanned patterns do not count. Only the `sponsor` category and patterns without a category count because a cross or self promo names a show or network. Language and tier do not filter the list. It takes no parameters and requires no instance ID.
 
 | Field | Meaning |
 |---|---|
@@ -46,7 +46,7 @@ Writes include the private instance ID in the `X-Instance-ID` header. Convention
 | `sponsors` | Distinct sponsors, counted as `GET /v1/sponsors` groups them, but without its 2,000 cap, so above 2,000 sponsors this total is larger than the list |
 | `shows` | One total: shows with at least one active show-tier pattern. No show name, hash, or per-show count is published |
 | `contributors` | One total: distinct submitters with at least one active pattern, show tier included. The reserved seed submitter is not counted, and a submitter whose patterns are all removed or hidden is not either. No ID or per-submitter count is published |
-| `active_users` | One total: distinct submitters that have taken part, each counted once. A submitter counts once it has a pattern in any status but `hidden` (removed and archived ones count) or a vote not stored hidden, ever. The reserved seed submitter is not counted. A shadowbanned writer's later writes are stored hidden and add nobody, and a ban with purge can lower the total. No ID or per-submitter count is published |
+| `active_users` | One total: distinct submitters that have taken part, each counted once. A submitter counts once it has a pattern in any status but `hidden` (removed and archived ones count) or a vote not stored hidden, ever. The reserved seed submitter is not counted. A shadowbanned writer's subsequent writes are stored hidden and add nobody, and a ban with purge can lower the total. No ID or per-submitter count is published |
 | `added_per_day` | The last 7 UTC days, oldest first and today last, each with `date` and the visible patterns created that day |
 | `latest_change` | `seq`, the head of the change log (the cursor a full sync ends on, 0 when empty), and `at`, when that change was logged (`null` when empty) |
 | `version`, `contract_version` | Server version and client contract version, as `/health` returns them |
