@@ -22,7 +22,7 @@ If the dev server cannot bind `localhost`, add `--ip 127.0.0.1`. With the
 server running, `uv run python scripts/replay_fixtures.py http://127.0.0.1:8787`
 sends every contract fixture to it and compares the responses, and
 `scripts/replay_races.py` fires concurrent writes and checks the database
-afterwards. Both write only to the local D1. Set `EDGE_CACHE=off` in `.dev.vars` for
+afterward. Both write only to the local D1. Set `EDGE_CACHE=off` in `.dev.vars` for
 the replay, or cached reads hide the state each fixture sets up.
 
 ## Worker smoke test
@@ -74,7 +74,7 @@ returns it. `CONTRACT_VERSION` is semver for the client contract alone and moves
 on any change to `openapi.json` or the client fixtures. `ADMIN_CONTRACT_VERSION`
 moves on any change to `admin-openapi.json` or the admin fixtures; only the
 client version is reported and checked, so an admin change never pauses a
-client. A contract minor bump is always additive and a breaking change bumps
+client. A contract minor bump is always additive, and a breaking change bumps
 the major. Every contract bump implies at least a server minor bump. `CHANGELOG.md` lists each release, and
 `scripts/publish_release.sh <version>` tags it from main.
 

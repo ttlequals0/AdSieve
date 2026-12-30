@@ -76,7 +76,7 @@ Terms in the server docs, API, and admin tooling, each linked to the docs that c
 
 **Contract version** - `CONTRACT_VERSION` in `backend/app/models/common.py`, also `info.version` in `openapi.json`, returned as `contract_version` by `GET /health` and `GET /health/ready`. A client continues reading but pauses submissions and votes when it sees a different major than it pinned, or a lower minor. The same major with an equal or newer minor is compatible. Older MinusPod releases compare the minor exactly. The admin contract has its own number, `ADMIN_CONTRACT_VERSION`, which no health route returns and no client checks. [Contract > Checking the contract version](../contract/README.md#checking-the-contract-version)
 
-**Contributor** - A submitter with at least one active pattern now, in any tier, with the seed importer excluded. It is the `contributors` total in `GET /v1/stats`. A submitter whose patterns were all removed, archived or hidden is not a contributor, though they may be an [active user](#a). See [Submitter](#s). [API > Stats](api.md#stats) [Design > Network stats](design.md#decision-network-stats)
+**Contributor** - A submitter with at least one active pattern now, in any tier, with the seed importer excluded. It is the `contributors` total in `GET /v1/stats`. A submitter whose patterns were all removed, archived, or hidden is not a contributor, though they may be an [active user](#a). See [Submitter](#s). [API > Stats](api.md#stats) [Design > Network stats](design.md#decision-network-stats)
 
 **Correction** - `POST /admin/patterns/{community_id}/correct`, which changes the `sponsor` or `category` of an active or archived pattern after it was published. The new values pass the submission gates, and the sponsor key and `sponsor_match` are recomputed. An active pattern outside the show tier receives an `upsert` change, so syncing instances receive it. A lock does not block it, and the spelling is not rewritten to the seed list. It returns 409 for a hidden or removed pattern, for a sponsor key change on a linked pattern, and when another active or archived pattern already contains the text for that sponsor. [Admin API](admin-api.md#post-adminpatternscommunity_idcorrect) [Moderation](moderation.md)
 
@@ -94,7 +94,7 @@ Terms in the server docs, API, and admin tooling, each linked to the docs that c
 
 **D1** - Cloudflare's SQLite database. The tests run the same SQL on SQLite. A Worker has no interactive transactions, so an atomic write is one batch of statements, and a query binds at most 100 parameters. [Migrations](../migrations/README.md)
 
-**Daily caps** - Per UTC day, a submitter may make 50 submissions and 200 votes, and an IP hash 100 submissions and 400 votes. The settings keys are `cap_submissions_per_submitter`, `cap_votes_per_submitter`, `cap_submissions_per_ip_hash` and `cap_votes_per_ip_hash`, so a cap changes without a deploy. A write counts against both scopes or neither, and a cap of 0 refuses every write. See [Rate limit](#r). [Design > Abuse limits](design.md#decision-abuse-limits)
+**Daily caps** - Per UTC day, a submitter may make 50 submissions and 200 votes, and an IP hash 100 submissions and 400 votes. The settings keys are `cap_submissions_per_submitter`, `cap_votes_per_submitter`, `cap_submissions_per_ip_hash`, and `cap_votes_per_ip_hash`, so a cap changes without a deploy. A write counts against both scopes or neither, and a cap of 0 refuses every write. See [Rate limit](#r). [Design > Abuse limits](design.md#decision-abuse-limits)
 
 **Dedupe job** - A daily job at 04:43 UTC, outside the Worker, that compares active patterns of one sponsor, language, and scope with MinusPod's comparison. At 0.95 similarity, it links a `duplicate`, at 0.75 a `variant`, through `POST /admin/patterns/{community_id}/link`. It retains the older pattern and skips locked rows. [Jobs > Dedupe and refresh](../jobs/README.md#dedupe-and-refresh)
 
@@ -178,7 +178,7 @@ Terms in the server docs, API, and admin tooling, each linked to the docs that c
 
 **Public submitter ID** - See [Submitter](#s).
 
-**Published** - A pattern is published when its status is `active`: it is in the changes feed (all, network, and ad platform tiers) or the show lookup, and in the mirror. Passing the gates publishes immediately; there is no approval queue. Hidden, removed and archived patterns are not published. An ad scope is published when its status is `published` rather than `candidate`. [Moderation](moderation.md)
+**Published** - A pattern is published when its status is `active`: it is in the changes feed (all, network, and ad platform tiers) or the show lookup, and in the mirror. Passing the gates publishes immediately; there is no approval queue. Hidden, removed, and archived patterns are not published. An ad scope is published when its status is `published` rather than `candidate`. [Moderation](moderation.md)
 
 ## Q
 
@@ -258,7 +258,7 @@ Terms in the server docs, API, and admin tooling, each linked to the docs that c
 
 **Takedown hash** - See [Takedown](#t).
 
-**Tier** - `tier`: `all`, `network`, `ad_platform` or `show`. Each non-`all` tier requires its own scope field: `network_id`, `ad_platform_id`, or `show_guid`, and no other. The first three are served by the changes feed; `show` by the show lookup. [Design > Tiers](design.md#decision-tiers)
+**Tier** - `tier`: `all`, `network`, `ad_platform`, or `show`. Each non-`all` tier requires its own scope field: `network_id`, `ad_platform_id`, or `show_guid`, and no other. The first three are served by the changes feed; `show` by the show lookup. [Design > Tiers](design.md#decision-tiers)
 
 ## U
 
@@ -292,7 +292,7 @@ Terms in the server docs, API, and admin tooling, each linked to the docs that c
 
 **Withdrawal** - The owner's downvote removes their own pattern immediately with reason `withdrawn`, and the text can be submitted again. The exception: when counted strikes from other networks number at least 1 and at least the strike threshold minus one, the vote is an ordinary vote that never counts and the response indicates `withdrawn: false`. [Design > Votes and strikes](design.md#decision-votes-and-strikes)
 
-**Worker** - The Cloudflare Worker that runs the FastAPI app, from `backend/entry.py`, the only file that imports the Workers runtime. It serves the API and runs the cron tasks. Backups, the mirror, dedupe and the scope refresh run outside it. [Development](development.md)
+**Worker** - The Cloudflare Worker that runs the FastAPI app, from `backend/entry.py`, the only file that imports the Workers runtime. It serves the API and runs the cron tasks. Backups, the mirror, dedupe, and the scope refresh run outside it. [Development](development.md)
 
 ## Terms the app uses for the same things
 
@@ -301,7 +301,7 @@ MinusPod's own docs ([AdSieve (Beta)](https://github.com/ttlequals0/MinusPod/blo
 | Server term | Words in the MinusPod app |
 |---|---|
 | Pattern, `community_id` | AdSieve pattern. The bundled community set was removed in MinusPod 2.104.1 |
-| Tier | Sharing tier, with the choices Show, Network, Ad platform and All |
+| Tier | Sharing tier, with the choices Show, Network, Ad platform, and All |
 | Instance ID, submitter | The random private ID that your instance creates when you choose Receive and contribute |
 | Reads with no ID, writes with an ID | The consent choice: `Receive patterns`, `Receive and contribute` or `Neither` |
 | No queue; each request is handled as it arrives | Send queue, the app's persistent queue of votes and submissions |

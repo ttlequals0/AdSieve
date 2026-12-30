@@ -1,6 +1,6 @@
 # Admin API
 
-The `/admin` routes an operator uses to moderate the catalog and manage the ad scope lists.
+The `/admin` routes let an operator moderate the catalog and manage the ad scope lists.
 The routes are generated into [contract/admin-openapi.json](../contract/admin-openapi.json), which has its own version. Every route has fixtures in `contract/fixtures/admin_*`. [admin-api-reference.md](admin-api-reference.md) renders the document as a page. [Moderation](moderation.md) explains when to use each action.
 
 ## Contents
